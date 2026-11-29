@@ -170,6 +170,21 @@ def default_source_dir() -> Path:
     return runtime_path("FLUENTFLOW_SOURCE_DIR", "sources")
 
 
+def huggingface_cache_root() -> Path:
+    """The Hugging Face hub cache, where the speech models really live.
+
+    The same rule ``huggingface_hub.constants`` uses: ``HF_HUB_CACHE`` when
+    set, else ``HF_HOME/hub``, else ``~/.cache/huggingface/hub``. Reporting
+    ``HF_HOME`` itself points one level above the models (2026-11-29).
+    """
+    explicit = (os.environ.get("HF_HUB_CACHE") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    home = (os.environ.get("HF_HOME") or "").strip()
+    base = Path(home).expanduser() if home else Path.home() / ".cache" / "huggingface"
+    return base / "hub"
+
+
 def default_diarization_model_dir() -> Path:
     """Where the speaker-diarization model files live.
 

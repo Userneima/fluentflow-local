@@ -13,6 +13,7 @@ this module never writes a key and never returns one.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 import httpx
@@ -21,15 +22,50 @@ from backend.core import claude_vision, fake_model, model_usage, text_providers
 from backend.core.ai_client import _provider_base_url
 
 TIMEOUT = httpx.Timeout(15.0, connect=8.0)
-# A key is read from where every other part reads it: this table's settings
-# name first, then its environment variable. Every text provider, plus the
-# Anthropic key the visual-note entry uses.
-PROVIDERS: dict[str, tuple[str, str, str]] = {
-    "anthropic": ("anthropic_api_key", "ANTHROPIC_API_KEY", "Anthropic"),
-    **{
-        entry.id: (entry.key_settings[0], entry.key_envs[0], entry.label)
+
+
+@dataclass(frozen=True)
+class KeyProvider:
+    """One provider whose Key can be saved and checked.
+
+    ``write_field`` is where a new Key is saved (the settings page's field);
+    ``fields`` are every field that can hold this provider's Key, so deleting
+    clears the older spelling too. ``env`` is the variable read when nothing is
+    saved.
+    """
+
+    id: str
+    label: str
+    write_field: str
+    fields: tuple[str, ...]
+    env: str
+
+
+def _text_key_providers() -> dict[str, KeyProvider]:
+    return {
+        entry.id: KeyProvider(
+            id=entry.id,
+            label=entry.label,
+            write_field=entry.key_write,
+            fields=entry.key_settings,
+            env=entry.key_envs[0],
+        )
         for entry in text_providers.PROVIDERS.values()
-    },
+    }
+
+
+# A key is read from where every other part reads it: this table's field
+# first, then its environment variable. Every text provider, plus the
+# Anthropic key the visual-note entry uses.
+PROVIDERS: dict[str, KeyProvider] = {
+    "anthropic": KeyProvider(
+        id="anthropic",
+        label="Anthropic",
+        write_field="anthropic_api_key",
+        fields=("anthropic_api_key",),
+        env="ANTHROPIC_API_KEY",
+    ),
+    **_text_key_providers(),
 }
 
 # The caller's request function: the page's route keeps its own so its tests
@@ -141,7 +177,7 @@ def check_key(
     entry = PROVIDERS.get(name)
     if entry is None:
         raise ValueError(f"provider must be one of {', '.join(PROVIDERS)}")
-    _, _, label = entry
+    label = entry.label
     value = (key or "").strip()
     if not value:
         return _result(False, "missing", f"还没有保存 {label} 的 Key。")

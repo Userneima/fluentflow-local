@@ -46,11 +46,9 @@ def update_settings(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @router.post("/settings/model-key")
 def set_model_key(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    """Save a Key from ``env:NAME`` or ``file:/path``; an empty source deletes it."""
+    """Save a Key from ``env:NAME`` or ``file:/path``; an explicit empty source deletes it."""
     try:
-        return agent_settings.set_model_key(
-            str(payload.get("provider") or ""), payload.get("source"),
-        )
+        return agent_settings.set_model_key_from_request(payload)
     except ValueError as exc:
         raise _bad_setting(exc) from exc
 

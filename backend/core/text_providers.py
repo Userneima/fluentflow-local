@@ -34,6 +34,11 @@ class TextProvider:
     base_url_env: str
     # Where the key is stored (settings page) and read from (.env), in order.
     key_settings: tuple[str, ...]
+    # The one field a new key is written to. For Qwen this is
+    # ``dashscope_api_key``, what the settings page saves; writing the older
+    # ``qwen_api_key`` instead left the two disagreeing, and a key saved by an
+    # agent outranked the page's later change.
+    key_write: str
     key_envs: tuple[str, ...]
     default_model: str
     model_env: str
@@ -47,21 +52,21 @@ PROVIDERS: dict[str, TextProvider] = {
         TextProvider(
             id="deepseek", label="DeepSeek",
             base_url=DEEPSEEK_BASE_URL, base_url_env="DEEPSEEK_BASE_URL",
-            key_settings=("deepseek_api_key",), key_envs=("DEEPSEEK_API_KEY",),
+            key_settings=("deepseek_api_key",), key_write="deepseek_api_key", key_envs=("DEEPSEEK_API_KEY",),
             default_model=DEFAULT_DEEPSEEK_MODEL, model_env="DEEPSEEK_MODEL",
             lists_model=lambda name: True,
         ),
         TextProvider(
             id="openai", label="OpenAI",
             base_url=OPENAI_BASE_URL, base_url_env="OPENAI_BASE_URL",
-            key_settings=("openai_api_key",), key_envs=("OPENAI_API_KEY",),
+            key_settings=("openai_api_key",), key_write="openai_api_key", key_envs=("OPENAI_API_KEY",),
             default_model=DEFAULT_OPENAI_MODEL, model_env="OPENAI_MODEL",
             lists_model=lambda name: name.startswith(("gpt-", "o")),
         ),
         TextProvider(
             id="qwen", label="通义千问（阿里云百炼）",
             base_url=QWEN_BASE_URL, base_url_env="QWEN_BASE_URL",
-            key_settings=("qwen_api_key", "dashscope_api_key"), key_envs=("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
+            key_settings=("qwen_api_key", "dashscope_api_key"), key_write="dashscope_api_key", key_envs=("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
             default_model=DEFAULT_QWEN_MODEL, model_env="QWEN_MODEL",
             lists_model=lambda name: name.startswith("qwen"),
         ),
@@ -70,7 +75,7 @@ PROVIDERS: dict[str, TextProvider] = {
         TextProvider(
             id="kimi", label="Kimi（月之暗面）",
             base_url="https://api.moonshot.cn/v1", base_url_env="KIMI_BASE_URL",
-            key_settings=("kimi_api_key",), key_envs=("KIMI_API_KEY", "MOONSHOT_API_KEY"),
+            key_settings=("kimi_api_key",), key_write="kimi_api_key", key_envs=("KIMI_API_KEY", "MOONSHOT_API_KEY"),
             default_model="kimi-k2.6", model_env="KIMI_MODEL",
             lists_model=lambda name: name.startswith("kimi"),
         ),
@@ -79,7 +84,7 @@ PROVIDERS: dict[str, TextProvider] = {
         TextProvider(
             id="mimo", label="小米 MiMo",
             base_url="https://api.xiaomimimo.com/v1", base_url_env="MIMO_BASE_URL",
-            key_settings=("mimo_api_key",), key_envs=("MIMO_API_KEY",),
+            key_settings=("mimo_api_key",), key_write="mimo_api_key", key_envs=("MIMO_API_KEY",),
             default_model="mimo-v2.6-pro", model_env="MIMO_MODEL",
             lists_model=lambda name: name.startswith("mimo"),
         ),

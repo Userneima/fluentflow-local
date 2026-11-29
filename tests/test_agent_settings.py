@@ -128,6 +128,74 @@ def test_a_key_from_an_environment_variable_is_configured_and_never_returned(cli
     assert client.get("/credentials/status").json()["deepseek_api_key_configured"] is True
 
 
+def test_a_qwen_key_is_saved_where_the_page_saves_it_and_deleting_clears_both(client, monkeypatch):
+    """The page saves ``dashscope_api_key``; the older ``qwen_api_key`` is the
+    same key. An agent writing or deleting only one left the page and the
+    actual writer disagreeing."""
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.delenv("QWEN_API_KEY", raising=False)
+    client.post("/credentials", json={"dashscope_api_key": "sk-from-the-page"})
+    monkeypatch.setenv("FF_TEST_QWEN_KEY", "sk-from-the-agent")
+
+    saved = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                        json={"provider": "qwen", "source": "env:FF_TEST_QWEN_KEY"}).json()
+
+    assert saved["action"] == "saved" and saved["configured"] is True
+    secrets = local_config.load_config()["secrets"]
+    assert secrets["dashscope_api_key"] == "sk-from-the-agent"
+    assert "qwen_api_key" not in secrets
+    # The page's status and the key the writer would use are the same key.
+    assert client.get("/credentials/status").json()["dashscope_api_key_configured"] is True
+    assert local_config.get_sensitive_setting("qwen_api_key") == "sk-from-the-agent"
+
+    # A later change on the page wins now that both write the same field.
+    client.post("/credentials", json={"dashscope_api_key": "sk-from-the-page-again"})
+    assert local_config.get_sensitive_setting("qwen_api_key") == "sk-from-the-page-again"
+
+    removed = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                          json={"provider": "qwen", "source": ""}).json()
+
+    assert removed["action"] == "removed" and removed["configured"] is False
+    secrets = local_config.load_config()["secrets"]
+    assert "dashscope_api_key" not in secrets and "qwen_api_key" not in secrets
+
+
+def test_a_request_without_source_is_refused_and_deletes_nothing(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-keep-me")
+    client.post("/agent/v1/settings/model-key", headers=_headers(),
+                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+
+    response = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                           json={"provider": "deepseek"})
+
+    assert response.status_code == 400
+    assert "source" in response.json()["detail"]
+    assert local_config.load_config()["secrets"]["deepseek_api_key"] == "sk-keep-me"
+
+
+def test_a_plaintext_key_in_the_request_is_refused_and_not_saved(client):
+    for body in (
+        {"provider": "deepseek", "source": "", "api_key": "sk-pasted"},
+        {"provider": "deepseek", "source": "", "secret": "sk-pasted"},
+        {"provider": "deepseek", "source": "", "token": "sk-pasted"},
+    ):
+        response = client.post("/agent/v1/settings/model-key", headers=_headers(), json=body)
+
+        assert response.status_code == 400
+        assert "不能经过对话" in response.json()["detail"]
+        assert "deepseek_api_key" not in (local_config.load_config().get("secrets") or {})
+
+
+def test_the_speech_model_path_points_at_the_hub_cache_not_the_home_root(client, monkeypatch, tmp_path):
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf-home"))
+    assert _get_settings(client)["paths"]["speech_models"] == str(tmp_path / "hf-home" / "hub")
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub-cache"))
+    assert _get_settings(client)["paths"]["speech_models"] == str(tmp_path / "hub-cache")
+
+
 def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client, tmp_path):
     secret = "sk-kimi-from-a-file-456"
     key_file = tmp_path / "kimi.key"

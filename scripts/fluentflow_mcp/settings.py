@@ -71,26 +71,30 @@ def update_settings(changes: dict[str, Any], api_base: str | None = None,
 
 @tool(
     description=("Save a provider's model Key, or delete it. Never ask the user to paste the Key into "
-        "the conversation: it would stay in the transcript. Instead have them put it in an environment "
-        "variable or a file on this machine, then pass source=\"env:NAME\" or \"file:/absolute/path\". "
-        "source=\"\" deletes the saved Key (a variable or .env key that still holds one keeps working; "
-        "the answer's from_environment says so). The Key is never returned. provider is the same id "
-        "update_settings uses for ai_provider, plus anthropic for the visual-note Key. Ask before "
-        "overwriting a Key that is already saved (get_settings' keys_configured)."),
+        "the conversation: it would stay in the transcript. The reliable way is a file on this machine: "
+        "have them save the Key there, then pass source=\"file:/absolute/path\". An environment variable "
+        "works only if the service can read it — one exported in their own terminal is not visible to "
+        "FluentFlow; put it in the repository's .env or the environment FluentFlow starts with, then "
+        "source=\"env:NAME\". source is required: an explicit \"\" deletes the saved Key (a variable or "
+        ".env key that still holds one keeps working; from_environment says so), while leaving source "
+        "out is refused and deletes nothing. Never send a Key or secret field in the request; it is "
+        "refused. The Key is never returned. provider is the same id update_settings uses for "
+        "ai_provider, plus anthropic for the visual-note Key. Ask before overwriting a Key that is "
+        "already saved (get_settings' keys_configured)."),
     input_schema={
         "type": "object",
         "properties": {
             "provider": {"type": "string", "enum": _PROVIDERS},
             "source": {
                 "type": "string",
-                "description": "env:VARIABLE_NAME or file:/absolute/path; empty deletes the saved Key.",
+                "description": "file:/absolute/path (preferred) or env:VARIABLE_NAME; an explicit empty string deletes the saved Key.",
             },
             "api_base": {"type": "string"},
         },
         "required": ["provider", "source"],
     },
 )
-def set_model_key(provider: str, source: str = "", api_base: str | None = None,
+def set_model_key(provider: str, source: str, api_base: str | None = None,
                   client_id: str | None = None) -> dict[str, Any]:
     return core._agent_request(
         "POST", "/agent/v1/settings/model-key", api_base=api_base, client_id=client_id,

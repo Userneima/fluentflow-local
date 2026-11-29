@@ -19,6 +19,7 @@ from typing import Any
 
 from backend.core import (
     device_profile,
+    local_config,
     model_key_check,
     note_feedback,
     note_skills,
@@ -42,6 +43,7 @@ from backend.core.runtime_paths import (
     app_data_root,
     default_diarization_model_dir,
     default_pyannote_model_dir,
+    huggingface_cache_root,
 )
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -68,8 +70,8 @@ def _key_origin(provider: str) -> dict[str, Any]:
     ``local_config.secret_origin`` makes that judgement, in the same tables
     the value lookup reads. No value is read here.
     """
-    secret_name, _, _ = model_key_check.PROVIDERS[provider]
-    return secret_origin(secret_name)
+    entry = model_key_check.PROVIDERS[provider]
+    return secret_origin(entry.write_field)
 
 
 def _note_style_view() -> dict[str, Any]:
@@ -93,9 +95,9 @@ def read_settings(*, port: int | None = None) -> dict[str, Any]:
         },
         "paths": {
             "data_dir": str(app_data_root()),
-            "speech_models": str(
-                Path(os.environ.get("HF_HOME") or (Path.home() / ".cache" / "huggingface")).expanduser()
-            ),
+            # Where the speech models really are: HF_HUB_CACHE (normally
+            # HF_HOME/hub), not the HF_HOME root.
+            "speech_models": str(huggingface_cache_root()),
             "speaker_models": str(default_diarization_model_dir()),
             "pyannote_models": str(default_pyannote_model_dir()),
         },
@@ -146,9 +148,16 @@ def _read_key_source(source: str) -> tuple[str, str]:
     if prefix == "env":
         if not _ENV_NAME.fullmatch(argument):
             raise ValueError("环境变量名要像 DEEPSEEK_API_KEY 这样，只含字母、数字和下划线。")
+        # A variable exported in the user's own terminal never reaches this
+        # service; read what the service reads (.env / its launch environment)
+        # now, so a value written there after start is seen too.
+        local_config.load_project_env()
         value = (os.environ.get(argument) or "").strip()
         if not value:
-            raise ValueError(f"环境变量 {argument} 是空的，没有写入任何 Key。")
+            raise ValueError(
+                f"环境变量 {argument} 在服务里是空的（你在自己终端 export 的变量服务读不到；"
+                "要放进服务读的 .env 或启动环境）。更省事的做法是把 Key 存到本机文件，用 file:/绝对路径。"
+            )
         return f"env:{argument}", value
     if prefix == "file":
         path = Path(argument).expanduser()
@@ -163,32 +172,57 @@ def _read_key_source(source: str) -> tuple[str, str]:
         if "\n" in value or "\r" in value:
             raise ValueError(f"{path} 里不止一行，Key 应该只有一行。")
         return f"file:{path}", value
-    raise ValueError("Key 只能从环境变量或本机文件读：env:变量名 或 file:/路径。要删除就让 source 留空。")
+    raise ValueError("Key 只能从环境变量或本机文件读：env:变量名 或 file:/路径。要删除就让 source 显式留空。")
+
+
+def set_model_key_from_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """Read a whole request: the source must be named, and no Key may be in it."""
+    data = payload if isinstance(payload, dict) else {}
+    if "source" not in data:
+        raise ValueError(
+            "要写明 source：env:变量名 或 file:/绝对路径。删除 Key 请显式传空字符串 source=\"\"，"
+            "漏掉 source 不会删除任何东西。"
+        )
+    leaked = sorted(
+        field for field in data
+        if field not in {"source", "provider"}
+        and any(word in field.lower() for word in ("key", "secret", "token"))
+    )
+    if leaked:
+        raise ValueError(
+            "Key 不能经过对话：请求里的 " + "、".join(leaked) + " 不会保存，也会留在对话记录里。"
+            "请让用户把 Key 放进本机文件，再用 source=file:/绝对路径（或服务能读到的环境变量 env:名字）。"
+        )
+    return set_model_key(str(data.get("provider") or ""), data.get("source"))
 
 
 def set_model_key(provider: str, source: str | None) -> dict[str, Any]:
-    """Save a provider's Key from a variable or a file; an empty source deletes it.
+    """Save a provider's Key from a variable or a file; an explicit empty source deletes it.
 
-    The conversation never carries the Key: only where to read it.
+    The conversation never carries the Key: only where to read it. Deleting
+    clears every field this provider may have been saved under (Qwen has two),
+    so nothing older keeps being used behind the page's back.
     """
     name = (provider or "").strip().lower()
-    if name not in model_key_check.PROVIDERS:
+    entry = model_key_check.PROVIDERS.get(name)
+    if entry is None:
         raise ValueError(f"不支持的服务商：{provider}。可选：{', '.join(model_key_check.PROVIDERS)}。")
-    secret_name, _, label = model_key_check.PROVIDERS[name]
-    given = (source or "").strip()
+    if source is None:
+        raise ValueError("source 要是字符串：删除 Key 请显式传空字符串 source=\"\"。")
+    given = source.strip()
     if given:
         used, value = _read_key_source(given)
-        save_secret_patch({secret_name: value}, allowed_fields=LOCAL_SENSITIVE_FIELDS)
+        save_secret_patch({entry.write_field: value}, allowed_fields=LOCAL_SENSITIVE_FIELDS)
         action = "saved"
     else:
         used = ""
-        save_secret_patch({secret_name: ""}, allowed_fields=LOCAL_SENSITIVE_FIELDS)
+        save_secret_patch({field: "" for field in entry.fields}, allowed_fields=LOCAL_SENSITIVE_FIELDS)
         action = "removed"
     origin = _key_origin(name)
     return {
         "ok": True,
         "provider": name,
-        "label": label,
+        "label": entry.label,
         "action": action,
         "source": used,
         **origin,
@@ -198,11 +232,11 @@ def set_model_key(provider: str, source: str | None) -> dict[str, Any]:
 def check_model_key(provider: str) -> dict[str, Any]:
     """Whether the saved Key of ``provider`` works, in the page's own words."""
     name = (provider or "").strip().lower()
-    if name not in model_key_check.PROVIDERS:
+    entry = model_key_check.PROVIDERS.get(name)
+    if entry is None:
         raise ValueError(f"不支持的服务商：{provider}。可选：{', '.join(model_key_check.PROVIDERS)}。")
-    secret_name, _, label = model_key_check.PROVIDERS[name]
-    checked = model_key_check.check_key(name, get_sensitive_setting(secret_name) or "")
-    return {"provider": name, "label": label, **checked}
+    checked = model_key_check.check_key(name, get_sensitive_setting(entry.write_field) or "")
+    return {"provider": name, "label": entry.label, **checked}
 
 
 def note_style_view() -> dict[str, Any]:

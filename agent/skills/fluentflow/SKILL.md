@@ -1,6 +1,6 @@
 ---
 name: fluentflow
-description: 把长视频、录音或视频链接在本机 FluentFlow 里转成转录稿和学习笔记，并按用户的反馈改笔记的写法。当用户给了一个视频、录音文件、抖音、B站或 YouTube 链接，或一个装着录像的文件夹，要转写或做笔记时使用；当他发来 FluentFlow 笔记截图、说某篇笔记写错了、太长或漏了内容，问 FluentFlow 拿某条录像做了什么，或说「带我用一次 FluentFlow」时使用。不用于剪视频，也不用于给文章做笔记。
+description: Turn a video, recording or video link into a transcript and a study note with the local FluentFlow app, and improve how notes are written from the user's feedback. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings and wants it transcribed, summarised or made into notes; when they send a screenshot of a FluentFlow note or say a note is wrong, too long, missing something or written the wrong way; when they ask what FluentFlow did with a recording; and when they say 「带我用一次 FluentFlow」 (walk them through a first use). Not for editing a video, and not for notes on written articles.
 ---
 
 # FluentFlow
@@ -75,14 +75,16 @@ they want it back. Use the page's words for the values: 电脑占用 (省着用/
 导出到飞书, 飞书导出路线, 飞书文件夹.
 
 Keys never go through the conversation: a Key pasted here stays in the
-transcript. Have the user put it in an environment variable or a file on this
-machine (for example ask them to save it in `~/key.txt`), then call
-`set_model_key` with `source="env:NAME"` or `source="file:/absolute/path"`.
-`source=""` deletes the saved Key; if a variable still holds one, the answer's
-`from_environment` says it will keep working. Then `check_model_key` says in
-plain Chinese whether it works; Anthropic's check sends one token (a fraction
-of a cent), the others are free. Ask before replacing a Key that is already
-configured.
+transcript. Ask the user to save it in a file on this machine (for example
+`~/key.txt`) and call `set_model_key` with `source="file:/absolute/path"`;
+that is the reliable way, because a variable exported in their own terminal is
+not visible to FluentFlow. `source="env:NAME"` works only for a variable in the
+repository `.env` or in the environment FluentFlow starts with. `source` is
+required: an explicit `""` deletes the saved Key, while leaving it out is
+refused. If a variable still holds a Key, the answer's `from_environment` says
+it keeps working. Then `check_model_key` says in plain Chinese whether it
+works; Anthropic's check sends one token (a fraction of a cent), the others are
+free. Ask before replacing a Key that is already configured.
 
 Change how notes are written with `note_style`: `action="read"` first (rules,
 version, history, where rules came from), then write the complete new rules

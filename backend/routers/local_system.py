@@ -145,8 +145,8 @@ def check_credential(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     provider = str(payload.get("provider") or "").strip().lower()
     if provider not in model_key_check.PROVIDERS:
         raise HTTPException(status_code=400, detail=f"provider must be one of {', '.join(model_key_check.PROVIDERS)}")
-    secret_name, env_name, _label = model_key_check.PROVIDERS[provider]
-    key = resolve_secret(None, secret_name) or (os.environ.get(env_name) or "").strip()
+    entry = model_key_check.PROVIDERS[provider]
+    key = resolve_secret(None, entry.write_field) or (os.environ.get(entry.env) or "").strip()
     return model_key_check.check_key(provider, key, request=_http_request)
 
 
