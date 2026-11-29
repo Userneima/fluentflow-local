@@ -7,16 +7,23 @@ adds only the writing side — which two names may be changed, the checks a new
 folder has to pass, and a ``.env`` edit that either lands whole or not at all
 (a temporary file renamed over the old one, and the old file kept).
 
+A value in ``.env`` may be written with a ``${NAME}`` reference, as a one-folder
+Windows install does (``${FLUENTFLOW_HOME}\\data``): checks run on the folder it
+means, and both the answer and "how to revert" give the text the file holds, so
+a revert writes back the same line and is accepted by these same checks.
+
 The port is read, never written: the launcher and the installer choose it
 (``FLUENTFLOW_LOCAL_PORT``), and a different port also has to be registered
 with the user's agent (the installer sets ``FLUENTFLOW_API_BASE`` when it
 registers the tools), so an agent changing it here would leave the agent's own
 tools pointing at nothing.
 
-A running service keeps the folders it started with: a save says so, and says
-how to put the previous value back. Moving the data leaves the old folder's
-tasks where they are, and moving the models makes the next transcription
-download them again; both are said with the answer rather than done.
+A running service keeps the folders it started with (``runtime_paths
+.pin_running_paths``); a save says so, and says how to put the previous value
+back. Moving the data leaves the old folder's tasks where they are — including
+the ones waiting for the agent to judge a cut — and moving the models makes the
+next transcription download them again; both are said with the answer rather
+than done.
 """
 
 from __future__ import annotations
@@ -41,8 +48,9 @@ PORT_ENV = "FLUENTFLOW_LOCAL_PORT"
 DEFAULT_PORT = 8000
 
 # One save at a time: two agents writing at once would each write the file
-# without the other's change. Every writer is this service (the page and the
-# MCP tools both reach it over HTTP).
+# without the other's change, and the second one's "before" would be stale.
+# Every writer is this service (the page and the MCP tools both reach it over
+# HTTP), so one lock in one process covers them.
 _WRITE_LOCK = threading.RLock()
 
 _PORT_CHANGE = (
@@ -51,22 +59,33 @@ _PORT_CHANGE = (
 )
 
 
-def _where(name: str, in_effect: Any, default: Any, stated: dict[str, str]) -> dict[str, Any]:
+def _where(name: str, in_effect: Any, default: Any) -> dict[str, Any]:
     """A setting's value now, where it came from, and whether ``.env`` says
-    something this process has not taken yet (a restart would)."""
-    in_file = stated.get(name) or None
-    if name in os.environ:
+    something this process has not taken yet (a restart would).
+
+    ``in_env_file`` is the text the file holds (a ``${NAME}`` reference stays a
+    reference); ``in_env_file_resolves_to`` says which folder that text means,
+    when the two differ.
+    """
+    env_file = runtime_paths.project_env_file()
+    in_file = runtime_paths.read_env_file(env_file, expand=False).get(name) or None
+    means = runtime_paths.read_env_file(env_file).get(name) or None
+    pinned = name in runtime_paths.PINNED_BY_SERVICE
+    if name in os.environ and not pinned:
         from_file = name in runtime_paths.FROM_ENV_FILE
         source = ".env" if from_file else "environment"
         # An environment variable outside .env wins over the file's line: a
         # restart would still not use it, so that is not a pending restart.
-        restart = bool(from_file and (os.environ.get(name) or "") != (in_file or ""))
-        overridden = bool(in_file) and not from_file
+        restart = bool(from_file and (os.environ.get(name) or "") != (means or ""))
+        overridden = bool(means) and not from_file
     else:
-        source = ".env" if in_file else "default"
-        restart = bool(in_file)
+        # Nothing outside set it: ``.env`` names it, or the default does. A
+        # value pinned at startup is the one this service fixed then, so a
+        # line changed since is waiting for the next start.
+        source = ".env" if means else "default"
+        restart = bool(means) and (os.environ.get(name) or "") != (means or "")
         overridden = False
-    return {
+    entry = {
         "in_effect": in_effect,
         "source": source,
         "env": name,
@@ -75,32 +94,29 @@ def _where(name: str, in_effect: Any, default: Any, stated: dict[str, str]) -> d
         "restart_needed": restart,
         "overridden_by_environment": overridden,
     }
+    if in_file is not None and means != in_file:
+        entry["in_env_file_resolves_to"] = means
+    return entry
 
 
 def read_environment(*, port: int | None = None) -> dict[str, Any]:
     """The data folder, the model folder, the port and the install folder, each
     with where its value comes from."""
-    env_file = runtime_paths.project_env_file()
-    stated = runtime_paths.read_env_file(env_file)
-    data_dir = _where(
-        "FLUENTFLOW_DATA_DIR", str(runtime_paths.app_data_root()), str(runtime_paths.default_app_data_root()), stated,
-    )
     model_dir = _where(
-        "HF_HOME", str(runtime_paths.huggingface_home()), str(runtime_paths.default_huggingface_home()), stated,
-    )
+        "HF_HOME", str(runtime_paths.huggingface_home()), str(runtime_paths.default_huggingface_home()))
     # ``HF_HUB_CACHE`` wins over HF_HOME/hub: reported with the models so a
     # wrong "the models are here" is not said, and never changed by this tool.
     model_dir["hub_cache"] = _where(
         "HF_HUB_CACHE", str(runtime_paths.huggingface_cache_root()),
-        str(runtime_paths.default_huggingface_home() / "hub"), stated,
-    )
-    port_setting = _where(PORT_ENV, port, DEFAULT_PORT, stated)
+        str(runtime_paths.default_huggingface_home() / "hub"))
+    port_setting = _where(PORT_ENV, port, DEFAULT_PORT)
     port_setting["change_with"] = _PORT_CHANGE
     return {
         "ok": True,
-        "env_file": str(env_file),
+        "env_file": str(runtime_paths.project_env_file()),
         "install_folder": str(release_check.install_folder()),
-        "data_dir": data_dir,
+        "data_dir": _where(
+            "FLUENTFLOW_DATA_DIR", str(runtime_paths.app_data_root()), str(runtime_paths.default_app_data_root())),
         "model_dir": model_dir,
         "port": port_setting,
         "changeable": sorted(CHANGEABLE),
@@ -111,9 +127,11 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
     """Save ``data_dir`` and/or ``model_dir`` into ``.env``; a running service
     uses them after a restart.
 
-    An explicit empty string removes the line, which puts the default back.
-    Anything else is refused before a byte is written: a third name, the port,
-    a folder a task would be cut off from, or a target that cannot be made.
+    An explicit empty string removes the line, which puts the product's default
+    back. Anything else is refused before a byte is written: a third name, the
+    port, a folder the service could not use, a folder inside the code folder
+    (an update replaces that), the two folders inside one another, or one that
+    cannot be made.
     """
     if not isinstance(changes, dict) or not changes:
         raise ValueError("没有要改的目录。给 data_dir（数据目录）或 model_dir（模型目录）中的一个。")
@@ -131,84 +149,113 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
     if test_copy.enabled():
         raise ValueError("这是测试副本：改 .env 会改到真正装的那一份，测试副本不放行。")
 
-    wanted: dict[str, str] = {}
+    # Check everything first; nothing is made or written until all of it passes.
+    stated = runtime_paths.read_env_file(runtime_paths.project_env_file())
+    requested: dict[str, str] = {}
+    planned: dict[str, tuple[str, Path]] = {}
     for key, raw in changes.items():
         if raw is None:
             raise ValueError(f"{key} 要给一个绝对路径；要去掉这一项、回到默认目录，传空字符串。")
         if not isinstance(raw, str):
             raise ValueError(f"{key} 要是字符串（绝对路径）。")
         text = raw.strip()
-        wanted[CHANGEABLE[key]] = _checked_folder(text, key) if text else ""
-
-    env_file = runtime_paths.project_env_file()
-    stated = runtime_paths.read_env_file(env_file)
-    before = {name: (stated.get(name) or None) for name in wanted}
-    in_effect_now = {
-        "data_dir": str(runtime_paths.app_data_root()),
-        "model_dir": str(runtime_paths.huggingface_home()),
-    }
-    pending = {name: value for name, value in wanted.items() if (before[name] or "") != value}
-    if not pending:
-        return {
-            "ok": True,
-            "env_file": str(env_file),
-            "changed": {},
-            "restart_required": False,
-            "notes": [".env 里已经是这些值，什么都没有写。"],
-        }
+        requested[key] = text
+        if text:
+            planned[key] = (text, _checked_folder(text, key, stated))
+    _refuse_overlap(_resulting_folders(requested, planned))
 
     with _WRITE_LOCK:
-        backup = _backup(env_file)
+        env_file = runtime_paths.project_env_file()
+        # The file as it is now, inside the lock: two saves at once must not
+        # both report the same "before" and overwrite one another's revert.
+        written = runtime_paths.read_env_file(env_file, expand=False)
+        pending = {CHANGEABLE[key]: text for key, text in requested.items()}
+        pending = {name: text for name, text in pending.items() if (written.get(name) or "") != text}
+        if not pending:
+            return _nothing_to_do()
+
+        made: list[Path] = []
         try:
-            _write_env(env_file, pending)
-        except Exception as exc:
-            if backup is not None:
-                backup.unlink(missing_ok=True)
-            if isinstance(exc, (OSError, ValueError)):
+            for key, (_text, folder) in planned.items():
+                if CHANGEABLE[key] in pending:
+                    made += _make_folder(folder)
+            backup = _backup(env_file)
+            try:
+                _write_env(env_file, pending)
+            except (OSError, ValueError) as exc:
+                if backup is not None:
+                    backup.unlink(missing_ok=True)
                 raise ValueError(f"写 {env_file} 失败（{exc}），原来的文件没动。") from exc
+        except BaseException:
+            for folder in reversed(made):
+                try:
+                    folder.rmdir()
+                except OSError:
+                    break
             raise
-        after = runtime_paths.read_env_file(env_file)
+        after = runtime_paths.read_env_file(env_file, expand=False)
+
     defaults = {
         "FLUENTFLOW_DATA_DIR": str(runtime_paths.default_app_data_root()),
         "HF_HOME": str(runtime_paths.default_huggingface_home()),
     }
-    changed = {
-        key: {"env": name, "from": before[name], "to": after.get(name) or None}
-        for key, name in CHANGEABLE.items()
-        if name in pending
-    }
+    changed = {}
+    for key, name in CHANGEABLE.items():
+        if name not in pending:
+            continue
+        entry = {"env": name, "from": written.get(name) or None, "to": after.get(name) or None}
+        meant = str(planned[key][1]) if key in planned else None
+        if meant and meant != entry["to"]:
+            entry["to_resolved"] = meant
+        changed[key] = entry
+
     revert = {}
     for key, name in CHANGEABLE.items():
         if name not in pending:
             continue
-        old = before[name]
-        revert[key] = {
-            "argument": old or "",
-            "says": (f"再调用 update_environment，{key} 传 {old}" if old
-                     else f"再调用 update_environment，{key} 传空字符串，去掉这一行，回到默认目录 {defaults[name]}"),
-        }
+        old = written.get(name) or None
+        if old:
+            resolves = stated.get(name) or None
+            note = f"（也就是 {resolves}）" if resolves and resolves != old else ""
+            revert[key] = {
+                "argument": old,
+                "says": f"再调用 update_environment，{key} 传 {old}{note}",
+            }
+        else:
+            revert[key] = {
+                "argument": "",
+                "says": f"再调用 update_environment，{key} 传空字符串，去掉这一行，回到 {defaults[name]}",
+            }
 
     notes = [
         "已经写进 .env，但这个服务还在用原来的目录：重启 FluentFlow 之后才用新目录。",
     ]
     if "FLUENTFLOW_DATA_DIR" in pending:
         notes.append(
-            f"旧目录（{in_effect_now['data_dir']}）里的任务记录、原片和笔记没有搬：重启后 FluentFlow 只看新目录，"
+            f"旧目录（{runtime_paths.app_data_root()}）里的任务记录、原片和笔记没有搬：重启后 FluentFlow 只看新目录，"
             "要接着用原来的任务，把旧目录里的文件搬到新目录（这个工具不搬）。"
         )
+        waiting = _waiting_tasks()
+        if waiting:
+            notes.append(
+                f"另外还有 {len(waiting)} 个任务在等 agent 判断剪辑（{'、'.join(item['task_id'] for item in waiting)}），"
+                "它们留在旧目录，重启后 agent 就找不到它们了：先把这几处判断完再重启。"
+            )
+        if not after.get("FLUENTFLOW_DATA_DIR"):
+            notes.append(f"已经去掉数据目录那一行：重启后数据目录是产品默认的 {defaults['FLUENTFLOW_DATA_DIR']}。")
     if "HF_HOME" in pending:
         notes.append(
             "转录模型不跟着搬：重启后第一次转录会在新目录重新下载（约 1.5 到 3 GB），"
             "或者把旧模型目录里的文件搬过去。"
         )
-        hub_cache = (os.environ.get("HF_HUB_CACHE") or stated.get("HF_HUB_CACHE") or "").strip()
-        if hub_cache:
+        hub_cache = (os.environ.get("HF_HUB_CACHE") or "").strip()
+        if hub_cache and "HF_HUB_CACHE" not in runtime_paths.PINNED_BY_SERVICE:
             notes.append(
                 f"另外设置了 HF_HUB_CACHE（{hub_cache}），转录模型实际放在那里：要让模型跟着 HF_HOME 走，"
                 "还要去掉这一项（这个工具不碰它）。"
             )
     if backup is not None:
-        notes.append(f"改动之前的 .env 备份在 {backup}。")
+        notes.append(f"改动之前的 .env 备份在 {backup}：里面有访问令牌，和 .env 一样留在这台电脑上。")
 
     return {
         "ok": True,
@@ -216,12 +263,26 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
         "backup": None if backup is None else str(backup),
         "changed": changed,
         "restart_required": True,
-        "in_effect_now": {key: in_effect_now[key] for key in ("data_dir", "model_dir") if CHANGEABLE[key] in pending},
+        "in_effect_now": {
+            key: (str(runtime_paths.app_data_root()) if key == "data_dir" else str(runtime_paths.huggingface_home()))
+            for key in CHANGEABLE if CHANGEABLE[key] in pending
+        },
         "after_restart": {
-            key: (wanted[name] or defaults[name]) for key, name in CHANGEABLE.items() if name in pending
+            key: (str(planned[key][1]) if key in planned else defaults[name])
+            for key, name in CHANGEABLE.items() if name in pending
         },
         "how_to_revert": revert,
         "notes": notes,
+    }
+
+
+def _nothing_to_do() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "env_file": str(runtime_paths.project_env_file()),
+        "changed": {},
+        "restart_required": False,
+        "notes": [".env 里已经是这些值，什么都没有写。"],
     }
 
 
@@ -236,6 +297,17 @@ def _running_tasks() -> list[dict[str, Any]]:
     return running
 
 
+def _waiting_tasks() -> list[dict[str, Any]]:
+    """Tasks waiting for the user's agent to judge their cut: not busy, but an
+    agent finds them through an address that names the task in this data
+    folder, so a moved data folder hides them."""
+    waiting = []
+    for job in list_job_states():
+        if task_activity.activity(job).waiting_for_agent:
+            waiting.append({"task_id": job.get("task_id")})
+    return waiting
+
+
 def _inside(folder: Path, root: Path) -> bool:
     """``folder`` is ``root`` or under it; compared without case, since the
     Mac and Windows disks usually ignore it (a refusal is the safe side)."""
@@ -244,35 +316,96 @@ def _inside(folder: Path, root: Path) -> bool:
     return target == base or target.startswith(base.rstrip(os.sep) + os.sep)
 
 
-def _checked_folder(text: str, key: str) -> str:
-    """The folder a setting may point at, made if it is missing, or a refusal."""
-    path = Path(text).expanduser()
+def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
+    """The folder a setting's value means, or a refusal; nothing is made here."""
+    meant = runtime_paths.expand_env_value(text, stated)
+    if "$" in meant:
+        raise ValueError(
+            f"{key}（{text}）里有这个服务读不出来的 $ 引用：只能用 ${{NAME}} 这样进程里有的名字，"
+            "或者直接写完整路径。"
+        )
+    path = Path(meant).expanduser()
     if not path.is_absolute():
         raise ValueError(f"{key} 要给绝对路径（可以以 ~/ 开头），{text} 不是。")
-    if any(char in text for char in "\n\r\t") or "$" in text:
-        raise ValueError(f"{key}（{text}）里有换行、制表符或 $，写进 .env 后会被读成别的东西：换一个目录名。")
     folder = path.resolve()
-    for root, what in (
-        (Path(runtime_paths.PROJECT_ROOT).resolve(), "代码目录"),
-        (release_check.install_folder().resolve(), "安装目录"),
-    ):
-        if _inside(folder, root):
-            raise ValueError(
-                f"{key} 不能放在{what}里面（{folder}）：更新和卸载会换掉那个目录，里面的东西会跟着丢。"
+    code = Path(runtime_paths.PROJECT_ROOT).resolve()
+    if _inside(folder, code):
+        raise ValueError(
+            f"{key} 不能放在代码目录里面（{folder}）：更新和卸载会换掉那个目录，里面的东西会跟着丢。"
+            f"（安装目录下代码以外的文件夹可以用，比如一个文件夹安装里的 data、models。）"
+        )
+    if folder.exists() and not folder.is_dir():
+        raise ValueError(f"{key}（{folder}）是一个文件，不是文件夹。")
+    return folder
+
+
+def _refuse_overlap(folders: dict[str, Path]) -> None:
+    """The data folder and the model folder may not end up as one folder, or
+    one inside the other: the data folder is offered for removal as a whole."""
+    data = folders["data_dir"]
+    models = folders["model_dir"]
+    if _inside(data, models) or _inside(models, data):
+        raise ValueError(
+            f"数据目录（{data}）和模型目录（{models}）不能是同一个目录，也不能一个在另一个里面："
+            "删掉整个数据目录时会把另一边一起删掉。换一个。"
+        )
+
+
+def _resulting_folders(
+    requested: dict[str, str], planned: dict[str, tuple[str, Path]],
+) -> dict[str, Path]:
+    """Where each of the two folders will be after this save: the new folder,
+    the default when the line is removed, else the one in effect now."""
+    folders: dict[str, Path] = {}
+    for key in CHANGEABLE:
+        if key in planned:
+            folders[key] = planned[key][1]
+        elif key in requested and not requested[key]:
+            default = (
+                runtime_paths.default_app_data_root() if key == "data_dir"
+                else runtime_paths.default_huggingface_home()
             )
+            folders[key] = Path(default).expanduser().resolve()
+        else:
+            current = (
+                runtime_paths.app_data_root() if key == "data_dir"
+                else runtime_paths.huggingface_home()
+            )
+            folders[key] = Path(current).expanduser().resolve()
+    return folders
+
+
+def _make_folder(folder: Path) -> list[Path]:
+    """Make ``folder`` and say which folders this call made, deepest last.
+
+    Made only once every check has passed, so a refused save leaves no empty
+    folder behind.
+    """
+    if not folder.exists():
+        missing = []
+        probe = folder
+        while not probe.exists() and probe != probe.parent:
+            missing.append(probe)
+            probe = probe.parent
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(f"建不了 {folder}：{exc}。换一个能建的目录。") from exc
+        made = list(reversed(missing))
+    else:
+        made = []
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise ValueError(f"建不了 {folder}：{exc}。换一个能建的目录。") from exc
-    if not folder.is_dir():
-        raise ValueError(f"{folder} 不是文件夹。")
-    try:
-        handle, probe = tempfile.mkstemp(prefix=".fluentflow-write-check-", dir=str(folder))
+        handle, probe_file = tempfile.mkstemp(prefix=".fluentflow-write-check-", dir=str(folder))
         os.close(handle)
-        os.unlink(probe)
+        os.unlink(probe_file)
     except OSError as exc:
+        for created in reversed(made):
+            try:
+                created.rmdir()
+            except OSError:
+                break
         raise ValueError(f"{folder} 不能写入：{exc}。换一个能写的目录。") from exc
-    return str(folder)
+    return made
 
 
 def _backup(env_file: Path) -> Path | None:

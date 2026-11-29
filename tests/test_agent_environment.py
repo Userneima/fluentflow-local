@@ -40,7 +40,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.routers.local_agent as local_agent
-from backend.core import env_settings, job_store, runtime_paths, test_copy
+from backend.core import env_settings, job_store, local_config, release_check, runtime_paths, test_copy
 from scripts import fluentflow_mcp_server as mcp
 from scripts.fluentflow_mcp import core
 
@@ -64,6 +64,7 @@ def env_file(tmp_path, monkeypatch) -> Path:
     for name in ("FLUENTFLOW_DATA_DIR", "HF_HOME", "HF_HUB_CACHE", "FLUENTFLOW_LOCAL_PORT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(runtime_paths, "FROM_ENV_FILE", set())
+    monkeypatch.setattr(runtime_paths, "PINNED_BY_SERVICE", set())
     return path
 
 
@@ -151,6 +152,59 @@ def test_a_variable_outside_dotenv_wins_and_the_answer_says_so(client, env_file,
     assert answer["data_dir"]["restart_needed"] is False
 
 
+def test_pinning_keeps_the_folders_when_dotenv_later_names_another(env_file):
+    """A service that started on the default folder must keep it: workflow_status
+    (every request) and ai_summarizer re-read .env, and they fill in a name the
+    process does not have."""
+    pinned = runtime_paths.pin_running_paths()
+    data = runtime_paths.app_data_root()
+    job_db = runtime_paths.default_job_db_path()
+    home = runtime_paths.huggingface_home()
+    assert Path(pinned["FLUENTFLOW_DATA_DIR"]) == Path(os.path.abspath(data))
+    assert Path(pinned["HF_HOME"]) == Path(os.path.abspath(home))
+
+    env_file.write_text('FLUENTFLOW_DATA_DIR="/elsewhere"\nHF_HOME="/models/elsewhere"\n', encoding="utf-8")
+    runtime_paths.load_project_env(env_file)
+
+    assert runtime_paths.app_data_root() == data
+    assert runtime_paths.default_job_db_path() == job_db
+    assert runtime_paths.huggingface_home() == home
+    assert runtime_paths.huggingface_cache_root() == home / "hub"
+
+
+def test_a_pinned_folder_is_reported_as_the_default_not_the_environment(client, env_file):
+    pinned = runtime_paths.pin_running_paths()
+
+    answer = _environment(client)
+
+    assert answer["data_dir"]["in_effect"] == pinned["FLUENTFLOW_DATA_DIR"]
+    assert answer["data_dir"]["source"] == "default"
+    assert answer["model_dir"]["hub_cache"]["source"] == "default"
+
+
+def test_a_workflow_status_read_after_dotenv_changes_keeps_the_folders(env_file, monkeypatch):
+    """``workflow_status`` calls ``load_project_env`` on every request."""
+    from backend.core import cut_judge, local_config, visual_note_channel, workflow_status
+
+    monkeypatch.setattr(local_config, "DEFAULT_ENV_PATH", env_file)
+    unavailable = visual_note_channel.Channel(
+        name=visual_note_channel.CHANNEL_ANTHROPIC_KEY, label="anthropic", model="",
+        unavailable_reason="no", write=lambda *a, **k: None)
+    monkeypatch.setattr(cut_judge, "choose", lambda *a, **k: None)
+    monkeypatch.setattr(visual_note_channel, "resolve_channel", lambda *a, **k: unavailable)
+    monkeypatch.setattr(workflow_status, "local_ai_kwargs", lambda **k: {})
+    monkeypatch.setattr(workflow_status, "diarization_status", lambda: {"available": True})
+    monkeypatch.setattr(workflow_status, "_lark_cli_ready", lambda: True)
+    monkeypatch.setattr(workflow_status, "get_preference", lambda name: None)
+    runtime_paths.pin_running_paths()
+    data = runtime_paths.app_data_root()
+    env_file.write_text('FLUENTFLOW_DATA_DIR="/elsewhere"\n', encoding="utf-8")
+
+    workflow_status.workflow_status()
+
+    assert runtime_paths.app_data_root() == data
+
+
 # ── writing ─────────────────────────────────────────────────────────────────
 
 def test_moving_the_data_folder_writes_one_line_and_leaves_the_rest(client, env_file, tmp_path):
@@ -190,14 +244,18 @@ def test_the_old_value_and_a_copy_of_dotenv_are_kept(client, env_file, tmp_path)
     assert body["backup"] and Path(body["backup"]).read_text(encoding="utf-8") == backup_expected
 
 
-def test_an_empty_string_puts_the_default_back(client, env_file):
+def test_an_empty_string_puts_the_default_back(client, env_file, monkeypatch):
     env_file.write_text("FLUENTFLOW_DATA_DIR=/old/place\nHF_HOME=/models/old\n", encoding="utf-8")
+    # The service started on /old/place; removing the line is not "back" there.
+    monkeypatch.setenv("FLUENTFLOW_DATA_DIR", "/old/place")
+    runtime_paths.FROM_ENV_FILE.update({"FLUENTFLOW_DATA_DIR"})
 
     body = _update(client, {"data_dir": ""}).json()
 
     assert body["changed"]["data_dir"]["to"] is None
     assert "FLUENTFLOW_DATA_DIR" not in runtime_paths.read_env_file(env_file)
     assert runtime_paths.read_env_file(env_file)["HF_HOME"] == "/models/old"
+    assert body["in_effect_now"]["data_dir"] == "/old/place"
     assert body["after_restart"]["data_dir"] == str(runtime_paths.default_app_data_root())
     assert body["how_to_revert"]["data_dir"]["argument"] == "/old/place"
 
@@ -250,6 +308,54 @@ def test_a_second_line_for_the_same_name_is_left_as_one(client, env_file, tmp_pa
     assert text.count("FLUENTFLOW_DATA_DIR=") == 1
     assert "HF_HOME=/models" in text
     assert runtime_paths.read_env_file(env_file)["FLUENTFLOW_DATA_DIR"] == str((tmp_path / "third").resolve())
+
+
+# ── a Windows one-folder install ────────────────────────────────────────────
+
+def test_a_one_folder_install_moves_out_and_back_with_the_answer(client, env_file, tmp_path, monkeypatch):
+    """The installer writes ``${FLUENTFLOW_HOME}\\data`` and ``…\\models`` inside
+    the install folder, with the code one level down (``app``): those are the
+    install's own places, and a revert has to write the same line back."""
+    home = tmp_path / "FluentFlow"
+    code = home / "app"
+    code.mkdir(parents=True)
+    (home / ".fluentflow-home").write_text("", encoding="utf-8")  # the one-folder marker
+    (home / "data").mkdir()
+    (home / "models").mkdir()
+    for module in (runtime_paths, local_config, release_check):
+        monkeypatch.setattr(module, "PROJECT_ROOT", code)
+    monkeypatch.setenv("FLUENTFLOW_HOME", str(home))
+    assert release_check.install_folder() == home
+    env_file.write_text(
+        'FLUENTFLOW_DATA_DIR="${FLUENTFLOW_HOME}/data"\nHF_HOME="${FLUENTFLOW_HOME}/models"\n', encoding="utf-8")
+
+    first = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
+    assert first.status_code == 200, first.text
+    assert first.json()["changed"]["data_dir"]["from"] == "${FLUENTFLOW_HOME}/data"
+    back = _update(client, {"data_dir": first.json()["how_to_revert"]["data_dir"]["argument"]})
+    assert back.status_code == 200, back.text
+    assert back.json()["changed"]["data_dir"]["to"] == "${FLUENTFLOW_HOME}/data"
+
+    # Twice, as the same line has to be accepted again.
+    second = _update(client, {"data_dir": str(tmp_path / "elsewhere2")})
+    assert second.status_code == 200, second.text
+    back_again = _update(client, {"data_dir": second.json()["how_to_revert"]["data_dir"]["argument"]})
+    assert back_again.status_code == 200, back_again.text
+    assert runtime_paths.read_env_file(env_file, expand=False)["FLUENTFLOW_DATA_DIR"] == "${FLUENTFLOW_HOME}/data"
+    assert runtime_paths.read_env_file(env_file)["FLUENTFLOW_DATA_DIR"] == str((home / "data").resolve())
+
+
+def test_a_dotenv_reference_is_reported_as_written_and_as_what_it_means(client, env_file, tmp_path, monkeypatch):
+    home = tmp_path / "FluentFlow"
+    (home / "data").mkdir(parents=True)
+    monkeypatch.setenv("FLUENTFLOW_HOME", str(home))
+    monkeypatch.setattr(runtime_paths, "PROJECT_ROOT", home / "app")
+    env_file.write_text('FLUENTFLOW_DATA_DIR="${FLUENTFLOW_HOME}/data"\n', encoding="utf-8")
+
+    data_dir = _environment(client)["data_dir"]
+
+    assert data_dir["in_env_file"] == "${FLUENTFLOW_HOME}/data"
+    assert data_dir["in_env_file_resolves_to"] == str((home / "data").resolve())
 
 
 # ── refusals, with nothing written ──────────────────────────────────────────
@@ -361,6 +467,84 @@ def test_a_value_that_is_not_a_path_is_refused(client, env_file):
     assert answer.status_code == 400
     assert "字符串" in answer.json()["detail"]
     assert not env_file.exists()
+
+
+def test_the_two_folders_may_not_be_the_same_or_nested(client, env_file, tmp_path):
+    same = _update(client, {"data_dir": str(tmp_path / "one"), "model_dir": str(tmp_path / "one")})
+    nested = _update(client, {"data_dir": str(tmp_path / "two"), "model_dir": str(tmp_path / "two" / "models")})
+    inside = _update(client, {"data_dir": str(tmp_path / "three" / "data"), "model_dir": str(tmp_path / "three")})
+
+    assert same.status_code == 400 and "不能是同一个目录" in same.json()["detail"]
+    assert nested.status_code == 400 and "不能是同一个目录" in nested.json()["detail"]
+    assert inside.status_code == 400 and "不能是同一个目录" in inside.json()["detail"]
+    assert not env_file.exists()
+    assert not (tmp_path / "one").exists() and not (tmp_path / "two").exists()
+
+
+def test_a_target_that_is_a_file_is_named(client, env_file, tmp_path):
+    target = tmp_path / "a-file"
+    target.write_text("not a folder", encoding="utf-8")
+
+    answer = _update(client, {"data_dir": str(target)})
+
+    assert answer.status_code == 400
+    assert "是一个文件，不是文件夹" in answer.json()["detail"]
+    assert not env_file.exists()
+
+
+def test_a_refused_second_folder_leaves_no_folder_behind(client, env_file, tmp_path):
+    """Nothing is made while the values are being checked."""
+    target = tmp_path / "made" / "data"
+
+    answer = _update(client, {"data_dir": str(target), "model_dir": "relative/models"})
+
+    assert answer.status_code == 400
+    assert not (tmp_path / "made").exists()
+    assert not env_file.exists()
+
+
+def test_a_failed_save_removes_the_folder_it_made(client, env_file, tmp_path, monkeypatch):
+    env_file.write_text("FLUENTFLOW_ACCESS_TOKEN=abc\n", encoding="utf-8")
+    target = tmp_path / "made" / "data"
+
+    def broken(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(env_settings, "_write_env", broken)
+
+    answer = _update(client, {"data_dir": str(target)})
+
+    assert answer.status_code == 400
+    assert "disk full" in answer.json()["detail"]
+    assert not (tmp_path / "made").exists()
+    assert env_file.read_text(encoding="utf-8") == "FLUENTFLOW_ACCESS_TOKEN=abc\n"
+
+
+def test_the_answer_names_tasks_waiting_for_the_agent_to_judge_their_cut(
+        client, env_file, tmp_path, monkeypatch):
+    waiting = "environment-waiting-cut"
+    job_store.upsert_job(
+        task_id=waiting, status="completed", client_id="local-single-user",
+        result={"agent_cut": {"status": "waiting"}})
+    try:
+        monkeypatch.setattr(env_settings, "list_job_states", lambda: [job_store.get_job(waiting)])
+
+        answer = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
+    finally:
+        job_store.delete_jobs([waiting], client_id="local-single-user")
+
+    assert answer.status_code == 200, answer.text
+    notes = "\n".join(answer.json()["notes"])
+    assert waiting in notes and "判断剪辑" in notes
+
+
+def test_the_answer_says_the_backup_holds_the_access_token(client, env_file, tmp_path):
+    env_file.write_text("FLUENTFLOW_ACCESS_TOKEN=abc\n", encoding="utf-8")
+
+    answer = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
+
+    assert answer.status_code == 200
+    assert "访问令牌" in "\n".join(answer.json()["notes"])
 
 
 def test_a_test_copy_refuses(client, env_file, monkeypatch):
