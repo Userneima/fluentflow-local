@@ -10,8 +10,9 @@ asked of ``task_activity``, whether the queue is working is asked of
 ``task_queue``) and refuses in the user's words, with a code an agent can act
 on. Here so far: the processing report's three answers (turn a decision
 around, agree with it, undo a change), cancelling a task, stopping the step it
-is on, and carrying it on from the step that did not finish. Re-cutting,
-rewriting the note and retrying are in ``task_reruns`` and ``task_submission``.
+is on, carrying it on from the step that did not finish, pinning a record, and
+deleting a finished one. Re-cutting, rewriting the note and retrying are in
+``task_reruns`` and ``task_submission``.
 """
 
 from __future__ import annotations
@@ -37,14 +38,19 @@ from backend.core import (
 from backend.core.event_context import event_metadata
 from backend.core.event_logger import log_event
 from backend.core.job_store import (
+    PINNED_AT_KEY,
     RESTART_INTERRUPTION_KEY,
     cancel_job_steps,
+    delete_jobs,
     get_job,
+    pinned_at_of,
     reopen_job,
+    update_job_marks,
     update_job_metadata,
     upsert_job,
 )
 from backend.core.local_job_runtime import JOB_EVENTS
+from backend.core.storage_cleanup import cleanup_task_all_files
 from backend.core.task_queue import _start_behind_queue, queue_is_busy
 
 logger = logging.getLogger(__name__)
@@ -223,6 +229,46 @@ def _report_section(part: dict[str, Any], keep: tuple[str, ...], wanted: Optiona
     if folded and (wanted or "").strip() != str(part.get("title") or ""):
         return {**shown, "folded": True, "item_count": len(items)}
     return {**shown, "items": [{k: item.get(k) for k in keep if item.get(k) is not None} for item in items]}
+
+
+# ── pin, delete ──────────────────────────────────────────────────────────────
+
+def pin_task(task_id: str, pinned: Any, client_id: Optional[str] = None) -> dict[str, Any]:
+    """Pin a record to the top of the list, or unpin it (``study_record.mark``
+    unpins a task when it is marked studied).
+
+    Stored as ``metadata.pinned_at`` and nothing else. ``updated_at`` is left
+    alone on purpose: pinning is not a change to the task, and unpinning one
+    must put it back where it was; ``update_job_marks`` says when the mark
+    moved instead, so a page keeps this over a reply read before it.
+    """
+    job = _job(task_id, client_id, "任务不存在")
+    if not isinstance(pinned, bool):
+        raise Refused("pinned 要传 true 或 false。", "bad_pinned", status=422)
+    already = bool(pinned_at_of(job))
+    if pinned != already:
+        stamp = datetime.now(timezone.utc).isoformat() if pinned else None
+        update_job_marks(task_id, {PINNED_AT_KEY: stamp})
+        job = get_job(task_id, client_id=client_id) or job
+    return job
+
+
+def delete_task(task_id: str, client_id: Optional[str] = None) -> dict[str, Any]:
+    """Delete a finished task and the files it made, if they are
+    FluentFlow's own (``cleanup_task_all_files`` never touches the user's
+    files). A task still queued or working is refused: its runner would write
+    the task back afterwards (``test_delete_busy_task``).
+    """
+    job = _job(task_id, client_id, "任务不存在")
+    if job.get("status") in {"queued", "running"}:
+        raise Refused("这个任务还在排队或处理中，先停止它，再删除。", "running")
+    busy = task_activity.busy_reason(job)
+    if busy:
+        raise Refused(busy, "busy")
+    cleanup_task_all_files(task_id, job.get("metadata"))
+    if not delete_jobs([task_id], client_id=client_id):
+        raise Refused("任务不存在", "not_found", status=404)
+    return {"ok": True, "task_id": task_id, "deleted": True}
 
 
 # ── cancel, stop, carry on ───────────────────────────────────────────────────
@@ -572,6 +618,6 @@ def _log_restart(job: dict[str, Any], start_at: str | None, *, count: int, left_
 
 
 __all__ = [
-    "Refused", "answer_cut_decisions", "cancel_task", "cut_report", "flip_cut_decision", "resume_after_restart",
-    "resume_task", "stepped_tasks_cut_off", "stop_step", "undo_cut_change",
+    "Refused", "answer_cut_decisions", "cancel_task", "cut_report", "delete_task", "flip_cut_decision",
+    "pin_task", "resume_after_restart", "resume_task", "stepped_tasks_cut_off", "stop_step", "undo_cut_change",
 ]

@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Re
 
 from backend.core.event_context import event_metadata
 from backend.core.job_store import list_jobs
-from backend.core import agent_correction, note_section_times, task_intelligence
+from backend.core import agent_correction, note_section_times, task_intelligence, task_records, task_submission
 from backend.core.local_entry_guards import claim_task_id
 from backend.core import model_usage, task_activity
 from backend.core import agent_cut, agent_note, local_folder_intake, transcript_note
@@ -127,7 +127,8 @@ async def create_agent_task(
         # row, ownership and the terminal-state guarantee all live in there, and a
         # parallel implementation is how one entry ends up missing a guard the other
         # one has.
-        options_for_path, duration_limit = local_path_options(options)
+        plan = task_submission.agent_path_plan(raw_options)
+        options_for_path = plan["options"]
         # The title the agent passed names the task, as it does for a link; the
         # queue helper reads it from the options (found dropped 2026-10-13).
         title = str(payload.get("title") or "").strip()
@@ -137,9 +138,9 @@ async def create_agent_task(
             source,
             client_id=client_id,
             options=options_for_path,
-            duration_limit_seconds=duration_limit,
+            duration_limit_seconds=plan["duration_limit_seconds"],
             route=_ROUTE,
-            origin={"chosen_with": "agent_api", "folder": str(source.parent), "cut_judge": cut_judge, **no_cut},
+            origin={**plan["origin"], "folder": str(source.parent)},
         )
         task_id_value = queued.get("task_id")
         return {
@@ -253,37 +254,57 @@ def record_first_use(payload: Optional[dict[str, Any]] = Body(None)) -> dict[str
 
 
 @router.get("/tasks")
-def list_agent_tasks(request: Request, query: str = "", limit: int = 20) -> dict[str, Any]:
+def list_agent_tasks(
+    request: Request,
+    query: str = "",
+    limit: int = 20,
+    has_note: Optional[bool] = None,
+    studied: Optional[bool] = None,
+    pinned: Optional[bool] = None,
+) -> dict[str, Any]:
     """Recent tasks, or the ones whose title, note title or file name contains ``query``.
 
     How an agent finds the task behind a screenshot of a note: the screenshot
     shows the note's own title, which is often not the file's name, so both are
     searched and both are returned for the agent to judge.
+
+    ``has_note`` (有笔记), ``studied`` (学完了) and ``pinned`` (置顶) keep only
+    the records the page's list keeps under those filters; the order is the
+    page's too — live tasks first, then the pinned ones, then by time
+    (``task_records``, the one place those questions are answered for agents).
     """
     needle = query.strip().lower()
     # At most 100 a call; has_more says a narrower query would find the rest.
     cap = max(1, min(int(limit or 20), 100))
-    found = []
+    filters = {"has_note": has_note, "studied": studied, "pinned": pinned}
+    matched = []
     for job in list_jobs(limit=None, client_id=common._local_client_scope(request), include_result=True):
+        if not task_records.matches(job, filters):
+            continue
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        note = str(result.get("summary_markdown") or "")
         title = str(result.get("display_title") or result.get("filename") or job.get("source_filename") or "")
-        note_title = _note_title(note)
+        note_title = _note_title(str(result.get("summary_markdown") or ""))
         haystack = " ".join([title, note_title, str(job.get("source_filename") or "")]).lower()
         if needle and needle not in haystack:
             continue
-        found.append({
+        matched.append((job, title, note_title))
+    ordered = task_records.sort_records([job for job, _title, _note_title in matched])
+    titles = {str(job.get("task_id")): (title, note_title) for job, title, note_title in matched}
+    rows = []
+    for job in ordered:
+        title, note_title = titles[str(job.get("task_id"))]
+        rows.append({
             "task_id": job.get("task_id"),
             "title": title,
             "note_title": note_title,
             "created_at": job.get("created_at"),
             "status": job.get("status"),
-            "has_note": bool(note.strip()),
+            "has_note": task_records.has_note(job),
+            "note_chars": task_records.note_chars(job),
+            "studied": task_records.is_studied(job),
+            "pinned": task_records.is_pinned(job),
         })
-        if len(found) > cap:
-            break
-    more = len(found) > cap
-    return {"ok": True, "tasks": found[:cap], "has_more": more}
+    return {"ok": True, "tasks": rows[:cap], "has_more": len(rows) > cap}
 
 
 @router.get("/tasks/{task_id}")

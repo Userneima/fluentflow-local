@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.core import study_record, task_actions, task_activity
-from backend.core.job_store import PINNED_AT_KEY, delete_jobs, get_job, update_job_marks
+from backend.core.job_store import get_job
 from backend.core.local_request_scope import request_client_id
 from backend.core.local_task_detail import build_task_snapshot
-from backend.core.storage_cleanup import cleanup_task_all_files
-
-_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
-_ACTIVE_STATUSES = {"queued", "running"}
 
 router = APIRouter()
 
@@ -58,25 +53,16 @@ def pin_job(
 ) -> dict[str, Any]:
     """Pin a record to the top of the list, or unpin it (``{"pinned": false}``).
 
-    Stored as ``metadata.pinned_at`` (when it was pinned, newest first; absent
-    when not pinned). ``updated_at`` is left alone on purpose: pinning is not a
-    change to the task, and unpinning one must put it back where it was;
-    ``metadata.marks_changed_at`` says when instead, so the page keeps this
-    over a reply read before it. The page applies the returned row itself;
-    other windows see it on their next full read.
+    Stored and judged by ``task_actions.pin_task``, which the agent API calls
+    too, so the page and an agent pin the same way. The page applies the
+    returned row itself; other windows see it on their next full read.
     """
     client_id = _local_client_scope(request)
-    job = get_job(task_id, client_id=client_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    pinned = payload.get("pinned", True) if isinstance(payload, dict) else True
-    if not isinstance(pinned, bool):
-        raise HTTPException(status_code=422, detail="pinned must be true or false")
-    already = bool((job.get("metadata") or {}).get(PINNED_AT_KEY))
-    if pinned != already:
-        stamp = datetime.now(timezone.utc).isoformat() if pinned else None
-        update_job_marks(task_id, {PINNED_AT_KEY: stamp})
-        job = get_job(task_id, client_id=client_id) or job
+    try:
+        job = task_actions.pin_task(task_id, payload.get("pinned", True) if isinstance(payload, dict) else True,
+                                    client_id=client_id)
+    except task_actions.Refused as exc:
+        raise exc.as_http() from exc
     # The same shape as GET /jobs/{id}, so the page can drop it into its list.
     return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
 
@@ -103,20 +89,10 @@ def mark_studied(
 
 
 def _delete_job_for_request(request: Request, task_id: str) -> dict[str, Any]:
-    client_id = _local_client_scope(request)
-    job = get_job(task_id, client_id=client_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if job.get("status") in _ACTIVE_STATUSES:
-        raise HTTPException(status_code=409, detail="Cancel running jobs before deleting them")
-    busy = task_activity.busy_reason(job)
-    if busy:
-        raise HTTPException(status_code=409, detail=busy)
-    cleanup_task_all_files(task_id, job.get("metadata"))
-    deleted = delete_jobs([task_id], client_id=client_id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Job not found")
-    return {"ok": True, "task_id": task_id, "deleted": True}
+    try:
+        return task_actions.delete_task(task_id, _local_client_scope(request))
+    except task_actions.Refused as exc:
+        raise exc.as_http() from exc
 
 
 @router.delete("/jobs/{task_id}")

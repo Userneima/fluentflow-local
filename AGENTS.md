@@ -29,10 +29,10 @@ exists and that no other file judges whether a task is still busy.
 - Whether a task is still working, on what, and whether it is finished: `backend/core/task_activity.py`
 - The steps a task records after it is queued, and how long each took (`timings`, the queue and the agent's own note included): `backend/core/task_steps.py`; a step's write or read from the event loop is the `*_off_loop` call there, never the sync one
 - The processing queue (which task runs now, which wait): `backend/core/task_queue.py`
-- Whether FluentFlow holds a note for a task (the outcome badge, the card's note length, the 有笔记 filter): `frontend/src/lib/taskState.js` (`noteCharsOf`)
-- The order of the records list and the start page's recent list (live tasks, then the ones the user pinned, then by time): `frontend/src/lib/jobMappers.js` (`sortJobsForHistoryView`); whether a record is pinned: `metadata.pinned_at`, set only by `POST /jobs/{id}/pin` in `backend/routers/local_job_mutation.py`
+- Whether a task has a note, is studied or is pinned, and how each reader orders them: `frontend/src/lib/taskState.js` and `jobMappers.js` for the page, `backend/core/task_records.py` for agents (the same stored fields); pinned is written only by `task_actions.pin_task`
+- The restart-interruption notice's fields: `backend/core/local_task_detail.py` (`interrupted_tasks`); acknowledging: `job_store.acknowledge_restart_interruptions`
 - Whether a note is studied (学完了), its verdict and course (the recording's folder), the study record it leaves in the note feedback, and the note as last written whole that the record compares against: `backend/core/study_record.py` (`metadata.studied`, set only through `mark`, by `POST /jobs/{id}/studied` and the agent's `mark_studied`); the 学完的 list's groups: `frontend/src/routes/agent-tasks-list.js` (`groupStudied`)
-- What can be done to a task (the cut report's answers, cancel, stop a step, carry on), for the page and agents alike: `backend/core/task_actions.py`; stopping what a step started: `backend/core/task_stop.py`
+- What can be done to a task (the cut report's answers, cancel, stop a step, carry on, pin, delete), for the page and agents alike: `backend/core/task_actions.py`; stopping what a step started: `backend/core/task_stop.py`
 - What runs once a task's turn comes (pipeline, cut, note, compressed copy, Feishu): `backend/core/task_flow.py`
 - Turning a submission into a queued task (options, context, by path, retry): `backend/core/task_submission.py`; a video link: `backend/core/link_submission.py`
 - Cutting again or rewriting the note of a finished task on request: `backend/core/task_reruns.py`

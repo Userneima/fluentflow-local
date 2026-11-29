@@ -150,6 +150,18 @@ class StudyError(ValueError):
     pass
 
 
+def studied_of(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The user's 学完了 mark on a task (``metadata.studied``), or None.
+
+    The one reading of the key, for the page's own list
+    (``frontend/src/lib/jobMappers.js``, ``studiedOf``) and for agents
+    (``backend/core/task_records.py``).
+    """
+    metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
+    mark = metadata.get(STUDIED_KEY)
+    return mark if isinstance(mark, dict) and mark.get("at") else None
+
+
 def course_of(job: dict[str, Any]) -> str:
     """The name of the folder the task's recording came from."""
     path = output_folder.original_path(job) or original_locator._recorded(job)[1]
@@ -271,4 +283,4 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
 
 
 __all__ = ["EDITS", "NO_FOLDER", "STUDIED_KEY", "StudyError", "VERDICTS", "VERDICT_LABELS",
-           "course_of", "edits_since_written", "mark"]
+           "course_of", "edits_since_written", "mark", "studied_of"]

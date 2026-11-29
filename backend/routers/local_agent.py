@@ -26,6 +26,7 @@ from backend.routers.agent_v1 import (
     exports,
     note_edits,
     note_skill,
+    records,
     regenerate,
     review_notes,
     task_control,
@@ -36,6 +37,7 @@ router = APIRouter()
 
 for _module in (
     tasks,
+    records,
     task_control,
     agent_material,
     note_edits,

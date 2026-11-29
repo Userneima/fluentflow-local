@@ -286,3 +286,47 @@ def build_task_detail(
         # Each step's model calls, tokens and money (``model_usage``).
         detail["model_usage"] = model_usage.for_task(task_id)
     return detail
+
+
+# ── the restart-interruption notice ─────────────────────────────────────────
+
+def interrupted_task(job: dict[str, Any]) -> dict[str, Any]:
+    """One task a service restart cut off, as the notice lists it: what it was,
+    whether it was running, whether it can be retried, and where to find the
+    recording or link when it cannot (``job_store.RESTART_INTERRUPTION_KEY``)."""
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    interruption = metadata.get(job_store.RESTART_INTERRUPTION_KEY)
+    interruption = interruption if isinstance(interruption, dict) else {}
+    video_source = metadata.get("video_source") if isinstance(metadata.get("video_source"), dict) else {}
+    folder_intake = metadata.get("folder_intake") if isinstance(metadata.get("folder_intake"), dict) else {}
+    retryable = POLICY.is_source_retryable(job)
+    filename = _text(job.get("source_filename"))
+    return {
+        "task_id": job.get("task_id"),
+        "title": _text(
+            metadata.get("display_title")
+            or video_source.get("display_title")
+            or metadata.get("raw_title")
+            or filename
+        ) or _text(job.get("task_id")),
+        "filename": filename or None,
+        "source_type": job.get("source_type"),
+        "started": bool(interruption.get("started")),
+        "interrupted_at": interruption.get("interrupted_at"),
+        "retryable": retryable,
+        # Where the recording was, for the ones that cannot be re-run: the user
+        # has to find it again (or paste the link again) to resubmit.
+        "original_path": None if retryable else (_text(folder_intake.get("original_path")) or None),
+        "source_link": None if retryable else (
+            _text(video_source.get("source_url") or metadata.get("video_source_input_preview")) or None
+        ),
+    }
+
+
+def interrupted_tasks(client_id: str | None = None) -> list[dict[str, Any]]:
+    """Tasks the last service restart cut off that nobody has acknowledged, the
+    notice's own order (oldest first)."""
+    return [
+        interrupted_task(job)
+        for job in job_store.list_unacknowledged_restart_interruptions(client_id=client_id)
+    ]

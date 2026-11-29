@@ -68,13 +68,26 @@ def test_every_agent_route_is_reachable_by_a_tool():
     )
 
 
+# Backticked names the skill uses for fields and answer codes rather than
+# tools. The check below reads any ``note_…`` / ``task_…`` word as a tool name
+# once some tool starts with that word, and this phase's ``note_progress`` and
+# ``task_events`` made both first words tool-shaped (2026-11-29).
+_NOT_TOOLS = frozenset({
+    "note_alignment", "note_draft", "note_markdown", "note_path", "note_running", "note_version",
+    "task_busy", "task_id",
+})
+
+
 def test_the_skill_names_only_tools_that_exist():
     tools = {item["name"] for item in mcp.TOOL_DEFINITIONS}
     first_words = {name.split("_", 1)[0] + "_" for name in tools}
     for page in ("SKILL.md", "first-use.md"):
         skill = (ROOT / "agent" / "skills" / "fluentflow" / page).read_text(encoding="utf-8")
         named = set(re.findall(r"`([a-z][a-z0-9_]*)`", skill))
-        unknown = sorted(name for name in named if name.startswith(tuple(first_words)) and name not in tools)
+        unknown = sorted(
+            name for name in named
+            if name.startswith(tuple(first_words)) and name not in tools and name not in _NOT_TOOLS
+        )
         assert not unknown, f"agent/skills/fluentflow/{page} names tools the MCP server does not list: {unknown}"
 
 

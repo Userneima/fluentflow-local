@@ -26,6 +26,7 @@ from scripts.fluentflow_mcp.core import _TOOLS, SERVER_INFO
 from scripts.fluentflow_mcp import (  # noqa: F401
     submit,
     tasks,
+    records,
     cut_report,
     note_output,
     agent_material,
