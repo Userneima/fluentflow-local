@@ -75,12 +75,13 @@ they want it back. Use the page's words for the values: 电脑占用 (省着用/
 导出到飞书, 飞书导出路线, 飞书文件夹.
 
 Keys never go through the conversation: a Key pasted here stays in the
-transcript. Ask the user to save it in a file on this machine (for example
-`~/key.txt`) and call `set_model_key` with `source="file:/absolute/path"`;
-that is the reliable way, because a variable exported in their own terminal is
-not visible to FluentFlow. `source="env:NAME"` works only for a variable in the
-repository `.env` or in the environment FluentFlow starts with; changing a
-value `.env` already had takes a service restart, while a new name added to
+transcript. Ask the user to save it in the file `get_settings` names for that
+provider (its `key_files`, under the data folder's `keys/`) and call
+`set_model_key` with `source="file:<that path>"`; any other file is refused, so
+no unrelated local secret can be turned into a provider Key. `source="env:NAME"`
+works only for that provider's own variable (`DEEPSEEK_API_KEY` and the like)
+in the repository `.env` or in the environment FluentFlow starts with; changing
+a value `.env` already had takes a service restart, while a new name added to
 `.env` is picked up now. `source` is required: an explicit `""` deletes the
 saved Key, while leaving it out is refused. The request takes only `provider`
 and `source`; send nothing else, and never a Key in a field. If a variable

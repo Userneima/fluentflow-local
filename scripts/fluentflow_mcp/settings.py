@@ -71,12 +71,15 @@ def update_settings(changes: dict[str, Any], api_base: str | None = None,
 
 @tool(
     description=("Save a provider's model Key, or delete it. Never ask the user to paste the Key into "
-        "the conversation: it would stay in the transcript. The reliable way is a file on this machine: "
-        "have them save the Key there, then pass source=\"file:/absolute/path\". An environment variable "
-        "works only if the service can read it — one exported in their own terminal is not visible to "
-        "FluentFlow; put it in the repository's .env or the environment FluentFlow starts with, then "
-        "source=\"env:NAME\". Changing a variable .env already had takes a service restart; a new name "
-        "added to .env is picked up now. source is required: an explicit \"\" deletes the saved Key (a "
+        "the conversation: it would stay in the transcript. The reliable way is a file FluentFlow owns: "
+        "have them save the Key in the file the answer names (get_settings' key_files, one per provider: "
+        "<data folder>/keys/<provider>.key), then pass source=\"file:<that path>\". Any other file is "
+        "refused, so no unrelated secret can be turned into a provider Key. An environment variable "
+        "works only if it is this provider's own (DEEPSEEK_API_KEY and the like) and the service can "
+        "read it — one exported in their own terminal is not visible to FluentFlow; put it in the "
+        "repository's .env or the environment FluentFlow starts with, then source=\"env:NAME\". "
+        "Changing a variable .env already had takes a service restart; a new name added to .env is "
+        "picked up now. source is required: an explicit \"\" deletes the saved Key (a "
         "variable or .env key that still holds one keeps working; from_environment says so), while "
         "leaving source out is refused and deletes nothing. The request accepts only provider and "
         "source; any other field is refused, so never send a Key or secret in it. The Key is never "
@@ -89,7 +92,7 @@ def update_settings(changes: dict[str, Any], api_base: str | None = None,
             "provider": {"type": "string", "enum": _PROVIDERS},
             "source": {
                 "type": "string",
-                "description": "file:/absolute/path (preferred) or env:VARIABLE_NAME; an explicit empty string deletes the saved Key.",
+                "description": "file:<the provider's key file under the data folder>/keys (preferred) or env:the provider's own variable; an explicit empty string deletes the saved Key.",
             },
             "api_base": {"type": "string"},
         },

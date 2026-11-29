@@ -93,6 +93,10 @@ def read_settings(*, port: int | None = None) -> dict[str, Any]:
         "keys_configured": {
             provider: _key_origin(provider)["configured"] for provider in model_key_check.PROVIDERS
         },
+        # Where a provider's Key file goes: the only file set_model_key reads.
+        "key_files": {
+            provider: str(key_file_path(provider)) for provider in model_key_check.PROVIDERS
+        },
         "paths": {
             "data_dir": str(app_data_root()),
             # Where the speech models really are: HF_HUB_CACHE (normally
@@ -139,8 +143,30 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _read_key_source(source: str) -> tuple[str, str]:
-    """``env:NAME`` or ``file:/path``: where a Key is taken from, and its value."""
+def key_files_dir() -> Path:
+    """Where a Key file may live: FluentFlow's own folder, never anywhere else.
+
+    The tool takes a path, so without a limit a misled agent could name any
+    file on this machine and have its first line saved as a provider's Key and
+    sent to that provider (2026-11-29 review). Only ``<data dir>/keys/<provider>.key``
+    is read; the folder is made here so the user can be told where to write it.
+    """
+    folder = app_data_root() / "keys"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def key_file_path(provider: str) -> Path:
+    return key_files_dir() / f"{provider}.key"
+
+
+def _read_key_source(source: str, entry: "model_key_check.KeyProvider") -> tuple[str, str]:
+    """``env:NAME`` or ``file:/path``: where a Key is taken from, and its value.
+
+    Only this provider's own variables and its own key file are accepted: a
+    source that reads some other variable or file would let an agent turn an
+    unrelated local secret into a key sent to a third-party provider.
+    """
     text = (source or "").strip()
     prefix, _, argument = text.partition(":")
     prefix = prefix.strip().lower()
@@ -148,6 +174,11 @@ def _read_key_source(source: str) -> tuple[str, str]:
     if prefix == "env":
         if not _ENV_NAME.fullmatch(argument):
             raise ValueError("环境变量名不合法，要像 DEEPSEEK_API_KEY 这样，只含字母、数字和下划线。")
+        if argument not in entry.envs:
+            raise ValueError(
+                f"{entry.label} 的 Key 只从 {'、'.join(entry.envs)} 这几个变量读，"
+                f"{argument} 不算：别的变量里的东西可能是无关的本机秘密，不能当成 Key 发出去。"
+            )
         # A variable exported in the user's own terminal never reaches this
         # service. Read the service's own environment again: a name that
         # appears in .env for the first time is picked up now, but a value
@@ -164,11 +195,23 @@ def _read_key_source(source: str) -> tuple[str, str]:
     if prefix == "file":
         path = Path(argument).expanduser()
         if not argument or not path.is_absolute():
-            raise ValueError("文件要写绝对路径，例如 file:/Users/you/key.txt。")
+            raise ValueError("文件要写绝对路径。")
+        wanted = key_file_path(entry.id)
         try:
-            value = path.read_text(encoding="utf-8").strip()
+            resolved = path.resolve(strict=True)
         except OSError as exc:
-            raise ValueError(f"读不了 {path}：{exc}") from exc
+            raise ValueError(
+                f"读不了 {path}：{exc}。Key 文件只从 {wanted} 读：请让用户把 Key 存进这个文件。"
+            ) from exc
+        if resolved != wanted.resolve():
+            raise ValueError(
+                f"Key 文件只能放在 {wanted}（FluentFlow 自己的 keys 文件夹里，按服务商命名），"
+                f"不能指向别处的 {path}：别处的文件可能是无关的本机秘密。"
+            )
+        try:
+            value = resolved.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise ValueError(f"读不了 {resolved}：{exc}") from exc
         if not value:
             raise ValueError(f"{path} 是空的，没有写入任何 Key。")
         if "\n" in value or "\r" in value:
@@ -215,7 +258,15 @@ def set_model_key(provider: str, source: str | None) -> dict[str, Any]:
         raise ValueError("source 要是字符串：删除 Key 请显式传空字符串 source=\"\"。")
     given = source.strip()
     if given:
-        used, value = _read_key_source(given)
+        used, value = _read_key_source(given, entry)
+        # A model Key is one token: anything with spaces or line breaks in it
+        # is some other secret (a PEM key, a token file) and is not sent
+        # anywhere. The file branch already refuses more than one line; this
+        # catches the same shape arriving through a variable.
+        if any(ch.isspace() for ch in value):
+            raise ValueError(
+                f"读到的内容里有空格或换行，不像一个模型 Key，没有保存（{used.split(':', 1)[0]} 来源）。"
+            )
         save_secret_patch({entry.write_field: value}, allowed_fields=LOCAL_SENSITIVE_FIELDS)
         action = "saved"
     else:

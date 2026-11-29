@@ -16,13 +16,17 @@ from .submit import _CUT_JUDGE_SCHEMA, _CUT_SCHEMA, _INTELLIGENCE_SCHEMA, _SPEAK
 
 
 @tool(
-    description=("Delete one task for good, with the files FluentFlow made for it (the note md and PDF, "
-        "the transcript, the cut copy). Irreversible: nothing brings them back. Only the user decides "
-        "this: first say which record you are about to delete — its title, read from list_tasks or "
-        "get_task — and wait for them to say yes; 「要删的是《…》吗？」 Then call with confirm=true. "
-        "Without confirm the call is refused with code confirm_required, and nothing is deleted. A task "
-        "still queued or working is refused too (code running, or busy while a step is on it): stop it "
-        "with stop_task_step, or cancel_task, first. The user's own recording is never deleted."),
+    description=("Delete one task's record and the copies FluentFlow keeps for it in its own data "
+        "folder (its stored source copy, artifacts such as the compressed copy, transcript files, "
+        "edited transcripts, link downloads). It does not touch the user's own recording, the output "
+        "folder beside it (note md and PDF, cut video) or the Feishu document: those stay, exactly as "
+        "the page's delete leaves them. Irreversible for the record: nothing brings it back; the "
+        "outputs are the user's files and can be removed by them. Only the user decides this: first "
+        "say which record you are about to delete — its title, read from list_tasks or get_task — and "
+        "wait for them to say yes; 「要删的是《…》吗？」 Then call with confirm=true. Without confirm "
+        "the call is refused with code confirm_required, and nothing is deleted. A task still queued "
+        "or working is refused too (code running, or busy while a step is on it): stop it with "
+        "stop_task_step, or cancel_task, first."),
     input_schema={
         "type": "object",
         "properties": {

@@ -30,8 +30,9 @@ class KeyProvider:
 
     ``write_field`` is where a new Key is saved (the settings page's field);
     ``fields`` are every field that can hold this provider's Key, so deleting
-    clears the older spelling too. ``env`` is the variable read when nothing is
-    saved.
+    clears the older spelling too. ``envs`` are the variables read when nothing
+    is saved, every spelling this provider is known by; a Key is only accepted
+    from one of them (an agent may not point the tool at an unrelated secret).
     """
 
     id: str
@@ -39,6 +40,7 @@ class KeyProvider:
     write_field: str
     fields: tuple[str, ...]
     env: str
+    envs: tuple[str, ...]
 
 
 def _text_key_providers() -> dict[str, KeyProvider]:
@@ -49,6 +51,7 @@ def _text_key_providers() -> dict[str, KeyProvider]:
             write_field=entry.key_write,
             fields=entry.key_settings,
             env=entry.key_envs[0],
+            envs=entry.key_envs,
         )
         for entry in text_providers.PROVIDERS.values()
     }
@@ -64,6 +67,7 @@ PROVIDERS: dict[str, KeyProvider] = {
         write_field="anthropic_api_key",
         fields=("anthropic_api_key",),
         env="ANTHROPIC_API_KEY",
+        envs=("ANTHROPIC_API_KEY",),
     ),
     **_text_key_providers(),
 }

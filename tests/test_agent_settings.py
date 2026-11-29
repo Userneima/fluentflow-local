@@ -19,6 +19,8 @@ Requirements:
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 import httpx
 import pytest
@@ -42,6 +44,16 @@ def read_no_developer_env(monkeypatch):
     monkeypatch.setattr(local_config, "load_project_env", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def no_key_files_left_by_another_test():
+    """The data folder is shared by this module's tests; a key file written by
+    one test must not make the next test's "missing file" exist."""
+    from backend.core import agent_settings
+
+    shutil.rmtree(agent_settings.key_files_dir(), ignore_errors=True)
+    yield
+
+
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", _TOKEN)
@@ -59,6 +71,13 @@ def _get_settings(client) -> dict:
     response = client.get("/agent/v1/settings", headers=_headers())
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def _write_key_file(client, provider: str, secret: str) -> str:
+    path = Path(_get_settings(client)["key_files"][provider])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(secret + "\n", encoding="utf-8")
+    return str(path)
 
 
 def _update(client, changes: dict) -> dict:
@@ -109,17 +128,17 @@ def test_a_value_the_page_would_refuse_is_refused(client, changes, word):
 
 def test_a_key_from_an_environment_variable_is_configured_and_never_returned(client, monkeypatch):
     secret = "sk-deepseek-from-env-123"
-    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", secret)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", secret)
 
     answer = client.post(
         "/agent/v1/settings/model-key", headers=_headers(),
-        json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"},
+        json={"provider": "deepseek", "source": "env:DEEPSEEK_API_KEY"},
     ).json()
 
     assert answer["ok"] is True and answer["action"] == "saved"
     assert answer["configured"] is True and answer["saved_in_settings"] is True
-    assert answer["from_environment"] is False
+    # The variable still holds one, so it would keep working after a delete.
+    assert answer["from_environment"] is True
     assert secret not in json.dumps(answer, ensure_ascii=False)
 
     settings = _get_settings(client)
@@ -135,10 +154,10 @@ def test_a_qwen_key_is_saved_where_the_page_saves_it_and_deleting_clears_both(cl
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     monkeypatch.delenv("QWEN_API_KEY", raising=False)
     client.post("/credentials", json={"dashscope_api_key": "sk-from-the-page"})
-    monkeypatch.setenv("FF_TEST_QWEN_KEY", "sk-from-the-agent")
+    agent_key = _write_key_file(client, "qwen", "sk-from-the-agent")
 
     saved = client.post("/agent/v1/settings/model-key", headers=_headers(),
-                        json={"provider": "qwen", "source": "env:FF_TEST_QWEN_KEY"}).json()
+                        json={"provider": "qwen", "source": f"file:{agent_key}"}).json()
 
     assert saved["action"] == "saved" and saved["configured"] is True
     secrets = local_config.load_config()["secrets"]
@@ -162,9 +181,9 @@ def test_a_qwen_key_is_saved_where_the_page_saves_it_and_deleting_clears_both(cl
 
 def test_a_request_without_source_is_refused_and_deletes_nothing(client, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-keep-me")
+    keep = _write_key_file(client, "deepseek", "sk-keep-me")
     client.post("/agent/v1/settings/model-key", headers=_headers(),
-                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+                json={"provider": "deepseek", "source": f"file:{keep}"})
 
     response = client.post("/agent/v1/settings/model-key", headers=_headers(),
                            json={"provider": "deepseek"})
@@ -220,9 +239,9 @@ def test_an_old_qwen_field_never_outranks_the_page_field(client, monkeypatch):
                           json={"provider": "qwen"}).json()
     assert checked["ok"] is True and seen["auth"] == "Bearer sk-page-new"
 
-    monkeypatch.setenv("FF_TEST_QWEN_KEY", "sk-agent-new")
+    agent_key = _write_key_file(client, "qwen", "sk-agent-new")
     client.post("/agent/v1/settings/model-key", headers=_headers(),
-                json={"provider": "qwen", "source": "env:FF_TEST_QWEN_KEY"})
+                json={"provider": "qwen", "source": f"file:{agent_key}"})
     assert local_entry_guards.local_ai_kwargs(ai_provider="qwen")["api_key"] == "sk-agent-new"
 
     removed = client.post("/agent/v1/settings/model-key", headers=_headers(),
@@ -256,9 +275,9 @@ def test_an_invalid_environment_variable_name_is_not_echoed(client):
 
 def test_a_field_other_than_provider_or_source_is_refused_before_anything_is_deleted(client, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-keep-me")
+    keep = _write_key_file(client, "deepseek", "sk-keep-me")
     client.post("/agent/v1/settings/model-key", headers=_headers(),
-                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+                json={"provider": "deepseek", "source": f"file:{keep}"})
 
     for extra in ({"value": "sk-pasted"}, {"foo": "bar"}):
         body = {"provider": "deepseek", "source": "", **extra}
@@ -279,10 +298,11 @@ def test_options_at_the_top_and_inside_changes_are_saved_together(client):
     assert answer["after"]["ai_provider"] == "qwen"
 
 
-def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client, tmp_path):
+def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client):
     secret = "sk-kimi-from-a-file-456"
-    key_file = tmp_path / "kimi.key"
-    key_file.write_text(secret + "\n", encoding="utf-8")
+    key_file = _get_settings(client)["key_files"]["kimi"]
+    Path(key_file).parent.mkdir(parents=True, exist_ok=True)
+    Path(key_file).write_text(secret + "\n", encoding="utf-8")
 
     answer = client.post(
         "/agent/v1/settings/model-key", headers=_headers(),
@@ -298,9 +318,9 @@ def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client, tmp_pa
 
 def test_an_empty_source_deletes_the_saved_key(client, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-to-delete")
+    key = _write_key_file(client, "deepseek", "sk-to-delete")
     client.post("/agent/v1/settings/model-key", headers=_headers(),
-                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+                json={"provider": "deepseek", "source": f"file:{key}"})
 
     answer = client.post(
         "/agent/v1/settings/model-key", headers=_headers(),
@@ -313,14 +333,15 @@ def test_an_empty_source_deletes_the_saved_key(client, monkeypatch):
     assert _get_settings(client)["keys_configured"]["deepseek"] is False
 
 
-def test_a_key_that_is_not_a_variable_or_a_file_is_refused(client, tmp_path):
+def test_a_key_that_is_not_a_variable_or_a_file_is_refused(client):
+    missing_path = _get_settings(client)["key_files"]["deepseek"]
     plain = client.post(
         "/agent/v1/settings/model-key", headers=_headers(),
         json={"provider": "deepseek", "source": "sk-pasted-into-the-chat"},
     )
     missing = client.post(
         "/agent/v1/settings/model-key", headers=_headers(),
-        json={"provider": "deepseek", "source": f"file:{tmp_path / 'no-such-key.txt'}"},
+        json={"provider": "deepseek", "source": f"file:{missing_path}"},
     )
 
     assert plain.status_code == 400 and "env:" in plain.json()["detail"]
@@ -328,11 +349,45 @@ def test_a_key_that_is_not_a_variable_or_a_file_is_refused(client, tmp_path):
     assert _get_settings(client)["keys_configured"]["deepseek"] is False
 
 
+def test_another_variables_value_or_another_file_cannot_become_a_key(client, monkeypatch, tmp_path):
+    # A misled agent must not be able to point the tool at an unrelated local
+    # secret and have it sent to a provider (2026-11-29 review, P0).
+    monkeypatch.setenv("LARK_APP_SECRET", "lark-secret-value")
+    foreign = tmp_path / "id_rsa"
+    foreign.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\n", encoding="utf-8")
+
+    other_env = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": "env:LARK_APP_SECRET"},
+    )
+    other_file = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": f"file:{foreign}"},
+    )
+
+    assert other_env.status_code == 400 and "DEEPSEEK_API_KEY" in other_env.json()["detail"]
+    assert other_file.status_code == 400 and "keys" in other_file.json()["detail"]
+    assert _get_settings(client)["keys_configured"]["deepseek"] is False
+
+
+def test_anything_with_whitespace_is_not_taken_for_a_key(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    key = _write_key_file(client, "deepseek", "-----BEGIN OPENSSH PRIVATE KEY-----")
+    answer = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": f"file:{key}"},
+    )
+
+    assert answer.status_code == 400 and "不像一个模型 Key" in answer.json()["detail"]
+    assert _get_settings(client)["keys_configured"]["deepseek"] is False
+
+
 def test_check_model_key_says_whether_the_saved_key_works(client, monkeypatch):
     monkeypatch.delenv("FLUENTFLOW_FAKE_MODEL", raising=False)
-    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-bad")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    key = _write_key_file(client, "deepseek", "sk-bad")
     client.post("/agent/v1/settings/model-key", headers=_headers(),
-                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+                json={"provider": "deepseek", "source": f"file:{key}"})
     seen = {}
 
     def refuse(method, url, **kwargs):

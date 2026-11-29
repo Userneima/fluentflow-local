@@ -32,6 +32,7 @@ video_sources
 edited_transcripts          *_edited.txt
 transcript_edit_records     *_edit_records.json
 note_skills                 mine
+keys                        *.key
 
 # Common names: only with what FluentFlow puts in them. A task's folder is named
 # by its id (32 hex digits, or the older form with dashes).
