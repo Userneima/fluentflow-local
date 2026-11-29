@@ -6,6 +6,8 @@
 __pycache__/
 *.py[cod]
 .env
+# the copy an environment change keeps before replacing .env (it may hold the access token)
+.env.bak-*
 node_modules/
 frontend/dist-local/
 frontend/public/assets/config.js

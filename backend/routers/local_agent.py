@@ -24,6 +24,7 @@ from fastapi import APIRouter
 from backend.routers.agent_v1 import (
     agent_material,
     cut_and_sources,
+    environment,
     exports,
     note_edits,
     note_skill,
@@ -49,5 +50,6 @@ for _module in (
     exports,
     review_notes,
     settings,
+    environment,
 ):
     router.include_router(_module.router)

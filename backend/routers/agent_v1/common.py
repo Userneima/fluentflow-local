@@ -48,6 +48,23 @@ def _local_client_scope(request: Request) -> Optional[str]:
     return request_client_id(request) or "anonymous"
 
 
+def _port(request: Request) -> int:
+    """The port this request reached, which is the one the service listens on."""
+    return request.url.port or (443 if request.url.scheme == "https" else 80)
+
+
+def _changes_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """A save request's names, whether sent as ``{"changes": {...}}`` or at the
+    top level; both may be given, and the one inside ``changes`` wins when the
+    same name is in both, so nothing is dropped silently."""
+    changes = payload.get("changes")
+    if not isinstance(changes, dict):
+        return dict(payload)
+    patch = {key: value for key, value in payload.items() if key != "changes"}
+    patch.update(changes)
+    return patch
+
+
 _TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 

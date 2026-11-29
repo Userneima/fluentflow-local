@@ -23,10 +23,15 @@ from fastapi import FastAPI, HTTPException
 
 from backend.core import hf_endpoint, onnx_quiet
 from backend.core.local_config import load_project_env
-from backend.core.runtime_paths import put_bundled_tools_on_path
+from backend.core.runtime_paths import pin_running_paths, put_bundled_tools_on_path
 
 # Load repository-local configuration before modules freeze default DB/event paths.
 load_project_env()
+# Fix the places this service writes for as long as it runs: ``.env`` can be
+# rewritten while it runs (an agent's update_environment does), and a later
+# re-read must not move part of its storage under a service already using it
+# (``pin_running_paths``).
+pin_running_paths()
 # The FFmpeg the installer downloaded lives in the data directory, not on PATH.
 put_bundled_tools_on_path()
 # Choose the model download host before anything imports `huggingface_hub`,
@@ -408,8 +413,12 @@ app = create_local_app()
 if __name__ == "__main__":
     import uvicorn
 
+    port = int(os.environ.get("FLUENTFLOW_LOCAL_PORT", "8000") or 8000)
+    # The port this process really uses, fixed too: a person opening .env and
+    # changing it must not make the running service disagree with itself.
+    pin_running_paths(port=port)
     uvicorn.run(
         "backend.local_main:app",
         host=os.environ.get("FLUENTFLOW_LOCAL_HOST", "127.0.0.1"),
-        port=int(os.environ.get("FLUENTFLOW_LOCAL_PORT", "8000") or 8000),
+        port=port,
     )

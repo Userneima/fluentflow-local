@@ -95,8 +95,24 @@ version, history, where rules came from), then write the complete new rules
 yourself from the user's edits or examples, show them what changes and from
 what, and only on their agreement `action="save"` with the `base_version` you
 read. A stale version is refused: read again and merge. `action="restore"` puts
-back a history name or the product default. An option you cannot change here
-(paths, port) is not a setting to invent: say it needs FluentFlow's own setup.
+back a history name or the product default.
+
+Move the data or the speech-model folder with `get_environment`, then
+`update_environment` (`data_dir`, `model_dir`; an explicit `""` puts the default
+back). Say what moves and that it waits for a restart, then ask the user to
+restart FluentFlow: a running service keeps the folders it started with whatever
+`.env` says now, and this conversation cannot restart it. The port is read only:
+changing it means running the installer again (it re-registers the tools), not
+editing `.env`.
+
+Each of these acts only when the user asks: `cut_reminders` (which places the
+cut report is still asking about, and closing that judge's reminders for good),
+`hand_cut_to_fluentflow` (stop waiting for this conversation's cut judgement and
+let FluentFlow decide), `check_video_cookies` (whether a browser's cookies can
+download a link), `list_link_jobs` (the link downloads still going),
+`check_release` (whether a newer version is out, with its update command), and
+`stop_service` (only with nothing running; after it, call no FluentFlow tool —
+that starts the service again).
 
 ## Making a note
 
