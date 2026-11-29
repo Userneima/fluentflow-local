@@ -35,6 +35,19 @@ _TOKEN = "local-secret-token"
 _HEADERS = {"x-fluentflow-client-id": "desktop-a", "x-fluentflow-access-token": _TOKEN}
 
 
+@pytest.fixture(autouse=True)
+def remove_the_tasks_this_file_seeds():
+    """This file writes real rows into the session's job database. Later tests
+    create the whole app, whose startup recovery marks whatever is still
+    running as cut off by a restart; the leftovers then show up in
+    /jobs/interrupted and test_local_folder_intake (which expects an empty
+    notice) fails on CI's single process, where it never did under -n."""
+    before = {job["task_id"] for job in job_store.list_jobs(limit=None)}
+    yield
+    after = {job["task_id"] for job in job_store.list_jobs(limit=None)}
+    job_store.delete_jobs(sorted(after - before))
+
+
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", _TOKEN)

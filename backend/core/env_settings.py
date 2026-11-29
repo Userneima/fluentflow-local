@@ -192,6 +192,18 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
         env_file = runtime_paths.project_env_file()
         stated = runtime_paths.read_env_file(env_file)
         written = runtime_paths.read_env_file(env_file, expand=False)
+        # A folder chosen by the process environment (a shell export, the
+        # launcher's own environment) wins over .env at start, and the relaunched
+        # service inherits it again: saving .env would change nothing while the
+        # answer promised the new folder after a restart. Say so instead.
+        for key in changes:
+            name = CHANGEABLE[key]
+            if name in os.environ and name not in runtime_paths.FROM_ENV_FILE:
+                raise ValueError(
+                    f"{key}（{name}）是启动时的环境变量定的，改 .env 重启后仍会用环境变量里的 "
+                    f"{os.environ.get(name) or '空值'}。请改启动环境（或去掉这个变量再启动）之后再来改，"
+                    "或者用安装脚本换位置。"
+                )
         requested: dict[str, str] = {}
         planned: dict[str, tuple[str, Path]] = {}
         for key, raw in changes.items():

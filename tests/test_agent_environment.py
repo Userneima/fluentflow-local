@@ -389,6 +389,16 @@ def test_a_port_is_not_changeable_and_says_where_it_is(client, env_file):
     assert env_file.read_text(encoding="utf-8") == "FLUENTFLOW_LOCAL_PORT=8123\n"
 
 
+def test_a_folder_set_by_the_environment_is_not_written_to_dotenv(client, env_file, monkeypatch, tmp_path):
+    # The relaunched service inherits the variable, so .env would never be the
+    # one that decides; the answer must not promise the new folder.
+    monkeypatch.setenv("FLUENTFLOW_DATA_DIR", str(tmp_path / "from-environment"))
+    answer = client.post("/agent/v1/environment", headers=_headers(),
+                         json={"changes": {"data_dir": str(tmp_path / "elsewhere")}})
+
+    assert answer.status_code == 400 and "环境变量" in answer.json()["detail"]
+
+
 def test_a_relative_path_is_refused(client, env_file):
     answer = _update(client, {"data_dir": "relative/data"})
 
