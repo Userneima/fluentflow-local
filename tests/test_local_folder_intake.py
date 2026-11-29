@@ -614,7 +614,11 @@ def test_startup_queues_an_interrupted_task_again_and_does_not_ask(local_client,
     assert new_id and new_id != task_id
     assert "已自动重新排队" in old["error_reason"]
     assert in_place_task["ran"] == [in_place_task["recording"]]
-    assert local_client.get("/jobs/interrupted").json()["tasks"] == []
+    # This one is not asked about again. Other tests share the session's job
+    # database, so the notice may hold their tasks; the question here is only
+    # whether a task already running again is left on it.
+    listed = [task["task_id"] for task in local_client.get("/jobs/interrupted").json()["tasks"]]
+    assert task_id not in listed
 
 
 def test_startup_leaves_a_task_whose_recording_moved_for_the_user(local_client, in_place_task):
@@ -629,7 +633,7 @@ def test_startup_leaves_a_task_whose_recording_moved_for_the_user(local_client, 
     stamp = job_store.get_job(task_id)["metadata"]["restart_interruption"]
     assert "acknowledged_at" not in stamp
     listed = [task["task_id"] for task in local_client.get("/jobs/interrupted").json()["tasks"]]
-    assert listed == [task_id]
+    assert task_id in listed
 
 
 def test_startup_stops_re_running_a_task_restarts_keep_cutting_off(local_client, in_place_task):
