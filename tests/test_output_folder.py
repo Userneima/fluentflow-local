@@ -625,3 +625,37 @@ def test_a_moved_windows_videos_folder_is_followed(monkeypatch, tmp_path):
 def test_windows_says_where_its_videos_folder_is():
     found = output_folder.windows_videos_folder()
     assert found is not None and found.is_absolute()
+
+
+def test_a_shortcut_to_the_task_page_sits_beside_the_note(tmp_path, pdfs):
+    """Owner, 2026-11-30: the folder holds something to click that opens this task in
+    FluentFlow, where the note follows the recording."""
+    source = _recording(tmp_path)
+    task = _task(source, note="# 第八周\n\n要点。\n")
+    output_folder.sync(task)
+
+    folder = source.parent / "week-8"
+    shortcut = folder / "用 FluentFlow 打开.webloc"
+    assert shortcut.is_file()
+    text = shortcut.read_text(encoding="utf-8")
+    assert f"/editor?task={task}" in text
+    assert "127.0.0.1:8000" in text
+    assert job_store.get_job(task)["result"]["output_folder"]["open_here_path"] == str(shortcut)
+
+
+def test_the_shortcut_follows_the_port_the_service_runs_on(tmp_path, pdfs, monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_LOCAL_PORT", "8123")
+    source = _recording(tmp_path)
+    task = _task(source, note="# 第八周\n\n要点。\n")
+    output_folder.sync(task)
+
+    text = (source.parent / "week-8" / "用 FluentFlow 打开.webloc").read_text(encoding="utf-8")
+    assert "127.0.0.1:8123" in text
+
+
+def test_no_note_means_no_shortcut(tmp_path, pdfs):
+    source = _recording(tmp_path)
+    task = _task(source)
+    output_folder.sync(task)
+
+    assert not any(p.name.startswith("用 FluentFlow 打开") for p in (source.parent / "week-8").iterdir())

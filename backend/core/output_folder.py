@@ -44,6 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import quote
 
 from backend.core import job_store, note_prompt, note_versions
 from backend.core.storage_paths import _artifact_storage_dir
@@ -59,6 +60,14 @@ MD_HINT = (
     "在 Obsidian 里粘贴的图片，网页和 PDF 里看不到。"
 )
 SHOTS_DIRNAME = "截图"
+# Beside the cut video and the note: double-clicking it opens this task's page
+# in FluentFlow, where the note follows the recording (owner, 2026-11-30).
+# A .webloc is the web shortcut Finder opens on macOS; .url is the same thing
+# on Windows.
+OPEN_HERE_NAME = "用 FluentFlow 打开"
+# Empty on a system whose file managers do not open either kind: the folder
+# then gets no shortcut rather than one that opens as text.
+OPEN_HERE_SUFFIX = ".webloc" if sys.platform == "darwin" else (".url" if os.name == "nt" else "")
 CUT_LABEL = "去气口"
 COMPRESSED_LABEL = "压缩"
 NOTE_LABEL = "笔记"
@@ -514,6 +523,36 @@ def _write_if_changed(target: Path, text: str) -> bool:
     return True
 
 
+def open_here_url(task_id: str) -> str:
+    """The task's page in this FluentFlow, as the shortcut beside the note says it."""
+    port = (os.environ.get("FLUENTFLOW_LOCAL_PORT") or "").strip()
+    if not port.isdigit():
+        from backend.core.env_settings import DEFAULT_PORT
+
+        port = str(DEFAULT_PORT)
+    return f"http://127.0.0.1:{port}/editor?task={quote(task_id, safe='')}"
+
+
+def _write_open_here(folder: Path, task_id: str) -> Path | None:
+    """Write the shortcut that opens this task in FluentFlow from the folder."""
+    if not OPEN_HERE_SUFFIX:
+        return None
+    target = folder / f"{OPEN_HERE_NAME}{OPEN_HERE_SUFFIX}"
+    url = open_here_url(task_id)
+    if OPEN_HERE_SUFFIX == ".url":
+        text = f"[InternetShortcut]\nURL={url}\n"
+    else:
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            "<plist version=\"1.0\">\n<dict>\n\t<key>URL</key>\n"
+            f"\t<string>{url}</string>\n</dict>\n</plist>\n"
+        )
+    _write_if_changed(target, text)
+    return target
+
+
 def _artifact_file(task_id: str, record: Any) -> Path | None:
     if not isinstance(record, dict):
         return None
@@ -706,6 +745,9 @@ def _sync_files(task_id: str, source: Path, result: dict[str, Any], note_changed
             record["pdf_path"] = str(pdf)
         record["pdf_digest"] = digest if record.get("pdf_path") else None
         record["note_digest"] = digest
+        shortcut = _write_open_here(folder, task_id)
+        if shortcut is not None:
+            record["open_here_path"] = str(shortcut)
     record["updated_at"] = datetime.now(timezone.utc).isoformat()
     return record
 
