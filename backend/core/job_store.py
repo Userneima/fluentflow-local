@@ -144,7 +144,7 @@ _LIST_RESULT_KEYS = (
     "stt_elapsed_seconds", "stt_realtime_factor", "stt_provider", "stt_provider_label", "stt_model",
     "stt_speed", "stt_language", "detected_language", "source_language", "subtitle_mode",
     "translation_status", "translation_error", "summary_status", "summary_error", "summary_skipped",
-    "download_only", "downloaded_file", "summary_skipped_reason", "summary_markdown",
+    "download_only", "downloaded_file", "summary_skipped_reason", "summary_markdown", "summary_chars",
     "transcript_text_preview", "artifacts", "transcript_media", "summary_written_from",
     "note_written_by", "note_fallback_reason", "feishu_doc_url", "lark_error", "source_fingerprint",
     "playback_audio_available", "source_file_available", "requested_note_mode", "resolved_note_mode",
@@ -1760,6 +1760,36 @@ def _debreath_summary(state: Any) -> dict[str, Any] | None:
     }
 
 
+def _note_title(markdown: Any) -> str:
+    """The note's first heading line, without its ``#``s; "" when it has none.
+
+    The title an agent's list reports and searches (``note_title_of``). It is
+    deliberately not ``note_title.extract_note_title_from_markdown``: that rule
+    picks the title a Feishu document gets and skips template section headings,
+    while the list shows the note's own first heading, as it always has.
+    """
+    for line in str(markdown or "").splitlines():
+        line = line.strip()
+        if line.startswith("#"):
+            return line.lstrip("#").strip()
+    return ""
+
+
+def note_title_of(result: Any) -> str:
+    """The note's title a list row shows and an agent searches
+    (``list_tasks``'s ``note_title``).
+
+    A row read from its list part carries it (``_result_summary``); one built
+    from a result passed in by hand is titled from the note it carries.
+    """
+    if not isinstance(result, dict):
+        return ""
+    stored = result.get("note_title")
+    if isinstance(stored, str):
+        return stored
+    return _note_title(result.get("summary_markdown"))
+
+
 def _result_summary(result: Any) -> dict[str, Any] | None:
     result = normalize_result_for_read(result)
     if not isinstance(result, dict):
@@ -1767,6 +1797,11 @@ def _result_summary(result: Any) -> dict[str, Any] | None:
     lark_response = result.get("lark_response") if isinstance(result.get("lark_response"), dict) else None
     summary_markdown = result.get("summary_markdown") or ""
     transcript_text = result.get("transcript_text") or result.get("transcript_text_preview") or ""
+    # The note's length: kept beside the note when the result has it, else the
+    # note's own length (``task_records.note_chars``, the page's ``noteCharsOf``).
+    note_chars = result.get("summary_chars")
+    if not isinstance(note_chars, (int, float)) or isinstance(note_chars, bool):
+        note_chars = len(str(summary_markdown).strip()) if summary_markdown else 0
     return {
         "task_id": result.get("task_id"),
         "status": result.get("status"),
@@ -1797,8 +1832,13 @@ def _result_summary(result: Any) -> dict[str, Any] | None:
         "summary_skipped_reason": result.get("summary_skipped_reason"),
         "summary_markdown": str(summary_markdown)[:240] if summary_markdown else "",
         # The preview above is cut; the list card shows the note's real length.
-        "summary_chars": len(str(summary_markdown).strip()) if summary_markdown else 0,
+        "summary_chars": int(note_chars),
         "summary_preview": str(summary_markdown)[:240] if summary_markdown else "",
+        # The note's first heading: the title an agent's list shows and
+        # searches (``list_tasks``'s ``note_title``). Read from the whole note,
+        # not the preview above, so a heading past those 240 characters is
+        # still found.
+        "note_title": _note_title(summary_markdown),
         "transcript_text": str(transcript_text)[:240] if transcript_text else "",
         "transcript_text_preview": str(transcript_text)[:240] if transcript_text else "",
         "artifacts": result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {},
