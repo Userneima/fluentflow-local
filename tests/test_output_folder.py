@@ -674,3 +674,21 @@ def test_a_file_of_the_user_with_the_same_name_is_left_alone(tmp_path, pdfs):
     output_folder.sync(task)
 
     assert shortcut.read_text(encoding="utf-8") == "我自己放的东西\n"
+
+
+def test_a_symlink_with_that_name_is_not_written_through(tmp_path, pdfs):
+    """Writing a shortcut over a link replaces the file it points at."""
+    source = _recording(tmp_path)
+    task = _task(source, note="# 第八周\n\n第一版。\n")
+    output_folder.sync(task)
+    folder = source.parent / "week-8"
+    elsewhere = tmp_path / "my-own.webloc"
+    elsewhere.write_text("http://127.0.0.1:8000/editor?task=别的任务\n", encoding="utf-8")
+    shortcut = folder / "用 FluentFlow 打开.webloc"
+    shortcut.unlink()
+    shortcut.symlink_to(elsewhere)
+
+    job_store.update_job_result(task, {**job_store.get_job(task)["result"], "summary_markdown": "# 第八周\n\n第二版。\n"})
+    output_folder.sync(task)
+
+    assert elsewhere.read_text(encoding="utf-8") == "http://127.0.0.1:8000/editor?task=别的任务\n"

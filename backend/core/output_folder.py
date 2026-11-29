@@ -543,6 +543,9 @@ def _write_open_here(folder: Path, task_id: str) -> Path | None:
     if not OPEN_HERE_SUFFIX:
         return None
     target = folder / f"{OPEN_HERE_NAME}{OPEN_HERE_SUFFIX}"
+    if target.is_symlink():
+        # Writing through a link would replace whatever it points at.
+        return None
     if target.exists():
         try:
             existing = target.read_text(encoding="utf-8")
