@@ -187,11 +187,22 @@ def cut_reminders(task_id: str, client_id: Optional[str] = None) -> dict[str, An
     standing = cut_trust.of_job(job) or {}
     left = set(cut_trust.asking_places(survey))
     keep = ("key", "kind", "action", "text", "start", "end", "said", "doubt")
-    places = [
-        {name: item.get(name) for name in keep if item.get(name) is not None}
-        for section in survey["report"].get("sections") or [] if isinstance(section, dict) and section.get("judge")
-        for item in section.get("items") or [] if isinstance(item, dict) and item.get("key") in left
-    ]
+    # A place two judge sections both carry is asked about once, in the place
+    # it first appears: the page counts it once too (``waiting`` is the page's
+    # number, not the report's rows).
+    places: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for section in survey["report"].get("sections") or []:
+        if not isinstance(section, dict) or not section.get("judge"):
+            continue
+        for item in section.get("items") or []:
+            if not isinstance(item, dict) or item.get("key") not in left:
+                continue
+            key = str(item.get("key"))
+            if key in seen:
+                continue
+            seen.add(key)
+            places.append({name: item.get(name) for name in keep if item.get(name) is not None})
     return {
         "ok": True,
         "task_id": task_id,

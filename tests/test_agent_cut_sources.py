@@ -131,6 +131,34 @@ def test_the_places_still_asking_the_user_are_read_with_the_judge_standing(clien
     assert answer["agreed"] == 1 and answer["tasks"] == 1
 
 
+def test_a_place_two_judge_sections_both_ask_about_is_listed_once(client):
+    """The report may carry one place in two judge sections; the page counts
+    it once, and so must the agent's list."""
+    task_id = f"cut-{uuid.uuid4().hex[:10]}"
+    twice = "removed_talk@10.00-12.50"
+    once = "removed_talk@20.00-22.50"
+    survey = {
+        "judged_by": "vision:claude-opus-twice",
+        "report": {"summary": "", "sections": [
+            {"title": "需要你判断的", "judge": True, "folded": False, "items": [_place(twice, 0)]},
+            {"title": "还有这两处", "judge": True, "folded": False,
+             "items": [_place(twice, 0), _place(once, 10)]},
+        ]},
+        "verdicts": {},
+    }
+    job_store.upsert_job(
+        task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
+        source_filename="一节课.mp4", result={"debreath": {"survey": survey}},
+    )
+
+    answer = _get(client, task_id)
+
+    keys = [place["key"] for place in answer["places"]]
+    assert keys == [twice, once]
+    assert keys.count(twice) == 1
+    assert answer["waiting"] == len(answer["places"]) == 2
+
+
 def test_closing_reminders_is_refused_until_the_judge_earned_it(client):
     task_id = _task(judge="vision:claude-opus-new", asked=1)
 
