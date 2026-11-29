@@ -42,7 +42,7 @@ exists and that no other file judges whether a task is still busy.
 - Turning a submission into a queued task (options, context, by path, retry): `backend/core/task_submission.py`; a video link: `backend/core/link_submission.py`
 - Cutting again or rewriting the note of a finished task on request: `backend/core/task_reruns.py`
 - A note from a transcript file (an uploaded .srt/.vtt/.txt, a link's captions, or an .srt/.vtt on this machine submitted by path, whose note goes in a folder beside it): `backend/core/transcript_note.py`
-- Storing and reading task records: `backend/core/job_store.py`
+- Storing and reading task records: `backend/core/job_store.py`; a list row's note title and length: `note_title_of` there
 - How the page calls the service and who it is to it (client id, access token and their cookies, `apiFetch`): `frontend/src/app/apiConfig.js`; `shared.jsx` re-exports it
 - The address of a task's page (note and playback) given to agents as `page_url`: `backend/routers/agent_v1/common.py` (`_page_url`)
 - The agent routes (`/agent/v1`): `backend/routers/agent_v1/`, one module per group of routes, mounted in path-matching order by `backend/routers/local_agent.py`; what they share, and which names tests replace on `common` rather than on a route module, is in `common.py`'s docstring
