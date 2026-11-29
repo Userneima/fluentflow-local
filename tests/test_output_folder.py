@@ -659,3 +659,18 @@ def test_no_note_means_no_shortcut(tmp_path, pdfs):
     output_folder.sync(task)
 
     assert not any(p.name.startswith("用 FluentFlow 打开") for p in (source.parent / "week-8").iterdir())
+
+
+def test_a_file_of_the_user_with_the_same_name_is_left_alone(tmp_path, pdfs):
+    """Only our own shortcut is rewritten: the name is common enough that a
+    person may already keep something else under it."""
+    source = _recording(tmp_path)
+    task = _task(source, note="# 第八周\n\n第一版。\n")
+    output_folder.sync(task)
+    shortcut = source.parent / "week-8" / "用 FluentFlow 打开.webloc"
+    shortcut.write_text("我自己放的东西\n", encoding="utf-8")
+
+    job_store.update_job_result(task, {**job_store.get_job(task)["result"], "summary_markdown": "# 第八周\n\n第二版。\n"})
+    output_folder.sync(task)
+
+    assert shortcut.read_text(encoding="utf-8") == "我自己放的东西\n"

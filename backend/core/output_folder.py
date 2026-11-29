@@ -534,10 +534,22 @@ def open_here_url(task_id: str) -> str:
 
 
 def _write_open_here(folder: Path, task_id: str) -> Path | None:
-    """Write the shortcut that opens this task in FluentFlow from the folder."""
+    """Write the shortcut that opens this task in FluentFlow from the folder.
+
+    A file of the user's that happens to have this name is left as it is, and
+    nothing is recorded: only something already pointing into FluentFlow (one
+    of ours from before, or the same kind the user made) is rewritten to the
+    task's current address."""
     if not OPEN_HERE_SUFFIX:
         return None
     target = folder / f"{OPEN_HERE_NAME}{OPEN_HERE_SUFFIX}"
+    if target.exists():
+        try:
+            existing = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+        if "/editor?task=" not in existing:
+            return None
     url = open_here_url(task_id)
     if OPEN_HERE_SUFFIX == ".url":
         text = f"[InternetShortcut]\nURL={url}\n"
