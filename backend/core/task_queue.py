@@ -12,6 +12,7 @@ import asyncio
 import functools
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from backend.core import device_profile, task_steps, task_stop
@@ -197,28 +198,67 @@ def _queue_tail_forget(done: asyncio.Event) -> None:
 # and cannot say how long the line is; this can, and is pruned as jobs release.
 _QUEUE_LINE: list[dict[str, Any]] = []
 
-# One submission at a time decides whether work is already queued for it.
+# One submission burst per (client, folder) decides whether work is already
+# queued for it.
 #
 # The line above says what will run, not what a caller just checked: the folder
 # entry reads the job store for a task already queued from the same path and
-# then queues one, and an await in between let two arrivals both read nothing
-# and queue the same recordings twice (2026-11-30). The entry holds this lock
-# across the check and the queueing, so the second sees the first's rows.
+# then queues one with awaits in between, so two arrivals both read nothing and
+# queued the same recordings twice (2026-11-30). Each burst holds its own lock
+# across the check and the queueing, and keeps the tasks it queued in
+# ``queued``: a file that finished while the second request was waiting is no
+# longer "queued or running" in the job store, but it was not asked for again
+# either, so the overlapping request is still answered with that task. The
+# record goes when the last request of the burst leaves, so a submission made
+# after the first one returned is the user's own new one.
 #
-# Per event loop, as ``link_submission._download_slot`` is: tests run several
-# loops, and a lock bound to a finished one cannot be reused.
-_SUBMISSION_LOCKS: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+# Per folder rather than one lock for the whole app: a large batch must not hold
+# up a submission for a different folder.
 
 
-def queue_submission_lock() -> asyncio.Lock:
-    """The lock an entry holds while it decides whether work is already queued
-    for the same input and queues its own (``task_submission.queue_local_folder``)."""
-    loop = asyncio.get_running_loop()
-    entry = _SUBMISSION_LOCKS.get(id(loop))
-    if entry is None or entry[0] is not loop:
-        entry = (loop, asyncio.Lock())
-        _SUBMISSION_LOCKS[id(loop)] = entry
-    return entry[1]
+class _FolderSubmission:
+    """One burst of submissions for the same folder.
+
+    ``callers`` counts the requests inside ``queue_local_folder`` right now;
+    ``queued`` maps each recording it queued to that task's id.
+    """
+
+    __slots__ = ("lock", "callers", "queued")
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.callers = 0
+        self.queued: dict[str, str] = {}
+
+
+_FOLDER_SUBMISSIONS: dict[tuple[Optional[str], str], _FolderSubmission] = {}
+
+
+def join_folder_submission(client_id: Optional[str], folder: Path | str) -> _FolderSubmission:
+    """This folder's submission burst, counting the caller in before any await.
+
+    Nothing here awaits: between two callers only one can pass this point and
+    reach the lock, so the second always finds the burst the first registered.
+    The caller leaves it with ``leave_folder_submission`` in a ``finally``.
+    """
+    key = (client_id, str(folder))
+    burst = _FOLDER_SUBMISSIONS.get(key)
+    if burst is None:
+        burst = _FolderSubmission()
+        _FOLDER_SUBMISSIONS[key] = burst
+    burst.callers += 1
+    return burst
+
+
+def leave_folder_submission(client_id: Optional[str], folder: Path | str) -> None:
+    """Leave the burst; the record goes when the last request is done."""
+    key = (client_id, str(folder))
+    burst = _FOLDER_SUBMISSIONS.get(key)
+    if burst is None:
+        return
+    burst.callers -= 1
+    if burst.callers <= 0:
+        del _FOLDER_SUBMISSIONS[key]
 
 
 def queue_place(task_id: str) -> tuple[int, int]:
