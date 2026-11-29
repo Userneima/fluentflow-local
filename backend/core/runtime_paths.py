@@ -113,6 +113,28 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def env_line_key(line: str) -> str | None:
+    """The variable an assignment line sets (``export KEY=value`` included), else None.
+
+    The same pattern ``read_env_file`` matches, so a line is found here exactly
+    when the service would read it (writing back into ``.env`` needs that
+    agreement, or a writer adds a line beside the one already in effect).
+    """
+    match = _ENV_LINE.match(line)
+    return match.group(1) if match else None
+
+
+def env_line(name: str, value: str) -> str:
+    """One assignment line that ``read_env_file`` reads back as exactly ``value``.
+
+    Double quoted, with ``\\`` and ``"`` escaped: this reader and the launchers'
+    copy (``ff_unquote``) decode those the same way. ``$`` has no literal form
+    (both expand ``${NAME}``), so a value holding one is the caller's to refuse.
+    """
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'{name}="{escaped}"'
+
+
 # The names whose value this process took from .env (not from its own
 # environment): local_config carries old settings over only for those.
 FROM_ENV_FILE: set[str] = set()
@@ -170,6 +192,17 @@ def default_source_dir() -> Path:
     return runtime_path("FLUENTFLOW_SOURCE_DIR", "sources")
 
 
+def default_huggingface_home() -> Path:
+    """The Hugging Face folder when ``HF_HOME`` names none."""
+    return Path.home() / ".cache" / "huggingface"
+
+
+def huggingface_home() -> Path:
+    """Where the Hugging Face cache starts: ``HF_HOME``, else the default."""
+    home = (os.environ.get("HF_HOME") or "").strip()
+    return Path(home).expanduser() if home else default_huggingface_home()
+
+
 def huggingface_cache_root() -> Path:
     """The Hugging Face hub cache, where the speech models really live.
 
@@ -180,9 +213,7 @@ def huggingface_cache_root() -> Path:
     explicit = (os.environ.get("HF_HUB_CACHE") or "").strip()
     if explicit:
         return Path(explicit).expanduser()
-    home = (os.environ.get("HF_HOME") or "").strip()
-    base = Path(home).expanduser() if home else Path.home() / ".cache" / "huggingface"
-    return base / "hub"
+    return huggingface_home() / "hub"
 
 
 def default_diarization_model_dir() -> Path:

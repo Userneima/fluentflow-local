@@ -14,13 +14,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from backend.core import agent_settings, note_skills
 from backend.core.local_request_scope import require_local_agent_access
+from backend.routers.agent_v1 import common
 
 router = APIRouter(prefix="/agent/v1", dependencies=[Depends(require_local_agent_access)])
-
-
-def _port(request: Request) -> int:
-    """The port this request reached, which is the one the service listens on."""
-    return request.url.port or (443 if request.url.scheme == "https" else 80)
 
 
 def _bad_setting(exc: ValueError) -> HTTPException:
@@ -31,7 +27,7 @@ def _bad_setting(exc: ValueError) -> HTTPException:
 def get_settings(request: Request) -> dict[str, Any]:
     """Every option, whether each provider has a Key, the folders, the port,
     the note style's version and the app version."""
-    return agent_settings.read_settings(port=_port(request))
+    return agent_settings.read_settings(port=common._port(request))
 
 
 @router.post("/settings")
@@ -43,14 +39,8 @@ def update_settings(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     the one inside ``changes`` winning if the same name is in both; nothing is
     dropped silently.
     """
-    changes = payload.get("changes")
-    if isinstance(changes, dict):
-        patch = {key: value for key, value in payload.items() if key != "changes"}
-        patch.update(changes)
-    else:
-        patch = dict(payload)
     try:
-        return agent_settings.update_settings(patch)
+        return agent_settings.update_settings(common._changes_from_payload(payload))
     except ValueError as exc:
         raise _bad_setting(exc) from exc
 
@@ -112,4 +102,4 @@ def restore_note_style(payload: Optional[dict[str, Any]] = Body(None)) -> dict[s
 @router.get("/service-info")
 def get_service_info(request: Request) -> dict[str, Any]:
     """Version, port, install folder, running tasks and the speaker engine."""
-    return agent_settings.service_info(port=_port(request))
+    return agent_settings.service_info(port=common._port(request))
