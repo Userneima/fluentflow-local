@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Re
 
 from backend.core.event_context import event_metadata
 from backend.core.job_store import list_jobs
-from backend.core import agent_correction, note_section_times, task_intelligence, task_records, task_submission
+from backend.core import agent_correction, job_store, note_section_times, task_intelligence, task_records, task_submission
 from backend.core.local_entry_guards import claim_task_id
 from backend.core import model_usage, task_activity
 from backend.core import agent_cut, agent_note, local_folder_intake, transcript_note
@@ -220,14 +220,6 @@ async def create_agent_task(
     raise HTTPException(status_code=400, detail=INTAKE_REJECTION)
 
 
-def _note_title(markdown: str) -> str:
-    for line in (markdown or "").splitlines():
-        line = line.strip()
-        if line.startswith("#"):
-            return line.lstrip("#").strip()
-    return ""
-
-
 @router.get("/status")
 def agent_workflow_status() -> dict[str, Any]:
     """Who does each step for a task an agent submits, and what needs the
@@ -272,18 +264,22 @@ def list_agent_tasks(
     the records the page's list keeps under those filters; the order is the
     page's too — live tasks first, then the pinned ones, then by time
     (``task_records``, the one place those questions are answered for agents).
+
+    Read from each record's list part (``include_result=False``), as the page's
+    own list is: a result's segments (several MB on some tasks) are never
+    decoded to sort, filter or title a row.
     """
     needle = query.strip().lower()
     # At most 100 a call; has_more says a narrower query would find the rest.
     cap = max(1, min(int(limit or 20), 100))
     filters = {"has_note": has_note, "studied": studied, "pinned": pinned}
     matched = []
-    for job in list_jobs(limit=None, client_id=common._local_client_scope(request), include_result=True):
+    for job in list_jobs(limit=None, client_id=common._local_client_scope(request), include_result=False):
         if not task_records.matches(job, filters):
             continue
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
         title = str(result.get("display_title") or result.get("filename") or job.get("source_filename") or "")
-        note_title = _note_title(str(result.get("summary_markdown") or ""))
+        note_title = job_store.note_title_of(result)
         haystack = " ".join([title, note_title, str(job.get("source_filename") or "")]).lower()
         if needle and needle not in haystack:
             continue
