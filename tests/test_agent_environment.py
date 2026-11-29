@@ -339,6 +339,22 @@ def test_a_write_that_fails_leaves_dotenv_as_it_was(client, env_file, tmp_path):
     assert not list(tmp_path.glob(".env.*.tmp"))
 
 
+def test_a_failed_write_removes_the_copy_it_made(client, env_file, tmp_path, monkeypatch):
+    env_file.write_text("FLUENTFLOW_ACCESS_TOKEN=abc\n", encoding="utf-8")
+
+    def broken(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(env_settings, "_write_env", broken)
+
+    answer = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
+
+    assert answer.status_code == 400
+    assert "disk full" in answer.json()["detail"]
+    assert env_file.read_text(encoding="utf-8") == "FLUENTFLOW_ACCESS_TOKEN=abc\n"
+    assert not list(tmp_path.glob(".env.bak-*"))
+
+
 def test_a_value_that_is_not_a_path_is_refused(client, env_file):
     answer = _update(client, {"data_dir": 5})
 

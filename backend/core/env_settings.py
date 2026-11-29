@@ -161,10 +161,13 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
         backup = _backup(env_file)
         try:
             _write_env(env_file, pending)
-        except OSError as exc:
-            raise ValueError(f"写 {env_file} 失败（{exc}），原来的文件没动。") from exc
-
-    after = runtime_paths.read_env_file(env_file)
+        except Exception as exc:
+            if backup is not None:
+                backup.unlink(missing_ok=True)
+            if isinstance(exc, (OSError, ValueError)):
+                raise ValueError(f"写 {env_file} 失败（{exc}），原来的文件没动。") from exc
+            raise
+        after = runtime_paths.read_env_file(env_file)
     defaults = {
         "FLUENTFLOW_DATA_DIR": str(runtime_paths.default_app_data_root()),
         "HF_HOME": str(runtime_paths.default_huggingface_home()),
