@@ -63,6 +63,7 @@ from backend.core.video_source import (
     is_douyin_url,
     normalize_source_link,
 )
+from backend.core.task_detail_core import job_title
 from backend.core.task_flow import RESTART_RESUMED_KEY, run_pipeline_then_note
 from backend.core.transcript_parser import parse_transcript_file, utf16_without_mark
 from backend.core.transcript_note import (
@@ -837,9 +838,13 @@ def link_job_brief(job: dict[str, Any]) -> dict[str, Any]:
     """One link task as an agent's list shows it: which link, how far it got,
     and why it stopped. The note and the transcript stay behind get_task."""
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     return {
         "task_id": job.get("task_id"),
-        "title": str(result.get("display_title") or job.get("source_filename") or ""),
+        # The one naming rule (the detail page, the package and refusals read
+        # it too): a link still downloading has no result yet, and names itself
+        # from the metadata it was submitted with.
+        "title": job_title(job, result, metadata),
         "status": job.get("status"),
         "stage": job.get("stage"),
         "progress": job.get("progress"),

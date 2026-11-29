@@ -35,6 +35,11 @@ from backend.core import task_activity
 # read before the port closes.
 STOP_DELAY_SECONDS = 0.5
 
+# How this machine is told to stop: no SIGTERM for a process on Windows (it is
+# a hard terminate there), so SIGINT is raised instead and uvicorn's own
+# handler runs. A module constant so a test can take both paths on any machine.
+WINDOWS = os.name == "nt"
+
 
 class TasksRunning(Exception):
     """The service is working on something and must not stop."""
@@ -75,10 +80,10 @@ def _terminate() -> None:
     """End the process the way the launcher does, so uvicorn shuts down
     gracefully (running work is stopped on the signal too, and nothing here
     was running when the stop was allowed)."""
-    if os.name == "nt":
+    if WINDOWS:
         signal.raise_signal(signal.SIGINT)
         return
     os.kill(os.getpid(), signal.SIGTERM)
 
 
-__all__ = ["STOP_DELAY_SECONDS", "TasksRunning", "check", "request_stop"]
+__all__ = ["STOP_DELAY_SECONDS", "TasksRunning", "WINDOWS", "check", "request_stop"]

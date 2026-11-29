@@ -13,22 +13,24 @@ Requirements:
   those;
 - ``check_release`` answers with the version, the newest known one and the
   update command;
-- ``stop_service`` is refused while a task runs, and otherwise asks for a
-  graceful stop after the answer is sent;
+- ``stop_service`` is refused while a task runs (a note being written; not one
+  waiting for the agent's cut), and otherwise asks for a graceful stop after
+  the answer is sent, by the launcher's signal on each platform;
+- calling it when nothing is running does not start a service just to stop it;
 - the MCP tools call the routes their names say.
 """
 
 from __future__ import annotations
 
 import threading
+import urllib.error
 import uuid
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import agent_cut, cut_trust, job_store, link_submission, release_check, service_stop
-from backend.core import task_activity
+from backend.core import agent_cut, cut_trust, job_store, link_submission, local_config, release_check, service_stop
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.routers.local_agent import router as agent_router
 from backend.routers.local_jobs import router as jobs_router
@@ -254,6 +256,13 @@ def test_a_browser_the_settings_do_not_allow_is_refused_with_the_list(client):
     assert detail["code"] == "unknown_browser" and "chrome" in detail["message"]
 
 
+def test_the_tool_offers_exactly_the_browsers_the_settings_allow():
+    definition = next(tool for tool in mcp.TOOL_DEFINITIONS if tool["name"] == "check_video_cookies")
+    offered = set(definition["inputSchema"]["properties"]["browser"]["enum"])
+
+    assert offered == set(local_config.ALLOWED_COOKIE_BROWSERS)
+
+
 def test_the_cookie_check_is_read_off_the_event_loop_and_answered_in_a_sentence(client, monkeypatch):
     import asyncio
 
@@ -295,15 +304,31 @@ def test_a_browser_whose_login_cannot_be_read_says_usable_false_with_its_reason(
     assert answer["sentence"] == "系统不允许读取 Chrome 的数据。"
 
 
-def _link_task() -> str:
+def _link_task(*, title: str = "一节课", result: dict | None = None, status: str = "running") -> str:
     task_id = f"link-{uuid.uuid4().hex[:10]}"
     job_store.upsert_job(
-        task_id=task_id, status="running", client_id=LOCAL_OWNER_ID, stage="fetch",
-        progress=40, source_filename="一节课",
-        metadata={"route": link_submission._ROUTE, "video_source_url": "https://example.com/v/1"},
-        result={"display_title": "一节课"},
+        task_id=task_id, status=status, client_id=LOCAL_OWNER_ID, stage="fetch",
+        progress=40, source_filename=title,
+        metadata={
+            "route": link_submission._ROUTE, "video_source_url": "https://example.com/v/1",
+            "display_title": title,
+        },
+        # A link still downloading has no result yet: the naming falls back to
+        # what it was submitted with (task_detail_core.job_title).
+        result=result if result is not None else {"display_title": title},
     )
     return task_id
+
+
+def _age(task_id: str, days: float) -> None:
+    """Move a task's last change back in time, so the list's order is certain
+    (two rows written in the same second would tie)."""
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    stamp = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with sqlite3.connect(job_store.DEFAULT_DB_PATH) as conn:
+        conn.execute("UPDATE jobs SET updated_at = ?, created_at = ? WHERE task_id = ?", (stamp, stamp, task_id))
 
 
 def test_the_link_list_keeps_link_tasks_only_as_the_page_does(client):
@@ -323,6 +348,47 @@ def test_the_link_list_keeps_link_tasks_only_as_the_page_does(client):
     # The page's list is the same list.
     page = client.get("/video-sources/jobs").json()
     assert [job["task_id"] for job in page["jobs"]] == ids
+
+
+def test_a_link_still_downloading_is_named_from_what_it_was_submitted_with(client):
+    task_id = _link_task(title="还没下完的一节课", result={})
+
+    answer = client.get("/agent/v1/video-sources/jobs", headers=_HEADERS).json()
+
+    listed = next(job for job in answer["jobs"] if job["task_id"] == task_id)
+    assert listed["title"] == "还没下完的一节课"
+
+
+def test_the_link_list_is_newest_first(client):
+    older = _link_task(title="早的")
+    newer = _link_task(title="晚的")
+    _age(older, 2)
+    _age(newer, 1)
+
+    ids = [job["task_id"] for job in client.get("/agent/v1/video-sources/jobs", headers=_HEADERS).json()["jobs"]]
+
+    assert ids.index(newer) < ids.index(older)
+
+
+def test_the_link_list_caps_at_a_hundred_and_says_more_are_left(client, monkeypatch):
+    monkeypatch.setattr(
+        link_submission, "list_link_jobs",
+        lambda limit, client_id=None: [{"task_id": f"fake-{index}"} for index in range(limit)],
+    )
+
+    capped = client.get("/agent/v1/video-sources/jobs?limit=500", headers=_HEADERS).json()
+    one = client.get("/agent/v1/video-sources/jobs?limit=1", headers=_HEADERS).json()
+
+    assert len(capped["jobs"]) == 100 and capped["has_more"] is True
+    assert len(one["jobs"]) == 1 and one["has_more"] is True
+
+
+def test_the_last_page_does_not_say_there_is_more(client, monkeypatch):
+    monkeypatch.setattr(link_submission, "list_link_jobs", lambda limit, client_id=None: [{"task_id": "only"}])
+
+    answer = client.get("/agent/v1/video-sources/jobs", headers=_HEADERS).json()
+
+    assert len(answer["jobs"]) == 1 and answer["has_more"] is False
 
 
 def test_no_link_tasks_is_an_empty_list(client):
@@ -346,25 +412,36 @@ def test_the_release_check_answers_version_and_update_command(client, monkeypatc
     assert answer["update_command"].endswith("git pull") and answer["checkout"] == "git"
 
 
-def test_an_unknown_latest_is_not_an_error(client, monkeypatch):
+def test_an_unknown_latest_says_why_and_is_not_an_error(client, monkeypatch):
     monkeypatch.setattr(release_check, "status", lambda: {
         "current": "0.1.12", "latest": None, "update_available": False,
-        "update_command": "install", "checkout": "release",
+        "update_command": "install", "checkout": "release", "enabled": True, "reason": "unreachable",
     })
 
     answer = client.get("/agent/v1/release-check", headers=_HEADERS).json()
 
     assert answer["latest"] is None and answer["update_available"] is False
+    assert answer["enabled"] is True and answer["reason"] == "unreachable"
 
 
 # ── stopping the service ────────────────────────────────────────────────────
 
-def test_stopping_is_refused_while_a_task_runs(client, monkeypatch):
+def _only_jobs(monkeypatch, *task_ids):
+    """Narrow the running-task read to these tasks: real rows and the real
+    ``task_activity`` judgement, so a task another test left in the shared
+    database cannot decide this one."""
+    rows = [job_store.get_job(task_id) for task_id in task_ids]
+    monkeypatch.setattr(job_store, "list_job_states", lambda *args, **kwargs: [row for row in rows if row])
+
+
+def test_stopping_is_refused_while_a_note_is_being_written(client, monkeypatch):
+    task_id = f"noting-{uuid.uuid4().hex[:10]}"
+    job_store.upsert_job(
+        task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID, source_filename="一节课.mp4",
+        result={"summary_status": "pending"},
+    )
+    _only_jobs(monkeypatch, task_id)
     stopped: list[int] = []
-    monkeypatch.setattr(task_activity, "running_tasks", lambda: [
-        {"task_id": "busy-1", "what": "正在写笔记", "step": "note"},
-        {"task_id": "busy-2", "what": "正在剪辑", "step": "cut"},
-    ])
     monkeypatch.setattr(service_stop, "request_stop", lambda *args, **kwargs: stopped.append(1))
 
     response = client.post("/agent/v1/service/stop", headers=_HEADERS)
@@ -372,14 +449,26 @@ def test_stopping_is_refused_while_a_task_runs(client, monkeypatch):
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["code"] == "tasks_running"
-    assert "2 个任务在跑" in detail["message"] and "正在写笔记" in detail["message"]
-    assert [item["task_id"] for item in detail["running"]] == ["busy-1", "busy-2"]
+    assert "1 个任务在跑" in detail["message"] and "正在写笔记" in detail["message"]
+    assert [item["task_id"] for item in detail["running"]] == [task_id]
     assert stopped == []
 
 
-def test_stopping_with_nothing_running_asks_for_it_after_the_answer(client, monkeypatch):
+def test_a_task_waiting_for_the_agents_cut_does_not_keep_the_service_up(client, monkeypatch):
+    task_id = _waiting_task()
+    _only_jobs(monkeypatch, task_id)
     stopped: list[int] = []
-    monkeypatch.setattr(task_activity, "running_tasks", lambda: [])
+    monkeypatch.setattr(service_stop, "request_stop", lambda *args, **kwargs: stopped.append(1))
+
+    response = client.post("/agent/v1/service/stop", headers=_HEADERS)
+
+    assert response.status_code == 200 and response.json() == {"ok": True, "stopping": True}
+    assert stopped == [1]
+
+
+def test_stopping_with_nothing_running_asks_for_it_after_the_answer(client, monkeypatch):
+    _only_jobs(monkeypatch)
+    stopped: list[int] = []
     monkeypatch.setattr(service_stop, "request_stop", lambda *args, **kwargs: stopped.append(1))
 
     response = client.post("/agent/v1/service/stop", headers=_HEADERS)
@@ -392,13 +481,36 @@ def test_the_scheduled_stop_ends_the_process_only_after_the_wait(monkeypatch):
     ended = threading.Event()
     monkeypatch.setattr(service_stop, "_terminate", ended.set)
 
-    service_stop.request_stop(delay=0)
+    service_stop.request_stop(delay=0.05)
 
+    assert not ended.wait(0.01), "the stop ran before its delay"
     assert ended.wait(5), "the stop never ran"
 
 
+def test_the_stop_signal_is_the_launchers_term(monkeypatch):
+    sent: list[int] = []
+    monkeypatch.setattr(service_stop, "WINDOWS", False)
+    monkeypatch.setattr(service_stop.os, "kill", lambda pid, sig: sent.append(sig))
+
+    service_stop._terminate()
+
+    assert sent == [service_stop.signal.SIGTERM]
+
+
+def test_on_windows_the_stop_raises_ctrl_c_which_uvicorn_handles(monkeypatch):
+    raised: list[int] = []
+    killed: list[int] = []
+    monkeypatch.setattr(service_stop, "WINDOWS", True)
+    monkeypatch.setattr(service_stop.signal, "raise_signal", lambda sig: raised.append(sig))
+    monkeypatch.setattr(service_stop.os, "kill", lambda pid, sig: killed.append(sig))
+
+    service_stop._terminate()
+
+    assert raised == [service_stop.signal.SIGINT] and killed == []
+
+
 def test_only_an_agent_with_access_can_stop(client, monkeypatch):
-    monkeypatch.setattr(task_activity, "running_tasks", lambda: [])
+    _only_jobs(monkeypatch)
     monkeypatch.setattr(service_stop, "request_stop", lambda *args, **kwargs: None)
 
     response = client.post("/agent/v1/service/stop")
@@ -437,6 +549,53 @@ def test_the_mcp_tools_send_what_the_routes_and_the_skill_name(monkeypatch):
     names = {tool["name"] for tool in mcp.TOOL_DEFINITIONS}
     assert {"cut_reminders", "hand_cut_to_fluentflow", "check_video_cookies", "list_link_jobs",
             "check_release", "stop_service"} <= names
+
+
+def _nothing_answers(monkeypatch, reason: BaseException) -> list[str]:
+    """Every call fails as if nothing were listening at the address, and the
+    service starter is watched so a test can say it was not run."""
+    started: list[str] = []
+
+    def refuse(*args, **kwargs):
+        try:
+            raise reason
+        except BaseException as exc:  # noqa: BLE001 - the cause is the point
+            raise core.FluentFlowApiError(str(reason)) from urllib.error.URLError(exc)
+
+    monkeypatch.setattr(core, "_send", refuse)
+    monkeypatch.setattr(core, "_start_local_service", lambda base: started.append(base))
+    return started
+
+
+def test_stopping_a_service_that_is_not_running_does_not_start_it(monkeypatch):
+    started = _nothing_answers(monkeypatch, ConnectionRefusedError("refused"))
+
+    answer = mcp.stop_service()
+
+    # It is already stopped, so there is nothing to do — and nothing was
+    # started to be stopped.
+    assert started == []
+    assert answer["ok"] is True and answer["stopping"] is False and answer["already_stopped"] is True
+    assert answer["sentence"] == "FluentFlow 现在没有在运行（这个地址上没有应答），不用停。"
+
+
+def test_a_stop_whose_answer_was_lost_says_not_to_check_again(monkeypatch):
+    _nothing_answers(monkeypatch, TimeoutError("timed out"))
+
+    answer = mcp.stop_service()
+
+    assert answer["ok"] is True and answer["stopping"] is True and answer["unknown"] is True
+    assert "别调 FluentFlow 的工具" in answer["sentence"]
+
+
+def test_another_tool_still_starts_the_service_when_nothing_answers(monkeypatch):
+    """The switch is the stop tool's own: every other tool keeps the autostart
+    that makes a first use work without a launcher."""
+    started = _nothing_answers(monkeypatch, ConnectionRefusedError("refused"))
+
+    mcp.check_release()
+
+    assert started != []
 
 
 def test_every_tool_says_when_to_ask_the_user(monkeypatch):

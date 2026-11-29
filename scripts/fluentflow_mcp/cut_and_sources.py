@@ -77,7 +77,10 @@ def hand_cut_to_fluentflow(
     description=("Whether a browser's saved login can be used to download video links (检测登录态). "
         "Reads that browser's cookie store on this machine only; nothing is sent anywhere, and a live "
         "download can still fail later (an expired cookie, anti-crawl), so it is a best-effort check. "
-        "browser is one of chrome, edge, firefox, safari, brave, chromium, opera, vivaldi. Returns "
+        "browser is one of chrome, edge, firefox, safari, brave, chromium, opera, vivaldi. On Windows and "
+        "Linux a browser that is not installed comes back as read_failed with what failed — that message's "
+        "「完全退出…钥匙串」 hint is macOS only, so there it usually means the browser is not installed or "
+        "never opened the site. Returns "
         "usable (whether the login was read) and sentence (one line to pass on: whether it can be used, "
         "and that Bilibili is ~480p without its login), plus cookie_count and bilibili_logged_in when "
         "it could be read, or code and message when it could not (permission_denied, browser_not_found, "
@@ -128,12 +131,16 @@ def list_link_jobs(
 
 @tool(
     description=("Whether a newer FluentFlow is out, and how to update this copy: current (the version "
-        "running now), latest (the newest release known, null until the first check finishes — call "
-        "again in a minute), update_available, update_command (run it to update; the folder is quoted) "
-        "and checkout (release = the install command run again, git = a developer's checkout, updated "
-        "with git pull). Asking never waits on the network: the release is read in the background at "
-        "most once a day. Updating is the user's to do — show them the command, do not run it. Use it "
-        "when the user asks whether there is a new version."),
+        "running now), latest (the newest release known; null when it is not known), update_available, "
+        "update_command (run it to update; the folder is quoted), checkout (release = the install "
+        "command run again, git = a developer's checkout, updated with git pull), enabled (whether "
+        "FluentFlow checks on its own) and reason, which says why latest is null: off (the check is "
+        "turned off), test_run (a test run with the fake model fetches nothing), checking (the first read "
+        "has not come back yet — say it is not known yet, do not promise a version) or unreachable (the "
+        "last attempt reached neither host; FluentFlow tries again on its own). Asking never waits on "
+        "the network: the release is read in the background at most once a day. Updating is the user's "
+        "to do — show them the command, do not run it. Use it when the user asks whether there is a new "
+        "version."),
     input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},
 )
 def check_release(api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:
@@ -144,11 +151,35 @@ def check_release(api_base: str | None = None, client_id: str | None = None) -> 
     description=("Stop FluentFlow's local service (停止服务), gracefully, after this answer is sent. "
         "Refused with 409 (tasks_running) while any task is being worked on — the answer names what is "
         "running and the message says to wait; a task waiting for you to judge its cut does not count, "
-        "and a restart resumes it. Only on the user's word. After the service stops this conversation "
-        "cannot call these tools any more: the next tool call, or the launcher, starts it again (the "
-        "tasks' pages go down with it). Say that to the user before calling, and tell them how to start "
-        "it again afterwards."),
+        "and a restart resumes it. Only on the user's word. It never starts the service to stop it: when "
+        "nothing is running the answer says already_stopped and nothing happens. After it stops, do not "
+        "call any FluentFlow tool in this conversation — a tool call starts the service again and the "
+        "tasks carry on. To use FluentFlow again the user opens it, or asks you to do something that "
+        "needs it and your next tool call starts it. The pages go down with the service; say that before "
+        "calling."),
     input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},
 )
 def stop_service(api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:
-    return core._agent_request("POST", "/agent/v1/service/stop", api_base=api_base, client_id=client_id)
+    answer = core._agent_request(
+        "POST", "/agent/v1/service/stop", api_base=api_base, client_id=client_id, autostart=False,
+    )
+    if answer.get("code") == "result_unknown":
+        # The request went out and the connection died without an answer, which
+        # is what a service going down looks like. The generic advice (read the
+        # state again) would start it back up: say not to.
+        return {
+            "ok": True,
+            "stopping": True,
+            "unknown": True,
+            "sentence": "停止的请求已经发出去了，之后连接断了：服务多半已经停了。别调 FluentFlow 的工具去确认，一调就会把它重新启动。",
+        }
+    if answer.get("ok") is False and answer.get("status") is None:
+        # Nothing answered: there is no service to stop, and starting one to
+        # stop it would be the opposite of what the user asked.
+        return {
+            "ok": True,
+            "stopping": False,
+            "already_stopped": True,
+            "sentence": "FluentFlow 现在没有在运行（这个地址上没有应答），不用停。",
+        }
+    return answer
