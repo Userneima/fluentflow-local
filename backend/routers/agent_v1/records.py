@@ -29,6 +29,7 @@ from backend.core import (
     task_submission,
 )
 from backend.core.local_request_scope import request_is_localhost, require_local_agent_access
+from backend.core.task_detail_core import job_title
 from backend.routers.agent_v1 import common
 from backend.routers.agent_v1.common import _job_for_request
 
@@ -40,6 +41,11 @@ _ROUTE = "/agent/v1/tasks/local-folder"
 # 3.5-hour interview is a handful of calls, small enough that the page arrives
 # whole in one tool result (the note material's parts are smaller still).
 TRANSCRIPT_PAGE_CHARS = 20_000
+# One page of the note text a writer has produced so far, and of its events: a
+# long note's draft and a task's whole event log do not fit one tool result.
+NOTE_DRAFT_PAGE_CHARS = 20_000
+EVENTS_PAGE_SIZE = 200
+EVENTS_MAX_PAGE_SIZE = 500
 
 
 @router.post("/tasks/local-folder")
@@ -78,19 +84,28 @@ def _confirmed(payload: dict[str, Any]) -> bool:
     return payload.get("confirm") is True
 
 
+def _job_title(job: dict[str, Any]) -> str:
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    return job_title(job, result, metadata)
+
+
 @router.post("/tasks/{task_id}/delete")
 def delete_agent_task(request: Request, task_id: str, payload: Optional[dict[str, Any]] = Body(None)) -> dict[str, Any]:
     """Delete one task and the files FluentFlow made for it, for good.
 
     ``confirm: true`` is required: deleting takes the note, the transcript and
     the output files away, and no answer from FluentFlow can bring them back.
-    The caller is told to read the task's title to the user first and to send
-    this only on their word (the tool description says so).
+    The refusal without it names the task, so the caller can read the title to
+    the user and call again without a second read.
     """
     if not _confirmed(payload if isinstance(payload, dict) else {}):
+        title = _job_title(_job_for_request(request, task_id))
         raise HTTPException(status_code=400, detail={
             "code": "confirm_required",
-            "message": "删除不可撤销。先把这条的标题念给用户、得到明确同意，再带 confirm=true 调一次。",
+            "task_id": task_id,
+            "title": title,
+            "message": f"要删的是《{title}》。先把这条念给用户、得到明确同意，再带 confirm=true 调一次；删除不可撤销。",
         })
     try:
         return task_actions.delete_task(task_id, common._local_client_scope(request))
@@ -183,18 +198,29 @@ def read_agent_transcript(request: Request, task_id: str, part: int = 1) -> dict
 
 
 @router.get("/tasks/{task_id}/events")
-def read_agent_task_events(request: Request, task_id: str) -> dict[str, Any]:
+def read_agent_task_events(request: Request, task_id: str, offset: int = 0, limit: int = EVENTS_PAGE_SIZE) -> dict[str, Any]:
     """The task's processing events, oldest first: what happened, when, on
     which stage, how long it took and why it failed, which answers
     「卡在哪、什么时候断的」 on a task whose steps are gone or unclear. The
     stage stays the pipeline's own name, as ``get_task``'s ``stage`` does; the
-    steps in Chinese are in ``get_task``'s ``activity``."""
+    steps in Chinese are in ``get_task``'s ``activity``.
+
+    One page at a time: ``offset`` and ``limit`` page through the log,
+    ``next_offset`` is where the next page starts (null on the last), and
+    ``count`` is how many events the task has.
+    """
     _job_for_request(request, task_id)
     events = event_logger.list_task_events(task_id)
+    page_size = max(1, min(int(limit or EVENTS_PAGE_SIZE), EVENTS_MAX_PAGE_SIZE))
+    start = max(0, int(offset or 0))
+    page = events[start:start + page_size]
+    end = start + len(page)
     return {
         "ok": True,
         "task_id": task_id,
         "count": len(events),
+        "offset": start,
+        "next_offset": end if end < len(events) else None,
         "events": [
             {
                 "at": event.get("created_at"),
@@ -204,22 +230,38 @@ def read_agent_task_events(request: Request, task_id: str) -> dict[str, Any]:
                 "ok": None if event.get("success") is None else bool(event.get("success")),
                 "error": event.get("error_reason"),
             }
-            for event in events
+            for event in page
         ],
     }
 
 
 @router.get("/tasks/{task_id}/note-progress")
-def read_agent_note_progress(request: Request, task_id: str) -> dict[str, Any]:
+def read_agent_note_progress(request: Request, task_id: str, part: int = 1) -> dict[str, Any]:
     """How far FluentFlow's own note writer has got: the stage, the chapters
     and which are written, how many characters so far, and the text written so
     far. ``progress`` is null when no writer is on this task now — the note is
-    done, failed, or being written by the calling agent itself."""
+    done, failed, or being written by the calling agent itself.
+
+    The text written so far comes one page at a time (``part``, 1-based,
+    ``draft_chars`` is its whole length); ``next_part`` says where to go on.
+    """
     job = _job_for_request(request, task_id)
     progress = task_activity.activity(job).note_progress
+    draft = note_progress.draft(task_id) if progress else ""
+    pages = max(1, -(-len(draft) // NOTE_DRAFT_PAGE_CHARS))
+    if not 1 <= int(part) <= pages:
+        raise HTTPException(status_code=400, detail={
+            "code": "bad_part",
+            "message": f"part 从 1 到 {pages}；这次一共 {pages} 页。",
+        })
+    start = (int(part) - 1) * NOTE_DRAFT_PAGE_CHARS
     return {
         "ok": True,
         "task_id": task_id,
         "progress": progress,
-        "draft": note_progress.draft(task_id) if progress else "",
+        "draft": draft[start:start + NOTE_DRAFT_PAGE_CHARS],
+        "draft_chars": len(draft),
+        "part": int(part),
+        "total_parts": pages,
+        "next_part": int(part) + 1 if int(part) < pages else None,
     }

@@ -155,32 +155,60 @@ def read_transcript(
     description=("Read a task's processing events, oldest first: what happened, when (at), which stage, "
         "how long it took (seconds), whether it worked (ok) and why it failed (error). That is what "
         "answers 「卡在哪、什么时候断的」 when the task failed or a step ended oddly, alongside get_task's "
-        "activity (the steps and their Chinese names). Read-only; nothing changes."),
+        "activity (the steps and their Chinese names). One page of up to 200 events comes back; "
+        "next_offset says where the next page starts (null on the last) and count is how many the task "
+        "has — pass next_offset as offset to read on. Read-only; nothing changes."),
     input_schema={
         "type": "object",
-        "properties": {"task_id": {"type": "string"}, "api_base": {"type": "string"}},
+        "properties": {
+            "task_id": {"type": "string"},
+            "offset": {"type": "integer", "default": 0, "minimum": 0},
+            "api_base": {"type": "string"},
+        },
         "required": ["task_id"],
     },
+    meta={"anthropic/maxResultSizeChars": 200_000},
 )
-def task_events(task_id: str, api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:
-    return core._agent_request("GET", f"/agent/v1/tasks/{task_id}/events", api_base=api_base, client_id=client_id)
+def task_events(
+    task_id: str,
+    offset: int = 0,
+    api_base: str | None = None,
+    client_id: str | None = None,
+) -> dict[str, Any]:
+    return core._agent_request(
+        "GET", f"/agent/v1/tasks/{task_id}/events?" + urlencode({"offset": int(offset or 0)}),
+        api_base=api_base, client_id=client_id,
+    )
 
 
 @tool(
     description=("How far FluentFlow's own note writer has got on a task: the stage, the chapters and "
-        "which are written, parts read/written, written_chars so far, and draft (the text written so "
-        "far). progress is null when no writer is on it now — the note is done, failed, or being written "
-        "by you. Use it to tell the user where the writing is, not to write the note yourself: your own "
-        "writing goes through get_agent_note_material and save_agent_note."),
+        "which are written, parts read/written, written_chars so far, and draft — the text written so "
+        "far, one page of up to 20,000 characters; draft_chars is its whole length and next_part (null "
+        "on the last) is where to go on with part. progress is null when no writer is on it now — the "
+        "note is done, failed, or being written by you. Use it to tell the user where the writing is, "
+        "not to write the note yourself: your own writing goes through get_agent_note_material and "
+        "save_agent_note."),
     input_schema={
         "type": "object",
-        "properties": {"task_id": {"type": "string"}, "api_base": {"type": "string"}},
+        "properties": {
+            "task_id": {"type": "string"},
+            "part": {"type": "integer", "default": 1, "minimum": 1},
+            "api_base": {"type": "string"},
+        },
         "required": ["task_id"],
     },
+    meta={"anthropic/maxResultSizeChars": 200_000},
 )
-def note_progress(task_id: str, api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:
+def note_progress(
+    task_id: str,
+    part: int = 1,
+    api_base: str | None = None,
+    client_id: str | None = None,
+) -> dict[str, Any]:
     return core._agent_request(
-        "GET", f"/agent/v1/tasks/{task_id}/note-progress", api_base=api_base, client_id=client_id,
+        "GET", f"/agent/v1/tasks/{task_id}/note-progress?" + urlencode({"part": int(part or 1)}),
+        api_base=api_base, client_id=client_id,
     )
 
 
@@ -193,8 +221,9 @@ def note_progress(task_id: str, api_base: str | None = None, client_id: str | No
         "answered with that task_id and status duplicate_of_active instead of being started twice; a "
         "failed or finished one is submitted again. The answer lists tasks: filename, status, task_id or "
         "reason for each — tell the user which ones did not start and why rather than only the count. "
-        "Options apply to every file, as in submit_local_media (title is per single file and ignored "
-        "here). Follow each task_id with wait_task."),
+        "Options apply to every file, as in submit_local_media; title applies only when the folder "
+        "holds one recording (a batch would give every task the same name). Follow each task_id with "
+        "wait_task."),
     input_schema={
         "type": "object",
         "properties": {

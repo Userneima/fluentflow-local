@@ -394,19 +394,22 @@ async def queue_local_media_file(
     })
 
 
-def agent_path_plan(raw_options: dict) -> dict:
+def agent_path_plan(raw_options: dict, *, file_count: int = 1) -> dict:
     """How an agent's by-path submission runs: its options, the duration limit,
     and what its origin records about who judges the cut.
 
     One place, because a single file (``/agent/v1/tasks``) and a folder
     (``/agent/v1/tasks/local-folder``) must run the same way: the defaults in
-    ``task_intelligence.agent_options``, the cut judge in ``agent_cut``. Raises
-    ``ValueError`` (a bad intelligence) and ``agent_cut.AgentCutError`` (a bad
-    cut_judge); the routes turn those into their answers.
+    ``task_intelligence.agent_options``, the cut judge in ``agent_cut``.
+    ``file_count`` is how many recordings the submission holds: a title applies
+    only to a single one, as on the page — a batch sharing it would make every
+    task the same name (``local_path_options``). Raises ``ValueError`` (a bad
+    intelligence) and ``agent_cut.AgentCutError`` (a bad cut_judge); the routes
+    turn those into their answers.
     """
     options = task_intelligence.agent_options(raw_options)
     cut_judge = agent_cut.normalized_choice(options.get("cut_judge") or "auto")
-    options_for_path, duration_limit = local_path_options(options)
+    options_for_path, duration_limit = local_path_options(options, file_count=file_count)
     # cut=false: only the transcript is wanted, nothing is judged or cut.
     no_cut = {} if agent_cut.cut_wanted_option(options.get("cut")) else {"cut": False}
     return {
@@ -446,7 +449,10 @@ async def queue_local_folder(folder: Path, *, client_id: Optional[str], raw_opti
     the fourth is the failure this entry exists to avoid.
     """
     listing = local_folder_intake.list_media(folder)
-    plan = agent_path_plan(raw_options)
+    # A title typed for one recording does not name every file in the folder:
+    # only a folder holding a single recording keeps it, as on the page
+    # (``local_path_options`` drops it for a batch).
+    plan = agent_path_plan(raw_options, file_count=len(listing.files))
     running = _active_tasks_by_path(client_id)
     results: list[dict] = []
     for index, source_path in enumerate(listing.files, start=1):

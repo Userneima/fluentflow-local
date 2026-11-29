@@ -22,7 +22,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import event_logger, job_store, task_actions, task_submission
+from backend.core import event_logger, job_store, task_actions, task_records, task_submission
 from backend.core import note_progress as note_progress_core
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.core.media_preflight import MediaPreflightError, MediaPreflightResult
@@ -62,13 +62,18 @@ def _note(markdown: str = "# 笔记\n\n正文") -> dict:
 
 # ── deleting ────────────────────────────────────────────────────────────────
 
-def test_deleting_without_confirm_is_refused_and_deletes_nothing(client):
+def test_deleting_without_confirm_is_refused_and_names_the_task(client):
     task_id = _task(title="要删的这节课")
 
     response = client.post(f"/agent/v1/tasks/{task_id}/delete", headers=_HEADERS, json={})
 
     assert response.status_code == 400
-    assert response.json()["detail"]["code"] == "confirm_required"
+    detail = response.json()["detail"]
+    assert detail["code"] == "confirm_required"
+    # The title comes with the refusal, so the agent can read it to the user
+    # and call again without a second read.
+    assert detail["title"] == "要删的这节课"
+    assert "要删的这节课" in detail["message"]
     assert job_store.get_job(task_id) is not None
 
 
@@ -381,14 +386,20 @@ def test_the_tools_call_the_record_routes(monkeypatch):
         ("GET", "/agent/v1/interrupted"),
         ("POST", "/agent/v1/interrupted/ack"),
         ("GET", "/agent/v1/tasks/t1/transcript?part=2"),
-        ("GET", "/agent/v1/tasks/t1/events"),
-        ("GET", "/agent/v1/tasks/t1/note-progress"),
+        ("GET", "/agent/v1/tasks/t1/events?offset=0"),
+        ("GET", "/agent/v1/tasks/t1/note-progress?part=1"),
         ("POST", "/agent/v1/tasks/local-folder"),
         ("GET", "/agent/v1/tasks?query=&limit=20&pinned=true"),
     ]
     assert calls[0][2] == {"confirm": True}
     assert calls[1][2] == {"pinned": False}
     assert calls[3][2] == {"task_ids": ["t1"]}
+    # A long answer is kept whole by the host, and both tools say how to read on.
+    schema = {tool["name"]: tool for tool in mcp.TOOL_DEFINITIONS}
+    for name in ("task_events", "note_progress", "read_transcript"):
+        assert schema[name]["_meta"]["anthropic/maxResultSizeChars"] >= 200_000
+    assert schema["task_events"]["inputSchema"]["properties"]["offset"]["default"] == 0
+    assert schema["note_progress"]["inputSchema"]["properties"]["part"]["default"] == 1
 
 
 def test_deleting_through_the_tool_without_confirm_sends_false(monkeypatch):
@@ -397,3 +408,116 @@ def test_deleting_through_the_tool_without_confirm_sends_false(monkeypatch):
     assert calls[0][2] == {"confirm": False}
     schema = {tool["name"]: tool for tool in mcp.TOOL_DEFINITIONS}
     assert schema["delete_task"]["inputSchema"]["required"] == ["task_id", "confirm"]
+
+
+def test_events_come_in_pages_and_every_event_lands_once(client):
+    task_id = _task(title="一串事件", result=_note())
+    for index in range(5):
+        event_logger.log_event(task_id=task_id, event_name=f"page_event_{index}", stage="stt", success=True)
+
+    first = client.get(f"/agent/v1/tasks/{task_id}/events", headers=_HEADERS,
+                       params={"offset": 0, "limit": 2}).json()
+    assert [event["name"] for event in first["events"]] == ["page_event_0", "page_event_1"]
+    assert first["next_offset"] == 2
+    assert first["count"] >= 5
+
+    rest = client.get(f"/agent/v1/tasks/{task_id}/events", headers=_HEADERS,
+                      params={"offset": first["next_offset"], "limit": 100}).json()
+    names = [event["name"] for event in first["events"] + rest["events"]]
+    assert names == [f"page_event_{index}" for index in range(5)]
+    assert rest["next_offset"] is None
+
+
+def test_the_note_draft_comes_in_pages(client):
+    task_id = _task(title="长笔记在写", result=_note(), status="running")
+    paragraph = "字" * 9_000
+    note_progress_core.start(task_id, writer="fluentflow")
+    note_progress_core.chapters(task_id, ["第一讲", "第二讲"])
+    for index in range(3):
+        note_progress_core.text(task_id, f"chapter:{index}", f"{index}" + paragraph)
+    full = "\n\n".join(f"{index}" + paragraph for index in range(3))
+    try:
+        first = client.get(f"/agent/v1/tasks/{task_id}/note-progress", headers=_HEADERS).json()
+        assert first["total_parts"] > 1 and first["next_part"] == 2
+        assert first["draft_chars"] == len(full)
+        assert first["draft"] == full[:records.NOTE_DRAFT_PAGE_CHARS]
+        second = client.get(f"/agent/v1/tasks/{task_id}/note-progress", headers=_HEADERS,
+                            params={"part": 2}).json()
+        assert second["draft"] == full[records.NOTE_DRAFT_PAGE_CHARS:records.NOTE_DRAFT_PAGE_CHARS * 2]
+    finally:
+        note_progress_core.finish(task_id)
+
+
+def test_a_folder_title_does_not_name_every_file(client, monkeypatch, tmp_path):
+    folder = tmp_path / "一批"
+    folder.mkdir()
+    for name in ("甲课.mp4", "乙课.mp4"):
+        (folder / name).write_bytes(b"x")
+    monkeypatch.setattr(task_submission, "preflight_media_file", _preflight_ok)
+
+    async def no_pipeline(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(task_submission, "start_media_job_behind_queue", no_pipeline)
+
+    body = client.post("/agent/v1/tasks/local-folder", headers=_HEADERS,
+                       json={"path": str(folder), "options": {"title": "统一标题"}}).json()
+
+    titles = [job_store.get_job(row["task_id"])["metadata"].get("display_title") for row in body["tasks"]]
+    assert "统一标题" not in titles
+    assert sorted(titles) == ["乙课", "甲课"]
+
+
+# The page's rule, copied from frontend/src/lib/jobMappers.js
+# (``sortJobsForHistoryView``) and the priorities its ``normalizeTaskState``
+# feeds it: live tasks first, then the pinned ones (the latest pinned first),
+# everything else by time, newest first. Copied, not imported: the page is
+# JavaScript. Kept here so the agent's order and the page's cannot drift apart.
+_PAGE_PRIORITY = {"uploading": 0, "running": 1, "queued": 2}
+
+
+def _page_order(jobs):
+    ordered = sorted(jobs, key=lambda job: str(job.get("updated_at") or ""), reverse=True)
+    ordered = sorted(ordered, key=lambda job: str((job.get("metadata") or {}).get("pinned_at") or ""),
+                     reverse=True)
+    return sorted(
+        ordered,
+        key=lambda job: (_PAGE_PRIORITY.get(str(job.get("status") or ""), 3),
+                         0 if (job.get("metadata") or {}).get("pinned_at") else 1),
+    )
+
+
+def test_the_agent_order_matches_the_pages_rule():
+    jobs = [
+        {"task_id": "running-new", "status": "running", "updated_at": "2026-11-29T09:00:00+08:00"},
+        {"task_id": "queued-pinned", "status": "queued", "updated_at": "2026-11-29T08:00:00+08:00",
+         "metadata": {"pinned_at": "2026-11-29T08:30:00+08:00"}},
+        {"task_id": "uploading", "status": "uploading", "updated_at": "2026-11-29T07:00:00+08:00"},
+        {"task_id": "done-pinned-old", "status": "completed", "updated_at": "2026-11-20T09:00:00+08:00",
+         "metadata": {"pinned_at": "2026-11-21T09:00:00+08:00"}},
+        {"task_id": "done-pinned-new", "status": "completed", "updated_at": "2026-11-22T09:00:00+08:00",
+         "metadata": {"pinned_at": "2026-11-23T09:00:00+08:00"}},
+        {"task_id": "done-newer", "status": "completed", "updated_at": "2026-11-25T09:00:00+08:00"},
+        {"task_id": "done-older", "status": "failed", "updated_at": "2026-11-10T09:00:00+08:00"},
+    ]
+    assert [job["task_id"] for job in task_records.sort_records(jobs)] == \
+           [job["task_id"] for job in _page_order(jobs)]
+    # The rule itself, said plainly: still arriving or working (an upload is
+    # not a record yet), then pinned newest first, then time.
+    assert [job["task_id"] for job in task_records.sort_records(jobs)] == [
+        "uploading", "running-new", "queued-pinned",
+        "done-pinned-new", "done-pinned-old", "done-newer", "done-older",
+    ]
+
+
+def test_a_running_task_ranks_above_a_pinned_one(client):
+    marker = uuid.uuid4().hex[:6]
+    pinned = _task(title=f"排序{marker} 置顶的", result=_note())
+    client.post(f"/agent/v1/tasks/{pinned}/pin", headers=_HEADERS, json={"pinned": True})
+    running = _task(title=f"排序{marker} 在跑的", status="running")
+    try:
+        listed = [row["task_id"] for row in
+                  client.get("/agent/v1/tasks", headers=_HEADERS, params={"query": marker}).json()["tasks"]]
+    finally:
+        job_store.upsert_job(task_id=running, status="completed", client_id=LOCAL_OWNER_ID)
+    assert listed == [running, pinned]

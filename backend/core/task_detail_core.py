@@ -102,7 +102,10 @@ def _queue_options(metadata: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _title(job: dict[str, Any], result: dict[str, Any], metadata: dict[str, Any]) -> str:
+def job_title(job: dict[str, Any], result: dict[str, Any], metadata: dict[str, Any]) -> str:
+    """What a task is called: the note's own title, else the user's or the
+    link's, else the file's name. One rule, for the detail page, the agent
+    package and anything that has to name a task (a refusal included)."""
     video_source = _video_source(metadata)
     return (
         _text(result.get("display_title"))
@@ -879,7 +882,7 @@ def build_task_detail(
         "stage": job.get("stage"),
         "progress": job.get("progress"),
         "source_type": source_type,
-        "title": _title(job, result, metadata),
+        "title": job_title(job, result, metadata),
         "filename": result.get("filename") or job.get("source_filename"),
         "file_size_mb": job.get("source_file_size_mb"),
         "duration_seconds": result.get("audio_duration_seconds") or job.get("source_duration_seconds"),
