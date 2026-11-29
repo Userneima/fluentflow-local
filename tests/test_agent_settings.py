@@ -333,6 +333,15 @@ def test_an_empty_source_deletes_the_saved_key(client, monkeypatch):
     assert _get_settings(client)["keys_configured"]["deepseek"] is False
 
 
+def test_a_source_that_is_not_a_string_is_a_bad_request(client):
+    answer = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": 42},
+    )
+
+    assert answer.status_code == 400 and "source 要是字符串" in answer.json()["detail"]
+
+
 def test_a_key_that_is_not_a_variable_or_a_file_is_refused(client):
     missing_path = _get_settings(client)["key_files"]["deepseek"]
     plain = client.post(

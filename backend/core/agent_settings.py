@@ -233,6 +233,8 @@ def set_model_key_from_request(payload: dict[str, Any]) -> dict[str, Any]:
             "要写明 source：env:变量名 或 file:/绝对路径。删除 Key 请显式传空字符串 source=\"\"，"
             "漏掉 source 不会删除任何东西。"
         )
+    if not isinstance(data["source"], str):
+        raise ValueError("source 要是字符串：env:变量名 或 file:/绝对路径；删除请传空字符串。")
     extra = sorted(set(data) - {"provider", "source"})
     if extra:
         raise ValueError(
