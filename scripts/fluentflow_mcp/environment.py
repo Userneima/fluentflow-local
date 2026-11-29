@@ -13,14 +13,15 @@ from .core import tool
 @tool(
     description=("Where FluentFlow keeps its files right now. data_dir: the 数据目录 (task records, recordings, "
         "notes). model_dir: the 模型目录, i.e. HF_HOME, with hub_cache beside it (HF_HUB_CACHE, where the "
-        "speech models really are; normally model_dir/hub). port: in_effect is the port this service answers "
-        "on, change_with says how to change it. install_folder: where the product is installed. env_file: the "
-        ".env an update_environment writes. For each setting: source is environment, .env or default (the value "
-        "the product chose), default is that default, in_env_file is what .env holds now, restart_needed means "
-        ".env already differs from what this service uses so a restart applies it, "
-        "overridden_by_environment means a variable outside .env wins over the line there. Use it when the user "
-        "asks where the data or the models are, before update_environment, and when they are unexpectedly "
-        "somewhere else."),
+        "speech models really are; normally model_dir/hub). port: in_use is the port this service answers "
+        "on; source is .env when the file names that port, command when the service was started with another "
+        "(a restart would use the file's), default when the file names none; change_with says how to change "
+        "it. install_folder: where the product is installed. env_file: the .env an update_environment writes. "
+        "For each setting: source is environment, .env or default (the value the product chose), command on "
+        "the port, default is that default, in_env_file is what .env holds now, restart_needed means .env "
+        "already differs from what this service uses so a restart applies it, overridden_by_environment means "
+        "a variable outside .env wins over the line there. Use it when the user asks where the data or the "
+        "models are, before update_environment, and when they are unexpectedly somewhere else."),
     input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},
 )
 def get_environment(api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:

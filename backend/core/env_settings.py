@@ -59,17 +59,14 @@ _PORT_CHANGE = (
 )
 
 
-def _where(name: str, in_effect: Any, default: Any) -> dict[str, Any]:
+def _where(name: str, in_effect: Any, default: Any, in_file: str | None, means: str | None) -> dict[str, Any]:
     """A setting's value now, where it came from, and whether ``.env`` says
     something this process has not taken yet (a restart would).
 
-    ``in_env_file`` is the text the file holds (a ``${NAME}`` reference stays a
+    ``in_file`` is the text the file holds (a ``${NAME}`` reference stays a
     reference); ``in_env_file_resolves_to`` says which folder that text means,
     when the two differ.
     """
-    env_file = runtime_paths.project_env_file()
-    in_file = runtime_paths.read_env_file(env_file, expand=False).get(name) or None
-    means = runtime_paths.read_env_file(env_file).get(name) or None
     pinned = name in runtime_paths.PINNED_BY_SERVICE
     if name in os.environ and not pinned:
         from_file = name in runtime_paths.FROM_ENV_FILE
@@ -99,26 +96,65 @@ def _where(name: str, in_effect: Any, default: Any) -> dict[str, Any]:
     return entry
 
 
+def _port_setting(port: int | None, in_file: str | None, meant: str | None) -> dict[str, Any]:
+    """The port this service answers on, and whether ``.env`` asks for another.
+
+    Judged by the port really in use, not by a variable: a launcher may start
+    the service with ``--port`` while ``FLUENTFLOW_LOCAL_PORT`` is absent, and
+    a later ``load_project_env`` (``workflow_status`` runs it on every request)
+    fills the variable in from ``.env`` without anything listening there. What
+    is compared is therefore the request's port against the file's line; when
+    they differ, the line applies at the next start.
+    """
+    known = (meant or "").strip()
+    if known.isdigit():
+        if port is not None and str(port) == known:
+            source, restart = ".env", False
+        else:
+            # Started on another port (a flag, a launcher's own default):
+            # .env's line waits for the next start.
+            source, restart = "command", port is not None
+    elif port is not None and port != DEFAULT_PORT:
+        source, restart = "command", False
+    else:
+        source, restart = "default", False
+    return {
+        "in_use": port,
+        "in_effect": port,
+        "source": source,
+        "env": PORT_ENV,
+        "default": DEFAULT_PORT,
+        "in_env_file": in_file,
+        "restart_needed": restart,
+        "change_with": _PORT_CHANGE,
+    }
+
+
 def read_environment(*, port: int | None = None) -> dict[str, Any]:
     """The data folder, the model folder, the port and the install folder, each
     with where its value comes from."""
-    model_dir = _where(
+    env_file = runtime_paths.project_env_file()
+    written = runtime_paths.read_env_file(env_file, expand=False)
+    stated = runtime_paths.read_env_file(env_file)
+
+    def where(name: str, in_effect: Any, default: Any) -> dict[str, Any]:
+        return _where(name, in_effect, default, written.get(name) or None, stated.get(name) or None)
+
+    model_dir = where(
         "HF_HOME", str(runtime_paths.huggingface_home()), str(runtime_paths.default_huggingface_home()))
     # ``HF_HUB_CACHE`` wins over HF_HOME/hub: reported with the models so a
     # wrong "the models are here" is not said, and never changed by this tool.
-    model_dir["hub_cache"] = _where(
+    model_dir["hub_cache"] = where(
         "HF_HUB_CACHE", str(runtime_paths.huggingface_cache_root()),
         str(runtime_paths.default_huggingface_home() / "hub"))
-    port_setting = _where(PORT_ENV, port, DEFAULT_PORT)
-    port_setting["change_with"] = _PORT_CHANGE
     return {
         "ok": True,
-        "env_file": str(runtime_paths.project_env_file()),
+        "env_file": str(env_file),
         "install_folder": str(release_check.install_folder()),
-        "data_dir": _where(
+        "data_dir": where(
             "FLUENTFLOW_DATA_DIR", str(runtime_paths.app_data_root()), str(runtime_paths.default_app_data_root())),
         "model_dir": model_dir,
-        "port": port_setting,
+        "port": _port_setting(port, written.get(PORT_ENV) or None, stated.get(PORT_ENV) or None),
         "changeable": sorted(CHANGEABLE),
     }
 
@@ -149,26 +185,26 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
     if test_copy.enabled():
         raise ValueError("这是测试副本：改 .env 会改到真正装的那一份，测试副本不放行。")
 
-    # Check everything first; nothing is made or written until all of it passes.
-    stated = runtime_paths.read_env_file(runtime_paths.project_env_file())
-    requested: dict[str, str] = {}
-    planned: dict[str, tuple[str, Path]] = {}
-    for key, raw in changes.items():
-        if raw is None:
-            raise ValueError(f"{key} 要给一个绝对路径；要去掉这一项、回到默认目录，传空字符串。")
-        if not isinstance(raw, str):
-            raise ValueError(f"{key} 要是字符串（绝对路径）。")
-        text = raw.strip()
-        requested[key] = text
-        if text:
-            planned[key] = (text, _checked_folder(text, key, stated))
-    _refuse_overlap(_resulting_folders(requested, planned))
-
+    # Everything that reads the file or judges the folders happens under the
+    # write lock: two saves at once must both be judged against the file the
+    # other one left, or each could accept a half of a pair that overlaps.
     with _WRITE_LOCK:
         env_file = runtime_paths.project_env_file()
-        # The file as it is now, inside the lock: two saves at once must not
-        # both report the same "before" and overwrite one another's revert.
+        stated = runtime_paths.read_env_file(env_file)
         written = runtime_paths.read_env_file(env_file, expand=False)
+        requested: dict[str, str] = {}
+        planned: dict[str, tuple[str, Path]] = {}
+        for key, raw in changes.items():
+            if raw is None:
+                raise ValueError(f"{key} 要给一个绝对路径；要去掉这一项、回到默认目录，传空字符串。")
+            if not isinstance(raw, str):
+                raise ValueError(f"{key} 要是字符串（绝对路径）。")
+            text = raw.strip()
+            requested[key] = text
+            if text:
+                planned[key] = (text, _checked_folder(text, key, stated))
+        _refuse_overlap(_resulting_locations(requested, planned, stated))
+
         pending = {CHANGEABLE[key]: text for key, text in requested.items()}
         pending = {name: text for name, text in pending.items() if (written.get(name) or "") != text}
         if not pending:
@@ -316,18 +352,29 @@ def _inside(folder: Path, root: Path) -> bool:
     return target == base or target.startswith(base.rstrip(os.sep) + os.sep)
 
 
-def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
-    """The folder a setting's value means, or a refusal; nothing is made here."""
+def _location(text: str, stated: dict[str, str]) -> Path | None:
+    """The folder a ``.env`` value means, or None when it names none the
+    service could use (an unresolved ``$``, or a relative path)."""
     meant = runtime_paths.expand_env_value(text, stated)
     if "$" in meant:
-        raise ValueError(
-            f"{key}（{text}）里有这个服务读不出来的 $ 引用：只能用 ${{NAME}} 这样进程里有的名字，"
-            "或者直接写完整路径。"
-        )
+        return None
     path = Path(meant).expanduser()
     if not path.is_absolute():
+        return None
+    return path.resolve()
+
+
+def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
+    """The folder a setting's value means, or a refusal; nothing is made here."""
+    folder = _location(text, stated)
+    if folder is None:
+        meant = runtime_paths.expand_env_value(text, stated)
+        if "$" in meant:
+            raise ValueError(
+                f"{key}（{text}）里有这个服务读不出来的 $ 引用：只能用 ${{NAME}} 这样进程里有的名字，"
+                "或者直接写完整路径。"
+            )
         raise ValueError(f"{key} 要给绝对路径（可以以 ~/ 开头），{text} 不是。")
-    folder = path.resolve()
     code = Path(runtime_paths.PROJECT_ROOT).resolve()
     if _inside(folder, code):
         raise ValueError(
@@ -339,40 +386,58 @@ def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
     return folder
 
 
-def _refuse_overlap(folders: dict[str, Path]) -> None:
-    """The data folder and the model folder may not end up as one folder, or
-    one inside the other: the data folder is offered for removal as a whole."""
-    data = folders["data_dir"]
-    models = folders["model_dir"]
-    if _inside(data, models) or _inside(models, data):
-        raise ValueError(
-            f"数据目录（{data}）和模型目录（{models}）不能是同一个目录，也不能一个在另一个里面："
-            "删掉整个数据目录时会把另一边一起删掉。换一个。"
-        )
+def _default_folder(key: str) -> Path:
+    default = (
+        runtime_paths.default_app_data_root() if key == "data_dir"
+        else runtime_paths.default_huggingface_home()
+    )
+    return Path(default).expanduser().resolve()
 
 
-def _resulting_folders(
-    requested: dict[str, str], planned: dict[str, tuple[str, Path]],
-) -> dict[str, Path]:
-    """Where each of the two folders will be after this save: the new folder,
-    the default when the line is removed, else the one in effect now."""
-    folders: dict[str, Path] = {}
-    for key in CHANGEABLE:
+def _current_folder(key: str) -> Path:
+    current = runtime_paths.app_data_root() if key == "data_dir" else runtime_paths.huggingface_home()
+    return Path(current).expanduser().resolve()
+
+
+def _resulting_locations(
+    requested: dict[str, str], planned: dict[str, tuple[str, Path]], stated: dict[str, str],
+) -> dict[str, set[Path]]:
+    """Every folder each of the two names means after this save: the new one,
+    the default when its line is removed, what ``.env`` already says for a name
+    this save leaves alone, and the one in effect now.
+
+    All of them are judged together, inside the write lock: two saves at once
+    (one moving the data folder, one the models, both into the same place) must
+    not each pass on its own and leave the pair overlapping.
+    """
+    locations: dict[str, set[Path]] = {}
+    for key, name in CHANGEABLE.items():
+        found: set[Path] = set()
         if key in planned:
-            folders[key] = planned[key][1]
-        elif key in requested and not requested[key]:
-            default = (
-                runtime_paths.default_app_data_root() if key == "data_dir"
-                else runtime_paths.default_huggingface_home()
-            )
-            folders[key] = Path(default).expanduser().resolve()
+            found.add(planned[key][1])
+        elif key in requested:
+            found.add(_default_folder(key))
         else:
-            current = (
-                runtime_paths.app_data_root() if key == "data_dir"
-                else runtime_paths.huggingface_home()
-            )
-            folders[key] = Path(current).expanduser().resolve()
-    return folders
+            in_file = stated.get(name)
+            existing = _location(in_file, stated) if in_file else None
+            if existing is not None:
+                found.add(existing)
+        found.add(_current_folder(key))
+        locations[key] = found
+    return locations
+
+
+def _refuse_overlap(locations: dict[str, set[Path]]) -> None:
+    """The data folder and the model folder may not end up as one folder, or
+    one inside the other: the data folder is offered for removal as a whole,
+    and the Windows uninstaller removes the model folder by itself."""
+    for data in sorted(locations["data_dir"]):
+        for models in sorted(locations["model_dir"]):
+            if _inside(data, models) or _inside(models, data):
+                raise ValueError(
+                    f"数据目录（{data}）和模型目录（{models}）不能是同一个目录，也不能一个在另一个里面："
+                    "删掉整个数据目录时会把另一边一起删掉。换一个。"
+                )
 
 
 def _make_folder(folder: Path) -> list[Path]:
@@ -421,6 +486,9 @@ def _backup(env_file: Path) -> Path | None:
     try:
         shutil.copy2(env_file, target)
     except OSError as exc:
+        # A copy that stopped half-way is not a copy of anything: leaving it
+        # would look like a backup that could be trusted.
+        target.unlink(missing_ok=True)
         raise ValueError(f"备份 {env_file} 失败（{exc}），没有改动任何东西。") from exc
     return target
 

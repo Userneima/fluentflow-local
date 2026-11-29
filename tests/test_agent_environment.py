@@ -33,7 +33,9 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -481,6 +483,41 @@ def test_the_two_folders_may_not_be_the_same_or_nested(client, env_file, tmp_pat
     assert not (tmp_path / "one").exists() and not (tmp_path / "two").exists()
 
 
+def test_two_saves_at_once_cannot_leave_the_two_folders_on_one_place(env_file, tmp_path):
+    """Each save alone looks fine; judged against the file the other one wrote,
+    the second must be refused. Without that, the Windows uninstaller would
+    remove the model folder that now holds the task data too."""
+    shared = str((tmp_path / "shared").resolve())
+    outcomes: list[Any] = []
+    barrier = threading.Barrier(2)
+
+    def save(changes: dict) -> None:
+        barrier.wait(timeout=5)
+        try:
+            outcomes.append(("ok", env_settings.update_environment(changes)))
+        except ValueError as exc:
+            outcomes.append(("refused", str(exc)))
+
+    threads = [
+        threading.Thread(target=save, args=({"data_dir": shared},)),
+        threading.Thread(target=save, args=({"model_dir": shared},)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert sorted(outcome for outcome, _ in outcomes) == ["ok", "refused"]
+    refusal = next(value for outcome, value in outcomes if outcome == "refused")
+    assert "不能是同一个目录" in refusal
+    values = runtime_paths.read_env_file(env_file)
+    data = values.get("FLUENTFLOW_DATA_DIR")
+    models = values.get("HF_HOME")
+    assert data != shared or models != shared
+    assert not (data and models and (data == models or data.startswith(models + os.sep)
+                                     or models.startswith(data + os.sep)))
+
+
 def test_a_target_that_is_a_file_is_named(client, env_file, tmp_path):
     target = tmp_path / "a-file"
     target.write_text("not a folder", encoding="utf-8")
@@ -547,6 +584,23 @@ def test_the_answer_says_the_backup_holds_the_access_token(client, env_file, tmp
     assert "访问令牌" in "\n".join(answer.json()["notes"])
 
 
+def test_a_backup_that_fails_leaves_no_half_copy(client, env_file, tmp_path, monkeypatch):
+    env_file.write_text("FLUENTFLOW_ACCESS_TOKEN=abc\n", encoding="utf-8")
+
+    def half_copy(_source, target, **_kwargs):
+        Path(target).write_text("half", encoding="utf-8")
+        raise OSError("no space left")
+
+    monkeypatch.setattr(env_settings.shutil, "copy2", half_copy)
+
+    answer = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
+
+    assert answer.status_code == 400
+    assert "备份" in answer.json()["detail"]
+    assert not list(tmp_path.glob(".env.bak-*"))
+    assert not (tmp_path / "elsewhere").exists()
+
+
 def test_a_test_copy_refuses(client, env_file, monkeypatch):
     monkeypatch.setenv(test_copy.ENV, "1")
     test_copy.reset()
@@ -558,6 +612,34 @@ def test_a_test_copy_refuses(client, env_file, monkeypatch):
     assert answer.status_code == 400
     assert "测试副本" in answer.json()["detail"]
     assert not env_file.exists()
+
+
+def test_a_dotenv_port_that_is_not_the_one_in_use_waits_for_a_restart(client, env_file, monkeypatch):
+    """A launcher may start `uvicorn --port` and a later `load_project_env`
+    fills the variable in from .env: the variable says 9000 while the service
+    still answers on its own port."""
+    env_file.write_text("FLUENTFLOW_LOCAL_PORT=9000\n", encoding="utf-8")
+    monkeypatch.setenv("FLUENTFLOW_LOCAL_PORT", "9000")
+    runtime_paths.FROM_ENV_FILE.add("FLUENTFLOW_LOCAL_PORT")
+
+    answer = _environment(client)["port"]
+
+    assert answer["in_use"] == 80
+    assert answer["source"] == "command"
+    assert answer["restart_needed"] is True
+    assert answer["in_env_file"] == "9000"
+
+
+def test_a_dotenv_port_that_is_the_one_in_use_needs_no_restart(client, env_file, monkeypatch):
+    env_file.write_text("FLUENTFLOW_LOCAL_PORT=80\n", encoding="utf-8")
+    monkeypatch.setenv("FLUENTFLOW_LOCAL_PORT", "80")
+    runtime_paths.FROM_ENV_FILE.add("FLUENTFLOW_LOCAL_PORT")
+
+    answer = _environment(client)["port"]
+
+    assert answer["in_use"] == 80
+    assert answer["source"] == ".env"
+    assert answer["restart_needed"] is False
 
 
 # ── the same rule in the launchers ──────────────────────────────────────────
