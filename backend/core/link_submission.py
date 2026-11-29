@@ -825,13 +825,13 @@ def downloaded_file_refusal(exc: MediaPreflightError, input_text: str, path: Any
 
 def list_link_jobs(limit: int = 50, client_id: str | None = None) -> list[dict[str, Any]]:
     """The tasks submitted as video links, newest first: the page's link list
-    and an agent's, kept by the same rule (``metadata.route``)."""
+    and an agent's, kept by the same rule (``metadata.route``).
+
+    The rule is applied by the database, before the limit: keeping only the
+    newest 200 tasks and filtering them here hid every link task older than
+    that, and could not say whether more were left."""
     safe_limit = max(1, min(int(limit or 50), 200))
-    return [
-        job
-        for job in list_jobs(limit=200, client_id=client_id)
-        if (job.get("metadata") or {}).get("route") == _ROUTE
-    ][:safe_limit]
+    return list_jobs(limit=safe_limit, client_id=client_id, route=_ROUTE)
 
 
 def link_job_brief(job: dict[str, Any]) -> dict[str, Any]:

@@ -521,6 +521,7 @@ def list_jobs(
     include_result: bool = True,
     updated_since: str | None = None,
     also_task_ids: list[str] | None = None,
+    route: str | None = None,
 ) -> list[dict[str, Any]]:
     """Jobs newest first.
 
@@ -531,6 +532,8 @@ def list_jobs(
     one-second precision; re-sending a row the caller already has is harmless.
     ``also_task_ids`` are sent whatever their stamp: a note being written
     changes what the row shows without writing the row (``note_progress``).
+    ``route`` keeps the rows submitted by that entry point (``metadata.route``)
+    in the database, so the limit counts those rows alone.
     """
     ensure_job_db(db_path)
     clauses: list[str] = []
@@ -538,6 +541,9 @@ def list_jobs(
     if client_id is not None:
         clauses.append("client_id = ?")
         params.append(client_id)
+    if route is not None:
+        clauses.append("json_valid(metadata_json) AND json_extract(metadata_json, '$.route') = ?")
+        params.append(route)
     since = str(updated_since or "").strip()
     if since:
         extra = [str(task_id) for task_id in (also_task_ids or []) if task_id]
