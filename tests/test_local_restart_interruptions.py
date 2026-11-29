@@ -31,8 +31,11 @@ def _recover_into(monkeypatch, jobs_db):
 
 
 def _client(monkeypatch, jobs_db) -> TestClient:
+    # The list is read through local_task_detail.job_store; the acknowledge
+    # route imports the function itself. The list moved there when agents got
+    # their own copy of these records (decision 6.100).
     monkeypatch.setattr(
-        local_jobs,
+        job_store,
         "list_unacknowledged_restart_interruptions",
         functools.partial(job_store.list_unacknowledged_restart_interruptions, db_path=jobs_db),
     )

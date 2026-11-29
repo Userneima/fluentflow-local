@@ -142,7 +142,9 @@ def test_key_only_sent_to_its_own_provider(monkeypatch):
 
 
 def test_matching_key_is_attached(monkeypatch):
-    _install_secrets(monkeypatch, {"qwen_api_key": "qw-key", "deepseek_api_key": "ds-key"})
+    # The page writes a Qwen key under dashscope_api_key (the older
+    # qwen_api_key is the same key, resolved by local_config's aliases).
+    _install_secrets(monkeypatch, {"dashscope_api_key": "qw-key", "deepseek_api_key": "ds-key"})
     kwargs = local_ai_kwargs(ai_provider="qwen")
     assert kwargs["api_key"] == "qw-key"
 

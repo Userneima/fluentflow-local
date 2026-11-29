@@ -239,6 +239,11 @@ honest verification evidence. A conflict requires rereading and merging.
 Settings shows the current writing rules, their change history and undo; it
 no longer extracts candidates or runs mandatory side-by-side comparisons.
 
+An agent reads and changes the settings itself: `get_settings` / `update_settings` for
+the nine options, `note_style` for the writing rules. A model Key never goes through the
+conversation: have the user save it to a file on this machine, then `set_model_key` with
+`source="file:/absolute/path"` (or `env:NAME` for a variable the service can read).
+
 For section times or playback following, the current agent does the alignment too:
 `get_agent_alignment_material` returns the tagged note and timed transcript. Read every
 page with `next_offset` and the same `material_version`, judge the primary span and
