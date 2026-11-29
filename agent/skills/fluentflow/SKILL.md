@@ -79,12 +79,15 @@ transcript. Ask the user to save it in a file on this machine (for example
 `~/key.txt`) and call `set_model_key` with `source="file:/absolute/path"`;
 that is the reliable way, because a variable exported in their own terminal is
 not visible to FluentFlow. `source="env:NAME"` works only for a variable in the
-repository `.env` or in the environment FluentFlow starts with. `source` is
-required: an explicit `""` deletes the saved Key, while leaving it out is
-refused. If a variable still holds a Key, the answer's `from_environment` says
-it keeps working. Then `check_model_key` says in plain Chinese whether it
-works; Anthropic's check sends one token (a fraction of a cent), the others are
-free. Ask before replacing a Key that is already configured.
+repository `.env` or in the environment FluentFlow starts with; changing a
+value `.env` already had takes a service restart, while a new name added to
+`.env` is picked up now. `source` is required: an explicit `""` deletes the
+saved Key, while leaving it out is refused. The request takes only `provider`
+and `source`; send nothing else, and never a Key in a field. If a variable
+still holds a Key, the answer's `from_environment` says it keeps working. Then
+`check_model_key` says in plain Chinese whether it works; Anthropic's check
+sends one token (a fraction of a cent), the others are free. Ask before
+replacing a Key that is already configured.
 
 Change how notes are written with `note_style`: `action="read"` first (rules,
 version, history, where rules came from), then write the complete new rules

@@ -32,12 +32,13 @@ class TextProvider:
     base_url: str
     # Overrides the address, e.g. a relay or the international endpoint.
     base_url_env: str
-    # Where the key is stored (settings page) and read from (.env), in order.
+    # Where the key is stored (settings page) and read from (.env), in order:
+    # the first field with a value wins. Qwen has two names for one key, and
+    # both are listed the same way everywhere — ``dashscope_api_key`` (what
+    # the page saves) before the older ``qwen_api_key`` — so a leftover old
+    # spelling cannot outrank the page's later change.
     key_settings: tuple[str, ...]
-    # The one field a new key is written to. For Qwen this is
-    # ``dashscope_api_key``, what the settings page saves; writing the older
-    # ``qwen_api_key`` instead left the two disagreeing, and a key saved by an
-    # agent outranked the page's later change.
+    # The one field a new key is written to (Qwen: ``dashscope_api_key``).
     key_write: str
     key_envs: tuple[str, ...]
     default_model: str
@@ -66,7 +67,7 @@ PROVIDERS: dict[str, TextProvider] = {
         TextProvider(
             id="qwen", label="通义千问（阿里云百炼）",
             base_url=QWEN_BASE_URL, base_url_env="QWEN_BASE_URL",
-            key_settings=("qwen_api_key", "dashscope_api_key"), key_write="dashscope_api_key", key_envs=("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
+            key_settings=("dashscope_api_key", "qwen_api_key"), key_write="dashscope_api_key", key_envs=("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
             default_model=DEFAULT_QWEN_MODEL, model_env="QWEN_MODEL",
             lists_model=lambda name: name.startswith("qwen"),
         ),

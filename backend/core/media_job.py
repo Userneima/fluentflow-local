@@ -42,7 +42,7 @@ from backend.core.local_error_diagnostics import NO_SPEECH
 from backend.core.media_probe import media_duration_seconds
 from backend.core.runtime_env import truthy
 from backend.core.ai_client import _chat, _get_client, _normalize_model, _normalize_provider, _provider_api_key
-from backend.core import correction_notes, glossary_correction, model_usage, screen_text_transcript, subtitle_correction, task_intelligence, task_stop
+from backend.core import correction_notes, glossary_correction, model_usage, screen_text_transcript, subtitle_correction, task_intelligence, task_stop, text_providers
 from backend.core.claude_text import claude_chat, subscription_first
 from backend.core.media_job_stages import (
     clean_transcript,
@@ -1600,7 +1600,9 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
                                 keyframe_result.skipped_reason,
                             )
                     if frame_metadata:
-                        visual_api_key = secret_resolver(qwen_api_key, "qwen_api_key")
+                        visual_api_key = secret_resolver(
+                            qwen_api_key, text_providers.PROVIDERS["qwen"].key_write,
+                        )
                         if not visual_api_key and (kwargs.get("provider") == "qwen"):
                             visual_api_key = kwargs.get("api_key") or ""
                         visual_selection = await loop.run_in_executor(

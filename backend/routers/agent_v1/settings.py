@@ -36,8 +36,19 @@ def get_settings(request: Request) -> dict[str, Any]:
 
 @router.post("/settings")
 def update_settings(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    """Save the options given and report what changed."""
-    patch = payload.get("changes") if isinstance(payload.get("changes"), dict) else payload
+    """Save the options given and report what changed.
+
+    Both shapes are accepted: a ``changes`` object, and options at the top
+    level. When both carry options they are merged and saved together, with
+    the one inside ``changes`` winning if the same name is in both; nothing is
+    dropped silently.
+    """
+    changes = payload.get("changes")
+    if isinstance(changes, dict):
+        patch = {key: value for key, value in payload.items() if key != "changes"}
+        patch.update(changes)
+    else:
+        patch = dict(payload)
     try:
         return agent_settings.update_settings(patch)
     except ValueError as exc:

@@ -75,10 +75,12 @@ def update_settings(changes: dict[str, Any], api_base: str | None = None,
         "have them save the Key there, then pass source=\"file:/absolute/path\". An environment variable "
         "works only if the service can read it — one exported in their own terminal is not visible to "
         "FluentFlow; put it in the repository's .env or the environment FluentFlow starts with, then "
-        "source=\"env:NAME\". source is required: an explicit \"\" deletes the saved Key (a variable or "
-        ".env key that still holds one keeps working; from_environment says so), while leaving source "
-        "out is refused and deletes nothing. Never send a Key or secret field in the request; it is "
-        "refused. The Key is never returned. provider is the same id update_settings uses for "
+        "source=\"env:NAME\". Changing a variable .env already had takes a service restart; a new name "
+        "added to .env is picked up now. source is required: an explicit \"\" deletes the saved Key (a "
+        "variable or .env key that still holds one keeps working; from_environment says so), while "
+        "leaving source out is refused and deletes nothing. The request accepts only provider and "
+        "source; any other field is refused, so never send a Key or secret in it. The Key is never "
+        "returned. provider is the same id update_settings uses for "
         "ai_provider, plus anthropic for the visual-note Key. Ask before overwriting a Key that is "
         "already saved (get_settings' keys_configured)."),
     input_schema={

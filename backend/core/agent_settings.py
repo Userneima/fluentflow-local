@@ -147,10 +147,12 @@ def _read_key_source(source: str) -> tuple[str, str]:
     argument = argument.strip()
     if prefix == "env":
         if not _ENV_NAME.fullmatch(argument):
-            raise ValueError("环境变量名要像 DEEPSEEK_API_KEY 这样，只含字母、数字和下划线。")
+            raise ValueError("环境变量名不合法，要像 DEEPSEEK_API_KEY 这样，只含字母、数字和下划线。")
         # A variable exported in the user's own terminal never reaches this
-        # service; read what the service reads (.env / its launch environment)
-        # now, so a value written there after start is seen too.
+        # service. Read the service's own environment again: a name that
+        # appears in .env for the first time is picked up now, but a value
+        # changed for a name the service already has needs a restart
+        # (runtime_paths.load_project_env sets only variables it does not see).
         local_config.load_project_env()
         value = (os.environ.get(argument) or "").strip()
         if not value:
@@ -176,22 +178,24 @@ def _read_key_source(source: str) -> tuple[str, str]:
 
 
 def set_model_key_from_request(payload: dict[str, Any]) -> dict[str, Any]:
-    """Read a whole request: the source must be named, and no Key may be in it."""
+    """Read a whole request: only ``provider`` and ``source`` are accepted.
+
+    Any other field is refused, named or not: a request carrying a Key in
+    another field would otherwise delete the saved Key as if it had passed an
+    explicit empty source, and the Key would stay in the conversation.
+    """
     data = payload if isinstance(payload, dict) else {}
     if "source" not in data:
         raise ValueError(
             "要写明 source：env:变量名 或 file:/绝对路径。删除 Key 请显式传空字符串 source=\"\"，"
             "漏掉 source 不会删除任何东西。"
         )
-    leaked = sorted(
-        field for field in data
-        if field not in {"source", "provider"}
-        and any(word in field.lower() for word in ("key", "secret", "token"))
-    )
-    if leaked:
+    extra = sorted(set(data) - {"provider", "source"})
+    if extra:
         raise ValueError(
-            "Key 不能经过对话：请求里的 " + "、".join(leaked) + " 不会保存，也会留在对话记录里。"
-            "请让用户把 Key 放进本机文件，再用 source=file:/绝对路径（或服务能读到的环境变量 env:名字）。"
+            "请求只接受 provider 和 source 两个字段，别的字段一律不收（" + "、".join(extra) + "）。"
+            "Key 不能经过对话：请让用户把 Key 放进本机文件，再用 source=file:/绝对路径"
+            "（或服务能读到的环境变量 env:名字）。"
         )
     return set_model_key(str(data.get("provider") or ""), data.get("source"))
 
@@ -206,7 +210,7 @@ def set_model_key(provider: str, source: str | None) -> dict[str, Any]:
     name = (provider or "").strip().lower()
     entry = model_key_check.PROVIDERS.get(name)
     if entry is None:
-        raise ValueError(f"不支持的服务商：{provider}。可选：{', '.join(model_key_check.PROVIDERS)}。")
+        raise ValueError(f"不支持这个服务商。可选：{', '.join(model_key_check.PROVIDERS)}。")
     if source is None:
         raise ValueError("source 要是字符串：删除 Key 请显式传空字符串 source=\"\"。")
     given = source.strip()
@@ -234,7 +238,7 @@ def check_model_key(provider: str) -> dict[str, Any]:
     name = (provider or "").strip().lower()
     entry = model_key_check.PROVIDERS.get(name)
     if entry is None:
-        raise ValueError(f"不支持的服务商：{provider}。可选：{', '.join(model_key_check.PROVIDERS)}。")
+        raise ValueError(f"不支持这个服务商。可选：{', '.join(model_key_check.PROVIDERS)}。")
     checked = model_key_check.check_key(name, get_sensitive_setting(entry.write_field) or "")
     return {"provider": name, "label": entry.label, **checked}
 

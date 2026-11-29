@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.routers.local_agent as local_agent
-from backend.core import job_store, local_config, model_key_check
+from backend.core import job_store, local_config, local_entry_guards, model_key_check
 from backend.core import note_skills
 from backend.routers.local_system import router as page_router
 from scripts import fluentflow_mcp_server as mcp
@@ -194,6 +194,89 @@ def test_the_speech_model_path_points_at_the_hub_cache_not_the_home_root(client,
 
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub-cache"))
     assert _get_settings(client)["paths"]["speech_models"] == str(tmp_path / "hub-cache")
+
+
+def test_an_old_qwen_field_never_outranks_the_page_field(client, monkeypatch):
+    """Settings can still hold the older ``qwen_api_key``. The page's field
+    (``dashscope_api_key``) is what the page reads and what a note uses, so an
+    old spelling must not win anywhere: writing, checking or deleting."""
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.delenv("QWEN_API_KEY", raising=False)
+    local_config.save_secret_patch(
+        {"qwen_api_key": "sk-old-field"}, allowed_fields=local_config.LOCAL_SENSITIVE_FIELDS,
+    )
+    client.post("/credentials", json={"dashscope_api_key": "sk-page-new"})
+
+    assert local_entry_guards.local_ai_kwargs(ai_provider="qwen")["api_key"] == "sk-page-new"
+
+    seen = {}
+
+    def listing(method, url, **kwargs):
+        seen["auth"] = kwargs["headers"]["Authorization"]
+        return httpx.Response(200, json={"data": []}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(model_key_check, "_http_request", listing)
+    checked = client.post("/agent/v1/settings/model-key/check", headers=_headers(),
+                          json={"provider": "qwen"}).json()
+    assert checked["ok"] is True and seen["auth"] == "Bearer sk-page-new"
+
+    monkeypatch.setenv("FF_TEST_QWEN_KEY", "sk-agent-new")
+    client.post("/agent/v1/settings/model-key", headers=_headers(),
+                json={"provider": "qwen", "source": "env:FF_TEST_QWEN_KEY"})
+    assert local_entry_guards.local_ai_kwargs(ai_provider="qwen")["api_key"] == "sk-agent-new"
+
+    removed = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                          json={"provider": "qwen", "source": ""}).json()
+
+    assert removed["configured"] is False
+    secrets = local_config.load_config()["secrets"]
+    assert "dashscope_api_key" not in secrets and "qwen_api_key" not in secrets
+    assert local_entry_guards.local_ai_kwargs(ai_provider="qwen").get("api_key") in (None, "")
+
+
+def test_an_unknown_provider_is_named_as_a_choice_without_echoing_the_input(client):
+    marker = "sk-not-a-provider-secret"
+
+    response = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                           json={"provider": marker, "source": ""})
+
+    assert response.status_code == 400
+    assert marker not in response.json()["detail"]
+    assert "可选" in response.json()["detail"]
+
+
+def test_an_invalid_environment_variable_name_is_not_echoed(client):
+    response = client.post("/agent/v1/settings/model-key", headers=_headers(),
+                           json={"provider": "deepseek", "source": "env:not a name/sk-secret"})
+
+    assert response.status_code == 400
+    assert "not a name" not in response.json()["detail"]
+    assert "环境变量名不合法" in response.json()["detail"]
+
+
+def test_a_field_other_than_provider_or_source_is_refused_before_anything_is_deleted(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-keep-me")
+    client.post("/agent/v1/settings/model-key", headers=_headers(),
+                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+
+    for extra in ({"value": "sk-pasted"}, {"foo": "bar"}):
+        body = {"provider": "deepseek", "source": "", **extra}
+        response = client.post("/agent/v1/settings/model-key", headers=_headers(), json=body)
+
+        assert response.status_code == 400
+        assert "只接受 provider 和 source" in response.json()["detail"]
+        assert local_config.load_config()["secrets"]["deepseek_api_key"] == "sk-keep-me"
+
+
+def test_options_at_the_top_and_inside_changes_are_saved_together(client):
+    answer = client.post(
+        "/agent/v1/settings", headers=_headers(),
+        json={"changes": {"cpu_usage": "light"}, "ai_provider": "qwen"},
+    ).json()
+
+    assert answer["after"]["cpu_usage"] == "light"
+    assert answer["after"]["ai_provider"] == "qwen"
 
 
 def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client, tmp_path):
