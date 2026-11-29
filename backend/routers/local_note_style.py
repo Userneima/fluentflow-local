@@ -15,21 +15,12 @@ from backend.core import note_feedback, note_skills
 router = APIRouter()
 
 
-def _saved_at(name: str) -> str:
-    stamp = name[:15]
-    if len(stamp) == 15 and stamp[8] == "-":
-        return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}"
-    return name
-
-
 @router.get("/note-style")
 def read_note_style() -> dict[str, Any]:
     skill = note_skills.load_note_skill()
     return {
         "skill": {"text": skill.text, "version": skill.version, "is_default": skill.is_default},
-        "history": [
-            {"name": path.name, "saved_at": _saved_at(path.name)} for path in note_skills.skill_history()
-        ],
+        "history": note_skills.history_entries(),
         "rules_log": note_feedback.rules_log(),
     }
 

@@ -1,0 +1,296 @@
+"""The settings an agent may read and change (plan 2026-11-29, phase 1).
+
+Requirements:
+- the same nine options the page saves can be read and changed, and the page
+  reads back exactly what an agent saved;
+- a name that is not an option, or a value the page would refuse, is an error,
+  never silently dropped;
+- a Key is taken from an environment variable or a file on this machine, never
+  from the conversation, and no answer returns it;
+- an empty source deletes the saved Key;
+- ``check_model_key`` answers whether the saved Key works, in the page's words;
+- the note writing rules can be read and put back, and a save names the version
+  it was read at;
+- ``get_settings`` shows whether each provider has a Key but never the Key;
+- ``get_service_info`` says what version this is, on which port, from which
+  folder, whether a task is running, and whether the speaker engine can run.
+"""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import backend.routers.local_agent as local_agent
+from backend.core import job_store, local_config, model_key_check
+from backend.core import note_skills
+from backend.routers.local_system import router as page_router
+from scripts import fluentflow_mcp_server as mcp
+from scripts.fluentflow_mcp import core
+
+_TOKEN = "settings-token"
+
+
+@pytest.fixture(autouse=True)
+def read_no_developer_env(monkeypatch):
+    """A developer's .env must not decide these tests: a provider key there
+    would make a deleted key look configured, or a file key look unnecessary."""
+    monkeypatch.setattr(local_config, "load_project_env", lambda: None)
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", _TOKEN)
+    app = FastAPI()
+    app.include_router(local_agent.router)
+    app.include_router(page_router)
+    return TestClient(app)
+
+
+def _headers() -> dict[str, str]:
+    return {"x-fluentflow-access-token": _TOKEN}
+
+
+def _get_settings(client) -> dict:
+    response = client.get("/agent/v1/settings", headers=_headers())
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _update(client, changes: dict) -> dict:
+    response = client.post("/agent/v1/settings", headers=_headers(), json={"changes": changes})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_an_option_saved_by_an_agent_is_the_value_the_page_reads(client):
+    before = _get_settings(client)["preferences"]
+    assert before["ai_provider"] is None and before["cpu_usage"] is None
+
+    answer = _update(client, {"ai_provider": "qwen", "cpu_usage": "light"})
+
+    assert answer["changed"]["ai_provider"] == {"from": None, "to": "qwen"}
+    assert answer["changed"]["cpu_usage"] == {"from": None, "to": "light"}
+    assert answer["before"]["ai_provider"] is None and answer["after"]["ai_provider"] == "qwen"
+
+    page = client.get("/preferences").json()["preferences"]
+    assert page["ai_provider"] == "qwen" and page["cpu_usage"] == "light"
+    assert _get_settings(client)["preferences"]["ai_provider"] == "qwen"
+
+
+def test_a_name_that_is_not_an_option_is_refused_and_nothing_is_saved(client):
+    response = client.post(
+        "/agent/v1/settings", headers=_headers(), json={"changes": {"ai_providerx": "qwen"}},
+    )
+
+    assert response.status_code == 400
+    assert "ai_providerx" in response.json()["detail"]
+    assert _get_settings(client)["preferences"]["ai_provider"] is None
+
+
+@pytest.mark.parametrize(("changes", "word"), [
+    ({"ai_provider": "nope"}, "服务商"),
+    ({"cpu_usage": "turbo"}, "选项"),
+    ({"processing_preset": "fastest"}, "选项"),
+    ({"lark_export_route": "email"}, "飞书导出路线"),
+    ({"video_cookies_browser": "netscape"}, "浏览器"),
+])
+def test_a_value_the_page_would_refuse_is_refused(client, changes, word):
+    response = client.post("/agent/v1/settings", headers=_headers(), json={"changes": changes})
+
+    assert response.status_code == 400
+    assert word in response.json()["detail"]
+    assert all(value is None for value in _get_settings(client)["preferences"].values())
+
+
+def test_a_key_from_an_environment_variable_is_configured_and_never_returned(client, monkeypatch):
+    secret = "sk-deepseek-from-env-123"
+    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", secret)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+    answer = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"},
+    ).json()
+
+    assert answer["ok"] is True and answer["action"] == "saved"
+    assert answer["configured"] is True and answer["saved_in_settings"] is True
+    assert answer["from_environment"] is False
+    assert secret not in json.dumps(answer, ensure_ascii=False)
+
+    settings = _get_settings(client)
+    assert settings["keys_configured"]["deepseek"] is True
+    assert secret not in json.dumps(settings, ensure_ascii=False)
+    assert client.get("/credentials/status").json()["deepseek_api_key_configured"] is True
+
+
+def test_a_key_is_read_from_a_file_and_the_file_is_not_the_answer(client, tmp_path):
+    secret = "sk-kimi-from-a-file-456"
+    key_file = tmp_path / "kimi.key"
+    key_file.write_text(secret + "\n", encoding="utf-8")
+
+    answer = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "kimi", "source": f"file:{key_file}"},
+    ).json()
+
+    assert answer["action"] == "saved"
+    assert answer["source"] == f"file:{key_file}"
+    assert secret not in json.dumps(answer, ensure_ascii=False)
+    assert local_config.load_config()["secrets"]["kimi_api_key"] == secret
+    assert _get_settings(client)["keys_configured"]["kimi"] is True
+
+
+def test_an_empty_source_deletes_the_saved_key(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-to-delete")
+    client.post("/agent/v1/settings/model-key", headers=_headers(),
+                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+
+    answer = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": ""},
+    ).json()
+
+    assert answer["action"] == "removed"
+    assert answer["configured"] is False
+    assert "deepseek_api_key" not in (local_config.load_config().get("secrets") or {})
+    assert _get_settings(client)["keys_configured"]["deepseek"] is False
+
+
+def test_a_key_that_is_not_a_variable_or_a_file_is_refused(client, tmp_path):
+    plain = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": "sk-pasted-into-the-chat"},
+    )
+    missing = client.post(
+        "/agent/v1/settings/model-key", headers=_headers(),
+        json={"provider": "deepseek", "source": f"file:{tmp_path / 'no-such-key.txt'}"},
+    )
+
+    assert plain.status_code == 400 and "env:" in plain.json()["detail"]
+    assert missing.status_code == 400
+    assert _get_settings(client)["keys_configured"]["deepseek"] is False
+
+
+def test_check_model_key_says_whether_the_saved_key_works(client, monkeypatch):
+    monkeypatch.delenv("FLUENTFLOW_FAKE_MODEL", raising=False)
+    monkeypatch.setenv("FF_TEST_DEEPSEEK_KEY", "sk-bad")
+    client.post("/agent/v1/settings/model-key", headers=_headers(),
+                json={"provider": "deepseek", "source": "env:FF_TEST_DEEPSEEK_KEY"})
+    seen = {}
+
+    def refuse(method, url, **kwargs):
+        seen["url"] = url
+        return httpx.Response(401, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(model_key_check, "_http_request", refuse)
+
+    answer = client.post("/agent/v1/settings/model-key/check", headers=_headers(),
+                         json={"provider": "deepseek"}).json()
+
+    assert seen["url"].endswith("/user/balance")
+    assert answer["ok"] is False and answer["reason"] == "invalid_key" and "Key 不对" in answer["message"]
+
+
+def test_check_model_key_without_a_saved_key_says_so_and_sends_nothing(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("no key, no request")
+
+    monkeypatch.setattr(model_key_check, "_http_request", forbidden)
+    answer = client.post("/agent/v1/settings/model-key/check", headers=_headers(),
+                         json={"provider": "deepseek"}).json()
+
+    assert answer["ok"] is False and answer["reason"] == "missing"
+
+
+def test_the_writing_rules_can_be_read_and_a_kept_version_put_back(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("FLUENTFLOW_NOTE_SKILL_DIR", str(tmp_path / "mine"))
+    read = client.get("/agent/v1/note-style", headers=_headers()).json()
+    assert read["skill"]["is_default"] is True
+    assert read["history"] == []
+
+    saved = client.post("/agent/v1/note-style", headers=_headers(), json={
+        "text": read["skill"]["text"] + "\n\n- 每章先给一句话结论。\n",
+        "base_version": read["skill"]["version"],
+    }).json()
+
+    assert saved["skill"]["is_default"] is False
+    assert saved["skill"]["version"] != read["skill"]["version"]
+    assert [entry["name"] for entry in saved["history"]] == [saved["history"][0]["name"]]
+
+    restored = client.post("/agent/v1/note-style/restore", headers=_headers(), json={
+        "use_default": True, "base_version": saved["skill"]["version"],
+    }).json()
+
+    assert restored["skill"]["is_default"] is True
+    assert restored["skill"]["version"] == read["skill"]["version"]
+    assert len(restored["history"]) == 2
+
+
+def test_saving_writing_rules_without_the_version_read_is_refused(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("FLUENTFLOW_NOTE_SKILL_DIR", str(tmp_path / "mine"))
+
+    response = client.post("/agent/v1/note-style", headers=_headers(), json={"text": "# 新写法"})
+
+    assert response.status_code == 409
+    assert client.get("/agent/v1/note-style", headers=_headers()).json()["skill"]["is_default"] is True
+
+
+def test_service_info_reports_a_running_task_and_the_speaker_engine(client):
+    task_id = "settings-running-task"
+    job_store.upsert_job(task_id=task_id, status="running", client_id="local-single-user", stage="transcribe")
+    try:
+        answer = client.get("/agent/v1/service-info", headers=_headers()).json()
+
+        assert answer["version"] and isinstance(answer["port"], int)
+        assert answer["install_folder"]
+        assert answer["busy"] is True
+        assert task_id in [item["task_id"] for item in answer["running"]]
+        assert "available" in answer["speaker"]
+    finally:
+        job_store.delete_jobs([task_id], client_id="local-single-user")
+
+
+def test_the_mcp_tools_send_what_the_routes_and_the_skill_name(monkeypatch):
+    sent = []
+
+    def fake(method, api_base, path, **kwargs):
+        sent.append((method, path, kwargs.get("payload")))
+        return {"ok": True}
+
+    monkeypatch.setattr(core, "api_request", fake)
+
+    mcp.update_settings({"ai_provider": "qwen"})
+    mcp.set_model_key("deepseek", "env:DEEPSEEK_API_KEY")
+    mcp.check_model_key("deepseek")
+    mcp.note_style("read")
+    mcp.note_style("restore", use_default=True, base_version="v1")
+    mcp.get_service_info()
+
+    assert sent == [
+        ("POST", "/agent/v1/settings", {"changes": {"ai_provider": "qwen"}}),
+        ("POST", "/agent/v1/settings/model-key", {"provider": "deepseek", "source": "env:DEEPSEEK_API_KEY"}),
+        ("POST", "/agent/v1/settings/model-key/check", {"provider": "deepseek"}),
+        ("GET", "/agent/v1/note-style", None),
+        ("POST", "/agent/v1/note-style/restore", {"use_default": True, "base_version": "v1"}),
+        ("GET", "/agent/v1/service-info", None),
+    ]
+    names = {tool["name"] for tool in mcp.TOOL_DEFINITIONS}
+    assert {"get_settings", "update_settings", "set_model_key", "check_model_key",
+            "note_style", "get_service_info"} <= names
+
+
+def test_reading_settings_does_not_change_the_writing_rules(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("FLUENTFLOW_NOTE_SKILL_DIR", str(tmp_path / "mine"))
+    before = note_skills.load_note_skill().version
+
+    _get_settings(client)
+
+    assert note_skills.load_note_skill().version == before

@@ -32,6 +32,7 @@ from scripts.fluentflow_mcp import (  # noqa: F401
     notes,
     corrections,
     review_notes,
+    settings,
 )
 
 PROTOCOL_VERSION = "2025-06-18"

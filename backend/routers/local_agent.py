@@ -28,6 +28,7 @@ from backend.routers.agent_v1 import (
     note_skill,
     regenerate,
     review_notes,
+    settings,
     task_control,
     tasks,
 )
@@ -43,5 +44,6 @@ for _module in (
     regenerate,
     exports,
     review_notes,
+    settings,
 ):
     router.include_router(_module.router)

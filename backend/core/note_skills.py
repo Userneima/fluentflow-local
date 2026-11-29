@@ -155,11 +155,30 @@ def skill_history() -> list[Path]:
     return sorted(history.glob("*.md"), reverse=True)
 
 
+def history_entries() -> list[dict[str, str]]:
+    """Earlier versions, newest first, with the time each was replaced.
+
+    The name starts with the moment the version it replaced was kept
+    (``_STAMP``), and a version named some other way reads as its own name.
+    """
+    entries = []
+    for path in skill_history():
+        stamp = path.name[:15]
+        saved_at = (
+            f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}"
+            if len(stamp) == 15 and stamp[8] == "-"
+            else path.name
+        )
+        entries.append({"name": path.name, "saved_at": saved_at})
+    return entries
+
+
 __all__ = [
     "DEFAULT_SKILL_PATH",
     "NoteSkillConflict",
     "NoteSkill",
     "default_skill",
+    "history_entries",
     "load_note_skill",
     "restore_user_skill",
     "save_user_skill",

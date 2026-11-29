@@ -391,6 +391,35 @@ def get_sensitive_setting(name: str, path: Path | str | None = None) -> str | No
     )
 
 
+def secret_origin(name: str, path: Path | str | None = None) -> dict[str, bool]:
+    """Where a stored secret is available from, without returning it.
+
+    ``configured`` is what every caller needs (the settings file or the
+    environment holds one); ``saved_in_settings`` and ``from_environment`` let
+    an agent say which, for example after deleting a Key that a variable still
+    supplies. The aliases and variable names are the same tables the value
+    lookup uses (``get_configured_secret``), so the two cannot disagree.
+    """
+    if name not in LOCAL_SENSITIVE_FIELDS:
+        return {"configured": False, "saved_in_settings": False, "from_environment": False}
+    if path is None:
+        load_project_env()
+    data = load_config(path)
+    secrets = data.get("secrets") if isinstance(data.get("secrets"), dict) else {}
+    saved = any(
+        (secrets.get(alias) or "").strip() for alias in SECRET_ALIASES.get(name, (name,))
+    )
+    env_names = ENV_ALIAS_FALLBACKS.get(name) or (LOCAL_ENV_FALLBACKS.get(name),)
+    from_environment = any(
+        (os.environ.get(env_name) or "").strip() for env_name in env_names if env_name
+    )
+    return {
+        "configured": bool(saved or from_environment),
+        "saved_in_settings": bool(saved),
+        "from_environment": bool(from_environment),
+    }
+
+
 def credential_status(path: Path | str | None = None) -> dict[str, Any]:
     return {
         "deepseek_api_key_configured": bool(get_sensitive_setting("deepseek_api_key", path)),
