@@ -63,6 +63,7 @@ from backend.core.video_source import (
     is_douyin_url,
     normalize_source_link,
 )
+from backend.core.task_detail_core import job_title
 from backend.core.task_flow import RESTART_RESUMED_KEY, run_pipeline_then_note
 from backend.core.transcript_parser import parse_transcript_file, utf16_without_mark
 from backend.core.transcript_note import (
@@ -820,6 +821,37 @@ def downloaded_file_refusal(exc: MediaPreflightError, input_text: str, path: Any
             and video_undecodable(path)):
         return DOUYIN_PAID_MESSAGE, "douyin_paid"
     return exc, exc.code
+
+
+def list_link_jobs(limit: int = 50, client_id: str | None = None) -> list[dict[str, Any]]:
+    """The tasks submitted as video links, newest first: the page's link list
+    and an agent's, kept by the same rule (``metadata.route``)."""
+    safe_limit = max(1, min(int(limit or 50), 200))
+    return [
+        job
+        for job in list_jobs(limit=200, client_id=client_id)
+        if (job.get("metadata") or {}).get("route") == _ROUTE
+    ][:safe_limit]
+
+
+def link_job_brief(job: dict[str, Any]) -> dict[str, Any]:
+    """One link task as an agent's list shows it: which link, how far it got,
+    and why it stopped. The note and the transcript stay behind get_task."""
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    return {
+        "task_id": job.get("task_id"),
+        # The one naming rule (the detail page, the package and refusals read
+        # it too): a link still downloading has no result yet, and names itself
+        # from the metadata it was submitted with.
+        "title": job_title(job, result, metadata),
+        "status": job.get("status"),
+        "stage": job.get("stage"),
+        "progress": job.get("progress"),
+        "link": link_of(job) or None,
+        "error": job.get("error_reason") or None,
+        "created_at": job.get("created_at"),
+    }
 
 
 def link_of(job: dict[str, Any]) -> str:

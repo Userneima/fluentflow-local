@@ -1855,6 +1855,19 @@ def check_browser_cookies(browser: str, *, home: Path | None = None) -> dict[str
     return {"ok": True, "cookie_count": len(cookies), "bilibili_logged_in": bilibili_login}
 
 
+def cookie_check_answer(result: dict[str, Any]) -> str:
+    """What a cookie check means for the next download, in one sentence for an
+    agent to pass on, in the page's 已登录 B 站 words."""
+    if not result.get("ok"):
+        return str(result.get("message") or "读不到这个浏览器的登录状态。")
+    if result.get("bilibili_logged_in"):
+        return "能用：读到了这个浏览器的登录状态，也登录了 B 站，B 站能下高清。"
+    return (
+        "能用：读到了这个浏览器的 cookie，但没检测到 B 站登录，B 站最高约 480p；"
+        "B 站高清请先在这个浏览器里登录，YouTube 受限视频不受影响。"
+    )
+
+
 def youtube_caption_languages() -> str:
     return (os.environ.get("FLUENTFLOW_YOUTUBE_SUB_LANGS") or "en,zh-Hans,zh-Hant,zh").strip()
 

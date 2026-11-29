@@ -75,6 +75,31 @@ def test_a_switch_stops_the_check(monkeypatch):
     assert release_check.enabled() is True
 
 
+def test_an_unknown_latest_says_why(monkeypatch):
+    """An agent has to tell "there is no newer version" from "could not find
+    out"; a bare null said the same thing for four different states."""
+    _quiet(monkeypatch)
+    monkeypatch.delenv("FLUENTFLOW_FAKE_MODEL", raising=False)
+    monkeypatch.setenv("FLUENTFLOW_RELEASE_CHECK", "1")
+
+    first = release_check.status(now=1_000_000.0)
+    assert first["latest"] is None and first["reason"] == "checking" and first["enabled"] is True
+
+    release_check._state["failed"] = True
+    assert release_check.status(now=1_000_050.0)["reason"] == "unreachable"
+
+    release_check._state["latest"] = "0.12.0"
+    assert release_check.status(now=1_000_050.0)["reason"] is None
+
+    release_check._state["latest"] = None
+    monkeypatch.setenv("FLUENTFLOW_FAKE_MODEL", "1")
+    assert release_check.status(now=1_000_050.0)["reason"] == "test_run"
+
+    monkeypatch.setenv("FLUENTFLOW_RELEASE_CHECK", "0")
+    off = release_check.status(now=1_000_050.0)
+    assert off["reason"] == "off" and off["enabled"] is False
+
+
 def test_the_answer_says_how_this_copy_is_updated(monkeypatch, tmp_path):
     _quiet(monkeypatch)
     monkeypatch.setattr(release_check, "PROJECT_ROOT", tmp_path / "app")

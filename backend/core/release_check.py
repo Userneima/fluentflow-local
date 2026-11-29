@@ -154,24 +154,43 @@ def _refresh() -> None:
 
 def status(*, now: float | None = None) -> dict[str, Any]:
     """The running version, the newest one known, whether to offer it, and how
-    this copy is updated."""
+    this copy is updated.
+
+    ``reason`` says why ``latest`` is unknown, so an agent can tell "FluentFlow
+    knows there is no newer version" from "it could not find out": ``off``
+    (checking turned off), ``test_run`` (a test run with the fake model fetches
+    nothing), ``checking`` (the first read has not come back), ``unreachable``
+    (the last attempt reached neither host); None once it is known."""
+    from backend.core import fake_model
+
     moment = time.time() if now is None else now
     checking = enabled()
     with _lock:
         latest = _state["latest"]
-        wait = RETRY_SECONDS if _state["failed"] else REFRESH_SECONDS
+        failed = _state["failed"]
+        wait = RETRY_SECONDS if failed else REFRESH_SECONDS
         stale = checking and moment - _state["checked_at"] >= wait
         if stale:
             _state["checked_at"] = moment
     if stale:
         threading.Thread(target=_refresh, name="release-check", daemon=True).start()
     current = get_app_version()
+    reason = None
+    if latest is None:
+        reason = (
+            "off" if not checking
+            else "test_run" if fake_model.enabled()
+            else "unreachable" if failed
+            else "checking"
+        )
     return {
         "current": current,
         "latest": latest,
         "update_available": is_newer(latest, current),
         "update_command": update_command(),
         "checkout": "git" if is_git_checkout() else "release",
+        "enabled": checking,
+        "reason": reason,
     }
 
 
