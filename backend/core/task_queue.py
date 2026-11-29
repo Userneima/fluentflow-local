@@ -197,6 +197,29 @@ def _queue_tail_forget(done: asyncio.Event) -> None:
 # and cannot say how long the line is; this can, and is pruned as jobs release.
 _QUEUE_LINE: list[dict[str, Any]] = []
 
+# One submission at a time decides whether work is already queued for it.
+#
+# The line above says what will run, not what a caller just checked: the folder
+# entry reads the job store for a task already queued from the same path and
+# then queues one, and an await in between let two arrivals both read nothing
+# and queue the same recordings twice (2026-11-30). The entry holds this lock
+# across the check and the queueing, so the second sees the first's rows.
+#
+# Per event loop, as ``link_submission._download_slot`` is: tests run several
+# loops, and a lock bound to a finished one cannot be reused.
+_SUBMISSION_LOCKS: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+
+
+def queue_submission_lock() -> asyncio.Lock:
+    """The lock an entry holds while it decides whether work is already queued
+    for the same input and queues its own (``task_submission.queue_local_folder``)."""
+    loop = asyncio.get_running_loop()
+    entry = _SUBMISSION_LOCKS.get(id(loop))
+    if entry is None or entry[0] is not loop:
+        entry = (loop, asyncio.Lock())
+        _SUBMISSION_LOCKS[id(loop)] = entry
+    return entry[1]
+
 
 def queue_place(task_id: str) -> tuple[int, int]:
     """Where this job stands in the live line: (its place, how many are in line).
