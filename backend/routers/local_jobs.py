@@ -12,15 +12,17 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from backend.core import cut_trust, note_progress, task_activity, task_steps
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
 from backend.core.job_store import (
-    RESTART_INTERRUPTION_KEY,
     acknowledge_restart_interruptions,
     get_job,
     list_job_states,
     list_job_summaries,
     list_jobs,
-    list_unacknowledged_restart_interruptions,
 )
-from backend.core.local_task_detail import POLICY, build_task_detail, build_task_snapshot
+from backend.core.local_task_detail import (
+    build_task_detail,
+    build_task_snapshot,
+    interrupted_tasks,
+)
 from backend.core.request_scope import local_client_scope
 
 
@@ -101,45 +103,10 @@ def _list_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in snapshot.items() if key not in _LIST_DROPPED_SNAPSHOT_KEYS}
 
 
-def _text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _interrupted_task(job: dict[str, Any]) -> dict[str, Any]:
-    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
-    interruption = metadata.get(RESTART_INTERRUPTION_KEY)
-    interruption = interruption if isinstance(interruption, dict) else {}
-    video_source = metadata.get("video_source") if isinstance(metadata.get("video_source"), dict) else {}
-    folder_intake = metadata.get("folder_intake") if isinstance(metadata.get("folder_intake"), dict) else {}
-    retryable = POLICY.is_source_retryable(job)
-    filename = _text(job.get("source_filename"))
-    return {
-        "task_id": job.get("task_id"),
-        "title": _text(
-            metadata.get("display_title")
-            or video_source.get("display_title")
-            or metadata.get("raw_title")
-            or filename
-        ) or _text(job.get("task_id")),
-        "filename": filename or None,
-        "source_type": job.get("source_type"),
-        "started": bool(interruption.get("started")),
-        "interrupted_at": interruption.get("interrupted_at"),
-        "retryable": retryable,
-        # Where the recording was, for the ones that cannot be re-run: the user
-        # has to find it again (or paste the link again) to resubmit.
-        "original_path": None if retryable else (_text(folder_intake.get("original_path")) or None),
-        "source_link": None if retryable else (
-            _text(video_source.get("source_url") or metadata.get("video_source_input_preview")) or None
-        ),
-    }
-
-
 @router.get("/jobs/interrupted")
 def get_interrupted_jobs(request: Request) -> dict[str, Any]:
     """Tasks the last service restart cut off that have not been acknowledged."""
-    jobs = list_unacknowledged_restart_interruptions(client_id=local_client_scope(request))
-    return {"tasks": [_interrupted_task(job) for job in jobs]}
+    return {"tasks": interrupted_tasks(local_client_scope(request))}
 
 
 @router.post("/jobs/interrupted/acknowledge")

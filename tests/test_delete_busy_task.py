@@ -15,14 +15,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import job_store, task_steps
+from backend.core import job_store, task_actions, task_steps
 from backend.routers import local_job_mutation
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(local_job_mutation, "_local_client_scope", lambda request: None)
-    monkeypatch.setattr(local_job_mutation, "cleanup_task_all_files", lambda *a, **k: None)
+    # The delete itself lives in task_actions now; the disk is not what this
+    # test is about.
+    monkeypatch.setattr(task_actions, "cleanup_task_all_files", lambda *a, **k: None)
     app = FastAPI()
     app.include_router(local_job_mutation.router)
     return TestClient(app)

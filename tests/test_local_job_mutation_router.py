@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import backend.routers.local_job_mutation as local_job_mutation
+import backend.routers.local_job_mutation  # noqa: F401 - the route module under test
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.core import task_actions
 from backend.core.local_job_runtime import JOB_EVENTS
@@ -98,7 +98,7 @@ def test_delete_missing_job_returns_404(monkeypatch):
         scoped.append((task_id, client_id))
         return None
 
-    monkeypatch.setattr(local_job_mutation, "get_job", missing)
+    monkeypatch.setattr(task_actions, "get_job", missing)
 
     response = _client().delete("/jobs/nope", headers=_HEADERS)
 
@@ -108,14 +108,14 @@ def test_delete_missing_job_returns_404(monkeypatch):
 
 def test_delete_active_job_returns_409(monkeypatch):
     monkeypatch.setattr(
-        local_job_mutation, "get_job",
+        task_actions, "get_job",
         lambda task_id, client_id=None: {"task_id": task_id, "status": "running"},
     )
 
     response = _client().delete("/jobs/t1", headers=_HEADERS)
 
     assert response.status_code == 409
-    assert "Cancel running jobs" in response.json()["detail"]
+    assert "还在排队或处理中" in response.json()["detail"]
 
 
 def test_delete_completed_job_cleans_files_and_deletes_scoped(monkeypatch):
@@ -123,15 +123,15 @@ def test_delete_completed_job_cleans_files_and_deletes_scoped(monkeypatch):
     deleted: list[tuple[list[str], str | None]] = []
 
     monkeypatch.setattr(
-        local_job_mutation, "get_job",
+        task_actions, "get_job",
         lambda task_id, client_id=None: {"task_id": task_id, "status": "completed", "metadata": {"m": 1}},
     )
     monkeypatch.setattr(
-        local_job_mutation, "cleanup_task_all_files",
+        task_actions, "cleanup_task_all_files",
         lambda task_id, metadata=None: cleaned.append((task_id, metadata)) or {},
     )
     monkeypatch.setattr(
-        local_job_mutation, "delete_jobs",
+        task_actions, "delete_jobs",
         lambda ids, client_id=None: deleted.append((ids, client_id)) or 1,
     )
 
@@ -145,11 +145,11 @@ def test_delete_completed_job_cleans_files_and_deletes_scoped(monkeypatch):
 
 def test_delete_fallback_post_route_works(monkeypatch):
     monkeypatch.setattr(
-        local_job_mutation, "get_job",
+        task_actions, "get_job",
         lambda task_id, client_id=None: {"task_id": task_id, "status": "completed"},
     )
-    monkeypatch.setattr(local_job_mutation, "cleanup_task_all_files", lambda task_id, metadata=None: {})
-    monkeypatch.setattr(local_job_mutation, "delete_jobs", lambda ids, client_id=None: 1)
+    monkeypatch.setattr(task_actions, "cleanup_task_all_files", lambda task_id, metadata=None: {})
+    monkeypatch.setattr(task_actions, "delete_jobs", lambda ids, client_id=None: 1)
 
     response = _client().post("/jobs/t1/delete", headers=_HEADERS)
 
@@ -159,11 +159,11 @@ def test_delete_fallback_post_route_works(monkeypatch):
 
 def test_delete_returns_404_when_store_reports_nothing_deleted(monkeypatch):
     monkeypatch.setattr(
-        local_job_mutation, "get_job",
+        task_actions, "get_job",
         lambda task_id, client_id=None: {"task_id": task_id, "status": "completed"},
     )
-    monkeypatch.setattr(local_job_mutation, "cleanup_task_all_files", lambda task_id, metadata=None: {})
-    monkeypatch.setattr(local_job_mutation, "delete_jobs", lambda ids, client_id=None: 0)
+    monkeypatch.setattr(task_actions, "cleanup_task_all_files", lambda task_id, metadata=None: {})
+    monkeypatch.setattr(task_actions, "delete_jobs", lambda ids, client_id=None: 0)
 
     response = _client().delete("/jobs/t1", headers=_HEADERS)
 

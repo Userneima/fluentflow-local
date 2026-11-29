@@ -219,14 +219,20 @@ def apply_note_rule(
 @tool(
     description=("Find tasks: newest first, or only those whose title, note title (the note's first heading) "
         "or file name contains query. Use it to find which task a screenshot of a note came from: "
-        "search a few characters of the title in the screenshot. Returns task_id, title, note_title, "
-        "created_at, status, has_note; at most 100 a call, and has_more=true when more match (narrow the "
-        "query)."),
+        "search a few characters of the title in the screenshot. The filters are the records page's own: "
+        "has_note=true is 有笔记 (FluentFlow holds a note for it), studied=true is 学完了, pinned=true is "
+        "the ones 置顶 (the page calls them 正在学). Pinned ones come before the rest after the live "
+        "tasks, as on the page. Returns task_id, title, note_title, created_at, status, has_note, "
+        "note_chars, studied, pinned; at most 100 a call, and has_more=true when more match (narrow the "
+        "query or add a filter)."),
     input_schema={
         "type": "object",
         "properties": {
             "query": {"type": "string"},
             "limit": {"type": "integer", "default": 20, "maximum": 100},
+            "has_note": {"type": "boolean", "description": "true: only 有笔记; false: only the ones without a note."},
+            "studied": {"type": "boolean", "description": "true: only the notes marked 学完了; false: only those not marked."},
+            "pinned": {"type": "boolean", "description": "true: only the records 置顶; false: only those not pinned."},
             "api_base": {"type": "string"},
         },
     },
@@ -234,13 +240,20 @@ def apply_note_rule(
 def list_tasks(
     query: str = "",
     limit: int = 20,
+    has_note: bool | None = None,
+    studied: bool | None = None,
+    pinned: bool | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
     from urllib.parse import urlencode
 
+    params: dict[str, Any] = {"query": query, "limit": int(limit or 20)}
+    for name, value in (("has_note", has_note), ("studied", studied), ("pinned", pinned)):
+        if value is not None:
+            params[name] = "true" if value else "false"
     return core._agent_request(
-        "GET", "/agent/v1/tasks?" + urlencode({"query": query, "limit": int(limit or 20)}),
+        "GET", "/agent/v1/tasks?" + urlencode(params),
         api_base=api_base, client_id=client_id,
     )
 

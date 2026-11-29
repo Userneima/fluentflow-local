@@ -761,6 +761,17 @@ PINNED_AT_KEY = "pinned_at"
 MARKS_CHANGED_AT_KEY = "marks_changed_at"
 
 
+def pinned_at_of(job: dict[str, Any] | None) -> str:
+    """When this record was pinned to the top of the list, or "" when it is not.
+
+    The one reading of ``PINNED_AT_KEY``, for the page's own list
+    (``frontend/src/lib/jobMappers.js``, ``pinnedAtOf``) and for agents
+    (``backend/core/task_records.py``).
+    """
+    metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
+    return str(metadata.get(PINNED_AT_KEY) or "").strip()
+
+
 def list_unacknowledged_restart_interruptions(
     *,
     client_id: str | None = None,

@@ -14,12 +14,12 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
-from backend.core import agent_cut, local_intake_flow, screen_text_transcript, task_flow, task_intelligence, test_copy, visual_note_channel
+from backend.core import agent_cut, local_folder_intake, local_intake_flow, screen_text_transcript, task_flow, task_intelligence, test_copy, visual_note_channel
 from backend.core import speaker_diarization as speaker_diarization_core
 from backend.core.event_context import event_metadata
 from backend.core.event_logger import log_event
 from backend.core.history_retention import enforce_history_retention
-from backend.core.job_store import get_job, list_jobs_for_retention, save_result_changes, upsert_job
+from backend.core.job_store import get_job, list_jobs, list_jobs_for_retention, save_result_changes, upsert_job
 from backend.core.local_config import as_recorded, resolve_secret, saved_choices
 from backend.core.local_entry_guards import claim_task_id, friendly_error, local_ai_kwargs
 from backend.core.local_job_runtime import JOB_EVENTS
@@ -392,6 +392,91 @@ async def queue_local_media_file(
         "queue_position": index,
         "queue_total": total,
     })
+
+
+def agent_path_plan(raw_options: dict, *, file_count: int = 1) -> dict:
+    """How an agent's by-path submission runs: its options, the duration limit,
+    and what its origin records about who judges the cut.
+
+    One place, because a single file (``/agent/v1/tasks``) and a folder
+    (``/agent/v1/tasks/local-folder``) must run the same way: the defaults in
+    ``task_intelligence.agent_options``, the cut judge in ``agent_cut``.
+    ``file_count`` is how many recordings the submission holds: a title applies
+    only to a single one, as on the page — a batch sharing it would make every
+    task the same name (``local_path_options``). Raises ``ValueError`` (a bad
+    intelligence) and ``agent_cut.AgentCutError`` (a bad cut_judge); the routes
+    turn those into their answers.
+    """
+    options = task_intelligence.agent_options(raw_options)
+    cut_judge = agent_cut.normalized_choice(options.get("cut_judge") or "auto")
+    options_for_path, duration_limit = local_path_options(options, file_count=file_count)
+    # cut=false: only the transcript is wanted, nothing is judged or cut.
+    no_cut = {} if agent_cut.cut_wanted_option(options.get("cut")) else {"cut": False}
+    return {
+        "options": options_for_path,
+        "duration_limit_seconds": duration_limit,
+        "origin": {"chosen_with": "agent_api", "cut_judge": cut_judge, **no_cut},
+    }
+
+
+def _active_tasks_by_path(client_id: Optional[str]) -> dict[str, str]:
+    """The tasks still queued or running, by the file each was submitted from.
+
+    A folder submitted twice must not transcribe its recordings twice: the
+    link entry's rule (``link_submission``), applied to the path a by-path task
+    recorded. A finished task does not count, so redoing a folder as the page
+    allows (decision 6.2: the second run's outputs get 「 (2)」) still works.
+    """
+    found: dict[str, str] = {}
+    for job in list_jobs(limit=None, client_id=client_id, include_result=False):
+        if str(job.get("status") or "") not in {"queued", "running"}:
+            continue
+        metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+        intake = metadata.get("folder_intake") if isinstance(metadata.get("folder_intake"), dict) else {}
+        path = str(intake.get("original_path") or "").strip()
+        if path:
+            found[path] = str(job.get("task_id") or "")
+    return found
+
+
+async def queue_local_folder(folder: Path, *, client_id: Optional[str], raw_options: dict, route: str) -> dict:
+    """Queue every recording in a folder on this machine, one task per file.
+
+    Each file goes through exactly what one submitted by path goes through
+    (``queue_local_media_file``: preflight, the task row, the queue), so a
+    folder entry cannot be missing a guard the single one has. The answer says
+    what happened to each file, because three of four queued with no word on
+    the fourth is the failure this entry exists to avoid.
+    """
+    listing = local_folder_intake.list_media(folder)
+    # A title typed for one recording does not name every file in the folder:
+    # only a folder holding a single recording keeps it, as on the page
+    # (``local_path_options`` drops it for a batch).
+    plan = agent_path_plan(raw_options, file_count=len(listing.files))
+    running = _active_tasks_by_path(client_id)
+    results: list[dict] = []
+    for index, source_path in enumerate(listing.files, start=1):
+        existing = running.get(str(source_path))
+        if existing:
+            results.append({"filename": source_path.name, "task_id": existing, "status": "duplicate_of_active"})
+            continue
+        queued = await queue_local_media_file(
+            source_path,
+            client_id=client_id,
+            options=plan["options"],
+            duration_limit_seconds=plan["duration_limit_seconds"],
+            route=route,
+            origin={**plan["origin"], "folder": str(folder)},
+            index=index,
+            total=len(listing.files),
+        )
+        row = {"filename": source_path.name, "status": queued.get("status")}
+        if queued.get("task_id"):
+            row["task_id"] = queued["task_id"]
+        if queued.get("reason"):
+            row["reason"] = queued["reason"]
+        results.append(row)
+    return {**local_folder_intake.describe(listing), "tasks": results}
 
 
 def _option_default_on(payload: dict, key: str) -> str:
