@@ -38,7 +38,7 @@ from backend.core.result_retention import finalize_completed_result_storage
 from backend.core.runtime_env import truthy
 from backend.core.storage_cleanup import remove_tree
 from backend.core.storage_paths import find_source_file
-from backend.core.task_queue import _start_behind_queue, _with_queue_place, queue_submission_lock
+from backend.core.task_queue import _start_behind_queue, _with_queue_place, join_folder_submission, leave_folder_submission
 from backend.core.title_display import display_title_for_user
 
 
@@ -453,35 +453,42 @@ async def queue_local_folder(folder: Path, *, client_id: Optional[str], raw_opti
     # only a folder holding a single recording keeps it, as on the page
     # (``local_path_options`` drops it for a batch).
     plan = agent_path_plan(raw_options, file_count=len(listing.files))
-    # The check and the queueing are one step. Two submissions of the same
-    # folder arriving together used to both read "nothing queued for these
-    # files yet" before either had written its task row, and every recording
-    # was transcribed twice (2026-11-30). Holding the lock keeps the second
-    # one reading the first one's rows instead.
-    async with queue_submission_lock():
-        running = _active_tasks_by_path(client_id)
-        results: list[dict] = []
-        for index, source_path in enumerate(listing.files, start=1):
-            existing = running.get(str(source_path))
-            if existing:
-                results.append({"filename": source_path.name, "task_id": existing, "status": "duplicate_of_active"})
-                continue
-            queued = await queue_local_media_file(
-                source_path,
-                client_id=client_id,
-                options=plan["options"],
-                duration_limit_seconds=plan["duration_limit_seconds"],
-                route=route,
-                origin={**plan["origin"], "folder": str(folder)},
-                index=index,
-                total=len(listing.files),
-            )
-            row = {"filename": source_path.name, "status": queued.get("status")}
-            if queued.get("task_id"):
-                row["task_id"] = queued["task_id"]
-            if queued.get("reason"):
-                row["reason"] = queued["reason"]
-            results.append(row)
+    # The check and the queueing are one step per folder. Two submissions of the
+    # same folder arriving together used to both read "nothing queued for these
+    # files yet" before either had written its task row, and every recording was
+    # transcribed twice (2026-11-30). The second one now waits and reads the
+    # first one's rows; the tasks that burst queued also count as duplicates
+    # after they finish, since the user did not ask for them again.
+    burst = join_folder_submission(client_id, folder)
+    try:
+        async with burst.lock:
+            running = _active_tasks_by_path(client_id)
+            results: list[dict] = []
+            for index, source_path in enumerate(listing.files, start=1):
+                path_key = str(source_path)
+                existing = running.get(path_key) or burst.queued.get(path_key)
+                if existing:
+                    results.append({"filename": source_path.name, "task_id": existing, "status": "duplicate_of_active"})
+                    continue
+                queued = await queue_local_media_file(
+                    source_path,
+                    client_id=client_id,
+                    options=plan["options"],
+                    duration_limit_seconds=plan["duration_limit_seconds"],
+                    route=route,
+                    origin={**plan["origin"], "folder": str(folder)},
+                    index=index,
+                    total=len(listing.files),
+                )
+                row = {"filename": source_path.name, "status": queued.get("status")}
+                if queued.get("task_id"):
+                    row["task_id"] = queued["task_id"]
+                    burst.queued[path_key] = queued["task_id"]
+                if queued.get("reason"):
+                    row["reason"] = queued["reason"]
+                results.append(row)
+    finally:
+        leave_folder_submission(client_id, folder)
     return {**local_folder_intake.describe(listing), "tasks": results}
 
 
