@@ -9,11 +9,10 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from backend.core.job_store import list_jobs
 from backend.core.link_submission import (
     _ALLOWED_COOKIE_BROWSERS,
-    _ROUTE,
     allow_duplicate_requested,
+    list_link_jobs,
     submit_video_source_job,
 )
 from backend.core.request_scope import local_client_scope
@@ -54,10 +53,4 @@ async def create_video_source_job(
 
 @router.get("/video-sources/jobs")
 def list_video_source_jobs(request: Request, limit: int = 50) -> dict[str, Any]:
-    safe_limit = max(1, min(int(limit or 50), 200))
-    jobs = [
-        job
-        for job in list_jobs(limit=200, client_id=local_client_scope(request))
-        if (job.get("metadata") or {}).get("route") == _ROUTE
-    ][:safe_limit]
-    return {"jobs": jobs}
+    return {"jobs": list_link_jobs(limit=limit, client_id=local_client_scope(request))}

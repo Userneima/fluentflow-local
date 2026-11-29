@@ -822,6 +822,33 @@ def downloaded_file_refusal(exc: MediaPreflightError, input_text: str, path: Any
     return exc, exc.code
 
 
+def list_link_jobs(limit: int = 50, client_id: str | None = None) -> list[dict[str, Any]]:
+    """The tasks submitted as video links, newest first: the page's link list
+    and an agent's, kept by the same rule (``metadata.route``)."""
+    safe_limit = max(1, min(int(limit or 50), 200))
+    return [
+        job
+        for job in list_jobs(limit=200, client_id=client_id)
+        if (job.get("metadata") or {}).get("route") == _ROUTE
+    ][:safe_limit]
+
+
+def link_job_brief(job: dict[str, Any]) -> dict[str, Any]:
+    """One link task as an agent's list shows it: which link, how far it got,
+    and why it stopped. The note and the transcript stay behind get_task."""
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    return {
+        "task_id": job.get("task_id"),
+        "title": str(result.get("display_title") or job.get("source_filename") or ""),
+        "status": job.get("status"),
+        "stage": job.get("stage"),
+        "progress": job.get("progress"),
+        "link": link_of(job) or None,
+        "error": job.get("error_reason") or None,
+        "created_at": job.get("created_at"),
+    }
+
+
 def link_of(job: dict[str, Any]) -> str:
     """The link a link task was submitted with ('' when it has none)."""
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}

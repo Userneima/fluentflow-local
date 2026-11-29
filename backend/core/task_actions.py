@@ -175,10 +175,43 @@ def answer_cut_decisions(task_id: str, keys: list[str], verdict: str,
         raise Refused(str(exc), "cut_report") from exc
 
 
+def cut_reminders(task_id: str, client_id: Optional[str] = None) -> dict[str, Any]:
+    """The places of this task's cut report still asking the user, and where
+    its judge stands (``cut_trust``): its reminders closed, closing them
+    offered, how many of its decisions the user agreed with, and the sentence
+    the page shows. Read-only; the answer is the user's (``choose_cut_reminders``)."""
+    job = _job(task_id, client_id, "任务不存在")
+    survey = debreath_job.debreath_state(job.get("result")).get("survey")
+    if not isinstance(survey, dict) or not isinstance(survey.get("report"), dict):
+        raise Refused("这个任务没有处理说明", "no_report")
+    standing = cut_trust.of_job(job) or {}
+    left = set(cut_trust.asking_places(survey))
+    keep = ("key", "kind", "action", "text", "start", "end", "said", "doubt")
+    places = [
+        {name: item.get(name) for name in keep if item.get(name) is not None}
+        for section in survey["report"].get("sections") or [] if isinstance(section, dict) and section.get("judge")
+        for item in section.get("items") or [] if isinstance(item, dict) and item.get("key") in left
+    ]
+    return {
+        "ok": True,
+        "task_id": task_id,
+        "judged_by": survey.get("judged_by"),
+        "released": bool(standing.get("released")),
+        "offer": bool(standing.get("offer")),
+        "turned_recently": bool(standing.get("turned_recently")),
+        "agreed": standing.get("agreed") or 0,
+        "tasks": standing.get("tasks") or 0,
+        "sentence": standing.get("sentence"),
+        "waiting": len(places),
+        "places": places,
+    }
+
+
 def choose_cut_reminders(task_id: str, choice: str, client_id: Optional[str] = None) -> dict[str, Any]:
     """The user's answer about the reminders of this task's judge (close,
-    keep asking, reopen; ``cut_trust.choose``). The page only: an agent
-    passes the offer on and never answers it."""
+    keep asking, reopen; ``cut_trust.choose``). The page and an agent both
+    call it on the user's word; closing is offered only once that judge has
+    earned it, never taken on FluentFlow's own judgement."""
     job = _job(task_id, client_id, "任务不存在")
     try:
         return {"ok": True, "standing": cut_trust.choose(job, choice)}
@@ -618,6 +651,7 @@ def _log_restart(job: dict[str, Any], start_at: str | None, *, count: int, left_
 
 
 __all__ = [
-    "Refused", "answer_cut_decisions", "cancel_task", "cut_report", "delete_task", "flip_cut_decision",
+    "Refused", "answer_cut_decisions", "cancel_task", "choose_cut_reminders", "cut_reminders", "cut_report",
+    "delete_task", "flip_cut_decision",
     "pin_task", "resume_after_restart", "resume_task", "stepped_tasks_cut_off", "stop_step", "undo_cut_change",
 ]

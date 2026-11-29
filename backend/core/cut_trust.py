@@ -223,14 +223,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def waiting(survey: dict[str, Any]) -> int:
-    """Places of this report still waiting for the user: none once the user
-    closed its judge's reminders."""
+def asking_places(survey: dict[str, Any]) -> list[str]:
+    """The keys of the places this report still asks the user about: its
+    judge's places nobody answered, and none once the user closed that
+    judge's reminders."""
     if not isinstance(survey, dict) or not survey.get("report"):
-        return 0
+        return []
     verdicts = survey.get("verdicts") if isinstance(survey.get("verdicts"), dict) else {}
-    left = len([key for key in _judge_keys(survey) if key not in verdicts])
-    return 0 if left and standing(survey.get("judged_by"))["released"] else left
+    left: list[str] = []
+    for section in (survey.get("report") or {}).get("sections") or []:
+        if not isinstance(section, dict) or not section.get("judge"):
+            continue
+        for item in section.get("items") or []:
+            key = str(item.get("key") or "") if isinstance(item, dict) else ""
+            if key and key not in verdicts and key not in left:
+                left.append(key)
+    return [] if left and standing(survey.get("judged_by"))["released"] else left
 
 
-__all__ = ["CHOICES_KEY", "ChoiceError", "OFFER", "RELEASE_ANSWERS", "RELEASE_TASKS", "choose", "closed_sentence", "forget", "judge_of", "of_job", "standing", "waiting"]
+def waiting(survey: dict[str, Any]) -> int:
+    """How many places of this report still wait for the user."""
+    return len(asking_places(survey))
+
+
+__all__ = ["CHOICES_KEY", "ChoiceError", "OFFER", "RELEASE_ANSWERS", "RELEASE_TASKS", "asking_places", "choose", "closed_sentence", "forget", "judge_of", "of_job", "standing", "waiting"]

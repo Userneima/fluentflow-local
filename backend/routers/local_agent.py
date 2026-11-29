@@ -23,6 +23,7 @@ from fastapi import APIRouter
 
 from backend.routers.agent_v1 import (
     agent_material,
+    cut_and_sources,
     exports,
     note_edits,
     note_skill,
@@ -40,6 +41,7 @@ for _module in (
     tasks,
     records,
     task_control,
+    cut_and_sources,
     agent_material,
     note_edits,
     note_skill,

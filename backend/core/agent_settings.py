@@ -28,7 +28,6 @@ from backend.core import (
     task_activity,
     versioning,
 )
-from backend.core.job_store import list_job_states
 from backend.core.local_config import (
     LOCAL_PREFERENCE_FIELDS,
     LOCAL_SENSITIVE_FIELDS,
@@ -320,16 +319,7 @@ def restore_note_style(
 
 
 def service_info(*, port: int | None = None) -> dict[str, Any]:
-    running = []
-    for job in list_job_states():
-        current = task_activity.activity(job)
-        if not current.busy:
-            continue
-        running.append({
-            "task_id": job.get("task_id"),
-            "what": current.label,
-            "step": current.current_step,
-        })
+    running = task_activity.running_tasks()
     return {
         "ok": True,
         "version": versioning.get_app_version(),

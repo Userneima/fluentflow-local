@@ -146,6 +146,27 @@ _DELETE_WORDS = {
 }
 
 
+def running_tasks() -> list[dict[str, Any]]:
+    """Every task being worked on right now, with what it is doing, in the
+    user's words: the settings page's list and what stopping the service
+    checks. Empty for a machine whose only tasks wait for an agent's cut
+    judgement (nothing on this machine is working on them; a restart resumes
+    them)."""
+    from backend.core.job_store import list_job_states
+
+    running: list[dict[str, Any]] = []
+    for job in list_job_states():
+        current = activity(job)
+        if not current.busy:
+            continue
+        running.append({
+            "task_id": job.get("task_id"),
+            "what": current.label,
+            "step": current.current_step,
+        })
+    return running
+
+
 def busy_reason(job: dict[str, Any]) -> str | None:
     """What a task is still doing, in the user's words, or None."""
     current = activity(job)
