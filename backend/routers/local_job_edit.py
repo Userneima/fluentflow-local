@@ -172,6 +172,39 @@ def update_job_summary(
     return {"ok": True, "job": updated, "result": updated.get("result")}
 
 
+@router.get("/jobs/{task_id}/note/image-crop")
+def describe_note_image_crop(request: Request, task_id: str, src: str = "") -> dict[str, Any]:
+    """The picture a crop tool shows: the whole picture, its size, and the box
+    a recorded cut came from. Writes nothing."""
+    from backend.core import note_image_crop
+
+    job = get_job(task_id, client_id=_local_client_scope(request))
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return note_image_crop.describe(task_id, src)
+    except note_image_crop.NoteImageCropError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@router.post("/jobs/{task_id}/note/image-crop")
+def crop_note_image(request: Request, task_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Cut the box the user drew out of the picture, at its own resolution.
+    Only the task's frames folder changes: no job record, no export."""
+    from backend.core import note_image_crop
+
+    job = get_job(task_id, client_id=_local_client_scope(request))
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    src = payload.get("src")
+    if not isinstance(src, str) or not src.strip():
+        raise HTTPException(status_code=400, detail="没有给出要裁的图片。")
+    try:
+        return note_image_crop.crop(task_id, src, payload.get("box"))
+    except note_image_crop.NoteImageCropError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
 @router.post("/jobs/{task_id}/note/section-times")
 def request_note_section_times(request: Request, task_id: str) -> dict[str, Any]:
     """The editor has a note open and some of its sections
