@@ -12,13 +12,13 @@ const FIXTURE_UPDATED = '2026-11-29T06:54:00.000Z';
 
 // A recording whose cut went through and whose note was written: the ordinary
 // record. Each variant below changes one field of this one.
-const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, result = {}, metadata = {}}) => ({
+const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, updatedAt = FIXTURE_UPDATED, result = {}, metadata = {}}) => ({
     task_id: id,
     status: 'completed',
     source_type: 'video_file',
     source_filename: `${id}.mp4`,
     created_at: FIXTURE_TIME,
-    updated_at: FIXTURE_UPDATED,
+    updated_at: updatedAt,
     source_duration_seconds: durationSeconds,
     source_file_size_mb: sizeMb,
     metadata: {display_title: title, folder_intake: true, ...metadata},
@@ -107,25 +107,16 @@ export const RECORD_PINNED = record({
     metadata: {pinned_at: '2026-11-30T02:10:00.000Z'},
 });
 
-// In the order the page lists them: pinned first, then by time. The order is a
-// fixture detail; the mockup does not re-sort (agent-tasks-list.js owns that).
-export const MOCKUP_RECORDS = [
-    RECORD_PINNED,
-    RECORD_TO_JUDGE,
-    RECORD_CUT_FAILED,
-    RECORD_NOTE_SKIPPED,
-    RECORD_DONE,
-];
-
-// Not one of the five: the state the contract keeps a third line for, because
-// the person can end the wait themselves (components/AgentCutWait.jsx). It is
-// drawn after the five and kept out of the filters' counts, which belong to
-// the five the records page lists today.
-export const RECORD_AGENT_WAIT = record({
+// The state the contract keeps a third line and a button for: the task stopped
+// for the user's own agent to judge the cut (components/AgentCutWait.jsx). It
+// is an ordinary record for the filters — taskOutcome reads it as still
+// working, so it counts in 全部 and 进行中 like any other live task.
+const RECORD_AGENT_WAIT = record({
     id: 'mockup-agent-wait',
     title: '工作室的一天：三个机位的素材',
     durationSeconds: 2412,
     sizeMb: 1104,
+    updatedAt: '2026-11-30T05:02:00.000Z',
     result: {
         summary_status: 'pending',
         summary_chars: 0,
@@ -133,3 +124,15 @@ export const RECORD_AGENT_WAIT = record({
         agent_cut: {status: 'waiting'},
     },
 });
+
+// In the order the page lists them: pinned first, then by time. The order is a
+// fixture detail (the service supplies it); the mockup does not re-sort
+// (agent-tasks-list.js owns the filters, not the order).
+export const MOCKUP_RECORDS = [
+    RECORD_PINNED,
+    RECORD_AGENT_WAIT,
+    RECORD_TO_JUDGE,
+    RECORD_CUT_FAILED,
+    RECORD_NOTE_SKIPPED,
+    RECORD_DONE,
+];

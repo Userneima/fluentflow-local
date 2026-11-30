@@ -17,7 +17,7 @@ import {jobDisplayTitle} from '../lib/jobMappers.js';
 import {chip} from '../lib/ui.js';
 import {RECORD_FILTERS, groupStudied} from './agent-tasks-list.js';
 import RecordsMockupCard from './records-mockup-card.jsx';
-import {MOCKUP_RECORDS, RECORD_AGENT_WAIT} from './records-mockup-fixtures.js';
+import {MOCKUP_RECORDS} from './records-mockup-fixtures.js';
 
 // The filter bar keeps the page's own chips, wording, counts and matching rule
 // (agent-tasks-list.js); the only change is a line between the three views
@@ -113,7 +113,7 @@ const RecordsMockup = () => {
                             处理记录样机 · 结果在前，下一步在行尾
                         </h1>
                         <p className="mt-2 text-[12px] font-semibold leading-5 text-[#57585d] dark:text-white/60">
-                            这是静态样机：五条记录来自前端 fixture，状态由现有的 taskOutcome 算出，标题用线上的 jobDisplayTitle，页面不连服务、也不替换线上的记录页。每个能点的状态和动作都在这里说清它去哪一个地方。
+                            这是静态样机：六条记录来自前端 fixture，状态由现有的 taskOutcome 算出，标题用线上的 jobDisplayTitle，页面不连服务、也不替换线上的记录页。每个能点的状态和动作都在这里说清它去哪一个地方。
                         </p>
                         <ul className="mt-2 list-disc space-y-1 pl-5 text-[12px] font-semibold leading-5 text-[#57585d] dark:text-white/60">
                             <li>每条标题都从最左边开始；置顶和学完在右边，不把标题往右推。</li>
@@ -155,9 +155,12 @@ const RecordsMockup = () => {
                         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="筛选">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {chips.filter((item) => FIRST_GROUP.has(item.id)).map(chipFor)}
+                                {/* At the end of the first group, not the start of
+                                    the second: wrapped, the second group begins a
+                                    line and a line may not begin with the rule. */}
+                                <span aria-hidden="true" className="ml-1 h-4 w-px bg-[#dedada] dark:bg-white/[0.14]"/>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <span aria-hidden="true" className="mx-1 h-4 w-px bg-[#dedada] dark:bg-white/[0.14]"/>
                                 {chips.filter((item) => !FIRST_GROUP.has(item.id)).map(chipFor)}
                             </div>
                         </div>
@@ -191,13 +194,6 @@ const RecordsMockup = () => {
                         </section>
                     )}
 
-                    <section className="space-y-2">
-                        <p className="px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
-                            补充状态 · 现在正在等 agent 判断剪哪里（不属于上面五种，不计入筛选的计数）
-                        </p>
-                        <RecordsMockupCard job={RECORD_AGENT_WAIT} lang={lang} onAction={onAction}/>
-                    </section>
-
                     <section className="rounded-[16px] border border-[#e4e1e1] bg-white px-4 py-3 text-[12px] font-semibold leading-5 text-[#57585d] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
                         <h2 className="font-headline text-[13px] font-extrabold text-[#111111] dark:text-white">这一页怎么读</h2>
                         <p className="mt-1">
@@ -205,6 +201,9 @@ const RecordsMockup = () => {
                         </p>
                         <p className="mt-1">
                             学完的：「讲故事的分镜怎么排」带一份真实形状的 studied（课程是「剪辑课」），所以「学完的 1」会出现在筛选里、卡片标题右边有学完标记；点「学完的」时按课程分组，用的是线上同一个 groupStudied。
+                        </p>
+                        <p className="mt-1">
+                            第六张「工作室的一天」是现在正在等 agent 判断剪哪里：它就是一条普通的记录，走同一套 match 和计数，所以「全部 6」和「进行中 1」里都有它，别的筛选里没有。
                         </p>
                         <p className="mt-1">
                             并排是辅助视图：两列时卡片只有一半宽，第二行会折行，那不代表线上宽度；线上是单列，宽度就是上面写的「内容宽」。
