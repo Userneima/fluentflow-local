@@ -27,6 +27,7 @@ vi.mock('../app/shared.jsx', () => ({apiFetch: vi.fn()}));
 
 import {apiFetch} from '../app/shared.jsx';
 import NoteEditor from './NoteEditor.jsx';
+import {syncFocus} from '../lib/noteLivePreview.js';
 
 // jsdom has no layout; CodeMirror asks for rectangles when it scrolls.
 const noRects = () => ({length: 0, item: () => null, [Symbol.iterator]: function* () {}});
@@ -241,6 +242,28 @@ describe('the note\'s view (预览 / 源码)', () => {
         expect(contentText(source.container)).toContain('**加粗**');
         expect(contentText(source.container)).toContain('| 阶段 | 占比 |');
         expect(contentText(source.container)).toContain('> [!question] 为什么是 3:1:1');
+    });
+
+    it('keeps a paragraph laid out when the caret is only put in it', () => {
+        const {container} = render(<NoteEditor markdown={NOTE} onChange={vi.fn()}/>);
+        const view = viewOf(container);
+        act(() => { view.focus(); syncFocus(view); });
+        const from = NOTE.indexOf('正文里有 **加粗**');
+        act(() => { view.dispatch({selection: {anchor: from + 5}}); });
+        const shown = container.querySelector('.cm-content').textContent;
+        expect(shown).toContain('加粗');
+        expect(shown).not.toContain('**加粗**');
+    });
+
+    it('shows the markdown of the line being typed in, and only that line', () => {
+        const {container} = render(<NoteEditor markdown={NOTE} onChange={vi.fn()}/>);
+        const view = viewOf(container);
+        act(() => { view.focus(); syncFocus(view); });
+        const from = NOTE.indexOf('正文里有 **加粗**');
+        act(() => { view.dispatch({selection: {anchor: from + 5}, changes: {from, insert: ' '}, userEvent: 'input.type'}); });
+        const shown = container.querySelector('.cm-content').textContent;
+        expect(shown).toContain('**加粗**');
+        expect(shown).not.toContain('[!question]');
     });
 
     it('switches both ways without reporting an edit or losing the text', () => {

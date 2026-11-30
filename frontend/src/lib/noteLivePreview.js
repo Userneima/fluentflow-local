@@ -647,7 +647,7 @@ const buildDecorations = (state, focused, context) => {
     const lines = [];
     for (let n = 1; n <= doc.lines; n += 1) lines.push(doc.line(n).text);
     const info = analyzeLines(lines);
-    const active = activeLinesOf(state, focused);
+    const active = activeLinesOf(state, focused && state.field(typingField, false));
     const flash = state.field(flashField, false);
     const out = [];
 
@@ -775,6 +775,23 @@ export const syncFocus = (view) => {
     if (view.hasFocus) view.dispatch({effects: setFocused.of(true)});
 };
 
+// Whether the reader is writing on the line the caret is on, rather than only
+// having put the caret there. 预览 keeps its laid-out look while the note is
+// read or pointed at, and shows the markdown of a line only while that line is
+// being typed in, where the marks have to be visible and reachable (owner,
+// 2026-11-30: clicking a paragraph still showed its `**`). 源码 needs none of
+// this: it is not part of the live preview.
+const typingField = StateField.define({
+    create: () => false,
+    update(value, tr) {
+        if (tr.docChanged) return true;
+        // Taking the focus, or moving the caret there, is reading, not writing.
+        if (tr.effects.some((effect) => effect.is(setFocused))) return false;
+        if (tr.selection && tr.selection.main.empty) return false;
+        return value;
+    },
+});
+
 export const noteLivePreview = (context = {}) => {
     const decorations = StateField.define({
         create: (state) => buildDecorations(state, state.field(focusField), context),
@@ -787,6 +804,7 @@ export const noteLivePreview = (context = {}) => {
     });
     return [
         focusField,
+        typingField,
         flashField,
         editingTableField,
         decorations,
