@@ -48,6 +48,15 @@ export const button = (tone = 'secondary', size = 'md') => [
     disabledState,
 ].join(' ');
 
+// A dropdown whose choices are the product's own buttons in a popover, not the
+// browser's native menu. The trigger keeps the look of a secondary button.
+export const selectTrigger = (size = 'md') => [
+    'inline-flex w-full shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-[10px] border border-[#dedada] bg-[#ffffff] text-left font-bold text-[#57585d] transition hover:bg-[#efeeee] hover:text-[#111111] dark:border-white/[0.14] dark:bg-white/[0.06] dark:text-white/70 dark:hover:bg-white/[0.12] dark:hover:text-white',
+    pick(BUTTON_SIZES, size, 'md'),
+    focusRing,
+    disabledState,
+].join(' ');
+
 // A square button holding only an icon. Give it an aria-label and a title.
 export const iconButton = (tone = 'secondary', size = 'sm') => [
     'inline-flex shrink-0 items-center justify-center rounded-[10px] transition',

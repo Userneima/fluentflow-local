@@ -145,7 +145,8 @@ describe('local settings page', () => {
         render(<Settings/>);
         open('accounts');
         expect(await screen.findByText('Kimi（月之暗面） API Key')).toBeTruthy();
-        fireEvent.change(screen.getByDisplayValue('Kimi（月之暗面）'), {target: {value: 'qwen'}});
+        fireEvent.click(screen.getByText('Kimi（月之暗面）').closest('button'));
+        fireEvent.click(screen.getByRole('option', {name: '通义千问（阿里云百炼）'}));
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({ai_provider: 'qwen', ai_model: ''}));
         // The stale browser copy was dropped (the service already had a value)
         // and the change was not written back to the browser.
@@ -380,6 +381,7 @@ describe('local settings page', () => {
         servicePreferences = {ai_provider: 'qwen'};
         render(<Settings/>);
         open('accounts');
+        fireEvent.click(await screen.findByRole('button', {name: 'set.provider'}));
         expect(await screen.findByRole('option', {name: '通义千问（阿里云百炼）'})).toBeTruthy();
         expect(screen.queryByRole('option', {name: 'Qwen'})).toBeNull();
     });
@@ -391,6 +393,7 @@ describe('local settings page', () => {
         render(<Settings/>);
         open('accounts');
         await screen.findByText('DeepSeek API Key');
+        fireEvent.click(await screen.findByRole('button', {name: 'set.provider'}));
         const names = screen.getAllByRole('option').map((node) => node.textContent);
         const providers = names.filter((name) => /通义|DeepSeek|Kimi|MiMo|OpenAI/.test(name));
         expect(providers.slice(0, 5)).toEqual([
@@ -476,8 +479,8 @@ describe('local settings page', () => {
     it('saves the browser-login choice to the service', async () => {
         render(<Settings/>);
         open('intake');
-        const select = screen.getByDisplayValue('关闭（不读取浏览器登录态）');
-        fireEvent.change(select, {target: {value: 'safari'}});
+        fireEvent.click(screen.getByText('关闭（不读取浏览器登录态）').closest('button'));
+        fireEvent.click(screen.getByRole('option', {name: 'Safari'}));
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({video_cookies_browser: 'safari'}));
         expect(stored.videoCookiesBrowser).toBe('safari');
     });
@@ -487,7 +490,7 @@ describe('local settings page', () => {
         servicePreferences = {video_cookies_browser: 'chrome'};
         render(<Settings/>);
         open('intake');
-        await waitFor(() => expect(screen.getByDisplayValue('Chrome')).toBeTruthy());
+        await waitFor(() => expect(screen.getByText('Chrome')).toBeTruthy());
     });
 
     // Requirement (2026-10-12): Douyin links always use the third-party
@@ -502,7 +505,8 @@ describe('local settings page', () => {
     it('saves the Feishu route to the service', async () => {
         render(<Settings/>);
         open('outputs');
-        fireEvent.change(screen.getByDisplayValue('set.larkRouteAuto'), {target: {value: 'openapi'}});
+        fireEvent.click(screen.getByText('set.larkRouteAuto').closest('button'));
+        fireEvent.click(screen.getByRole('option', {name: 'set.larkRouteOpenapi'}));
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({lark_export_route: 'openapi'}));
         expect(stored).toMatchObject({larkExportRoute: 'openapi', larkViaCli: false});
     });
@@ -523,7 +527,7 @@ describe('local settings page', () => {
         servicePreferences = {lark_export_route: 'openapi', lark_folder_token: 'https://x.feishu.cn/drive/folder/fldcnXYZ'};
         render(<Settings/>);
         open('outputs');
-        await waitFor(() => expect(screen.getByDisplayValue('set.larkRouteOpenapi')).toBeTruthy());
+        await waitFor(() => expect(screen.getByText('set.larkRouteOpenapi')).toBeTruthy());
         expect(document.getElementById('settingsLarkFolder').value).toBe('https://x.feishu.cn/drive/folder/fldcnXYZ');
     });
     // Requirement (2026-10-13): a cut leaves the machine room unless the user

@@ -40,7 +40,8 @@ describe('personal note preferences', () => {
     it('confirms an undo and sends the viewed version without choosing a recording', async () => {
         setup(state({history: [{name: 'old.md', saved_at: '2026-10-26 14:00'}]}));
         await screen.findByText('FluentFlow 默认写法');
-        fireEvent.change(screen.getByLabelText('撤回到'), {target: {value: 'old.md'}});
+        fireEvent.click(screen.getByLabelText('撤回到'));
+        fireEvent.click(screen.getByRole('option', {name: '2026-10-26 14:00'}));
         fireEvent.click(screen.getByText('撤回修改'));
         expect(api.restore).not.toHaveBeenCalled();
         fireEvent.click(screen.getByText('取消'));

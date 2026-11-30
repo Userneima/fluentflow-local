@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {inputClass, cellBase} from './settingsPrimitives.jsx';
+import {cellBase} from './settingsPrimitives.jsx';
+import SelectField from './SelectField.jsx';
 import {useApi} from '../app/shared.jsx';
 import {button, linkButton} from '../lib/ui.js';
 
@@ -89,11 +90,20 @@ export const NoteStylePanel = () => {
                 <div className="grid gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                         {history.length > 0 && <>
-                            <label className="text-xs font-semibold" htmlFor="note-style-history">撤回到</label>
-                            <select id="note-style-history" className={`${inputClass} w-auto max-w-full`} value={selection} disabled={busy} onChange={(event) => { setSelection(event.target.value); setConfirm(null); }}>
-                                <option value="">选择以前的写法…</option>
-                                {history.map((item) => <option key={item.name} value={item.name}>{item.saved_at}</option>)}
-                            </select>
+                            <span className="text-xs font-semibold">{'撤回到'}</span>
+                            <SelectField
+                                id="note-style-history"
+                                label="撤回到"
+                                value={selection}
+                                disabled={busy}
+                                size="lg"
+                                className="w-fit max-w-full"
+                                options={[
+                                    {value: '', label: '选择以前的写法…'},
+                                    ...history.map((item) => ({value: item.name, label: item.saved_at})),
+                                ]}
+                                onChange={(next) => { setSelection(next); setConfirm(null); }}
+                            />
                             <button type="button" className={button('secondary', 'sm')} disabled={busy || !selection} onClick={() => setConfirm({name: selection})}>撤回修改</button>
                         </>}
                         {!skill.is_default && <button type="button" className={button('secondary', 'sm')} disabled={busy} onClick={() => setConfirm({use_default: true})}>恢复默认写法</button>}

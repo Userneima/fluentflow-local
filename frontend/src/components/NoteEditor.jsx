@@ -5,6 +5,7 @@ import {defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, u
 import {markdown, markdownKeymap} from '@codemirror/lang-markdown';
 import SvgIcon from './SvgIcon.jsx';
 import NoteImageCropDialog from './NoteImageCropDialog.jsx';
+import SelectField from './SelectField.jsx';
 import {noteLivePreview, syncFocus} from '../lib/noteLivePreview.js';
 import {lineStyleOf, setLineStyle, toggleInline, toggleList} from '../lib/noteEditorCommands.js';
 import {followSection, noteFollow, setNoteFollow} from '../lib/noteFollowEditor.js';
@@ -331,20 +332,21 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     return (
         <div className="@container flex min-h-0 flex-1 flex-col">
             <div data-testid="note-toolbar" className="flex shrink-0 flex-nowrap items-center gap-1.5 border-b border-outline-variant bg-surface-container-low px-4 py-2">
-                <label className="sr-only" htmlFor="note-line-style">{labels.style}</label>
-                <select
+                <SelectField
                     id="note-line-style"
+                    label={labels.style}
                     value={['h2', 'h3', 'h4'].includes(toolbar.style) ? toolbar.style : 'p'}
-                    aria-label={labels.style}
+                    options={[
+                        {value: 'p', label: labels.paragraph},
+                        {value: 'h2', label: labels.heading1},
+                        {value: 'h3', label: labels.heading2},
+                        {value: 'h4', label: labels.heading3},
+                    ]}
                     disabled={cellOpen}
-                    onChange={(event) => run((view) => setLineStyle(view, event.target.value))}
-                    className="h-8 w-[7.25rem] rounded-[8px] border border-outline-variant bg-surface-container-lowest py-0 pl-2 pr-7 text-[13px] leading-5 font-bold text-on-surface-variant outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
-                >
-                    <option value="p">{labels.paragraph}</option>
-                    <option value="h2">{labels.heading1}</option>
-                    <option value="h3">{labels.heading2}</option>
-                    <option value="h4">{labels.heading3}</option>
-                </select>
+                    size="md"
+                    className="w-[7.25rem]"
+                    onChange={(next) => run((view) => setLineStyle(view, next))}
+                />
                 <span className="h-5 w-px bg-outline-variant" aria-hidden="true"/>
                 <ToolbarButton disabled={cellOpen} icon="format_bold" label={labels.bold} onClick={() => run((view) => toggleInline(view, '**'))}/>
                 <ToolbarButton disabled={cellOpen} icon="format_italic" label={labels.italic} onClick={() => run((view) => toggleInline(view, '*'))}/>

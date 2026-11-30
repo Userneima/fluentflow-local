@@ -202,7 +202,11 @@ describe('opening a task from the list, whose note is only a preview', () => {
         mount('/editor', listRow());
         await settle(800);
         const toolbar = document.querySelector('#note-line-style');
-        if (toolbar) fireEvent.change(toolbar, {target: {value: 'h2'}});
+        if (toolbar) {
+            fireEvent.click(toolbar);
+            fireEvent.click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.trim() === '一级标题'));
+        }
+
         await settle(1500);
         await act(async () => { const pending = releaseFullTask; releaseFullTask = null; pending.forEach((answer) => answer()); });
         await settle(1500);
@@ -236,7 +240,8 @@ describe('the user editing the note', () => {
         await settle(500);
         // The user turns a paragraph into a heading from the toolbar (jsdom
         // cannot type into the editor; any change of the user's will do).
-        fireEvent.change(document.querySelector('#note-line-style'), {target: {value: 'h2'}});
+        fireEvent.click(document.querySelector('#note-line-style'));
+        fireEvent.click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.trim() === '一级标题'));
         await waitFor(() => expect(saves.length).toBe(1), {timeout: 4000});
         expect(saves[0].taskId).toBe('t1');
         expect(saves[0].summary_markdown).toMatch(/^## /m);
@@ -269,7 +274,8 @@ describe('a newer note and the user\'s own edits', () => {
         const newer = `${FULL_NOTE}\n\n在 Obsidian 里加的一段。`;
         jobs.t1 = {task_id: 't1', status: 'completed', result: task({note_version: 9, summary_markdown: newer})};
         // An edit whose save will be refused, then a table cell opened.
-        fireEvent.change(document.querySelector('#note-line-style'), {target: {value: 'h2'}});
+        fireEvent.click(document.querySelector('#note-line-style'));
+        fireEvent.click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.trim() === '一级标题'));
         const cell = [...document.querySelectorAll('.cm-ob-table-wrap td')].find((node) => node.textContent === '研究');
         act(() => { fireEvent.focus(cell); });
         await waitFor(() => expect(saves.length).toBe(1), {timeout: 4000});

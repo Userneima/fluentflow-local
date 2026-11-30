@@ -18,6 +18,7 @@ import {
     useApi,
     useI18n,
 } from '../app/shared.jsx';
+import SelectField from './SelectField.jsx';
 import {button} from '../lib/ui.js';
 
 // The individual settings controls. Each row takes the page state (see
@@ -132,18 +133,21 @@ export const VideoCookiesRow = ({state}) => {
         <div className={`md:col-span-2 ${cellBase}`}>
             <label className="block text-sm font-bold">{lang === 'zh' ? '视频链接下载登录态' : 'Video link login'}</label>
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-                <select
-                    className="h-10 w-[220px] rounded-[12px] border border-[#dedada] bg-[#fbfbfb] px-3 text-sm font-bold text-[#111111] outline-none transition focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white"
+                <SelectField
+                    label={lang === 'zh' ? '视频链接下载登录态' : 'Video link login'}
                     value={settings.videoCookiesBrowser || ''}
-                    onChange={e=>changeBrowser(e.target.value)}
-                >
-                    <option value="">{lang === 'zh' ? '关闭（不读取浏览器登录态）' : 'Off (no browser login)'}</option>
-                    <option value="chrome">Chrome</option>
-                    <option value="edge">Edge</option>
-                    <option value="firefox">Firefox</option>
-                    <option value="safari">Safari</option>
-                    <option value="brave">Brave</option>
-                </select>
+                    size="lg"
+                    className="w-[220px]"
+                    options={[
+                        {value: '', label: lang === 'zh' ? '关闭（不读取浏览器登录态）' : 'Off (no browser login)'},
+                        {value: 'chrome', label: 'Chrome'},
+                        {value: 'edge', label: 'Edge'},
+                        {value: 'firefox', label: 'Firefox'},
+                        {value: 'safari', label: 'Safari'},
+                        {value: 'brave', label: 'Brave'},
+                    ]}
+                    onChange={changeBrowser}
+                />
                 {settings.videoCookiesBrowser && (
                     <button
                         type="button"
@@ -378,15 +382,18 @@ export const LarkExportRouteRow = ({state}) => {
                 <span className="mt-1 block text-xs leading-relaxed text-on-surface-variant">{larkRouteHint}</span>
                 {videoPrefError === 'lark_export_route' && <PrefSaveFailed/>}
             </span>
-            <select
-                className="h-10 w-[168px] shrink-0 rounded-[12px] border border-[#dedada] bg-[#fbfbfb] px-3 text-sm font-bold text-[#111111] outline-none transition focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white"
+            <SelectField
+                label={t('set.larkExportRoute')}
                 value={larkExportRoute}
-                onChange={e=>updateLarkExportRoute(e.target.value)}
-            >
-                <option value={LARK_EXPORT_ROUTE_AUTO}>{t('set.larkRouteAuto')}</option>
-                <option value={LARK_EXPORT_ROUTE_LOCAL_CLI}>{t('set.larkRouteLocalCli')}</option>
-                <option value={LARK_EXPORT_ROUTE_OPENAPI}>{t('set.larkRouteOpenapi')}</option>
-            </select>
+                size="lg"
+                className="w-[168px] shrink-0"
+                options={[
+                    {value: LARK_EXPORT_ROUTE_AUTO, label: t('set.larkRouteAuto')},
+                    {value: LARK_EXPORT_ROUTE_LOCAL_CLI, label: t('set.larkRouteLocalCli')},
+                    {value: LARK_EXPORT_ROUTE_OPENAPI, label: t('set.larkRouteOpenapi')},
+                ]}
+                onChange={updateLarkExportRoute}
+            />
         </div>
     );
 };
@@ -497,11 +504,14 @@ export const TextModelKeyRows = ({state, keyGroup, extraKey = null}) => {
                 {/* No "recommended" mark here: this list shows what is chosen
                     now, and a mark on another provider reads as "you chose
                     wrong". The first-run setup still recommends one. */}
-                <select className={inputClass} value={aiProvider} onChange={e=>updateSettingNow({aiProvider:e.target.value, aiModel: aiProviderDefaults[e.target.value] || ''})}>
-                    {TEXT_PROVIDERS.map((item) => (
-                        <option key={item.id} value={item.id}>{lang === 'zh' ? item.labelZh : item.labelEn}</option>
-                    ))}
-                </select>
+                <SelectField
+                    label={t('set.provider')}
+                    value={aiProvider}
+                    size="lg"
+                    className="w-full"
+                    options={TEXT_PROVIDERS.map((item) => ({value: item.id, label: lang === 'zh' ? item.labelZh : item.labelEn}))}
+                    onChange={(value)=>updateSettingNow({aiProvider:value, aiModel: aiProviderDefaults[value] || ''})}
+                />
             </div>
             <div className="space-y-2">
                 <label className={fieldLabelClass}>{t('set.aiModel')}</label>

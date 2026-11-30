@@ -112,6 +112,9 @@ class ImageWidget extends WidgetType {
             caption.textContent = this.alt;
             figure.appendChild(caption);
         }
+        // Pressing the picture does not put the caret in the note either: the
+        // editor would then show that line's markdown under the pointer.
+        figure.addEventListener('mousedown', (event) => event.preventDefault());
         if (this.cropEnabled) {
             const crop = document.createElement('button');
             crop.type = 'button';
@@ -139,7 +142,10 @@ class ImageWidget extends WidgetType {
         return figure;
     }
 
-    ignoreEvent() { return false; }
+    // A click on the picture stays on the picture: the editor does not put the
+    // caret on its line, so the note does not turn into the image's markdown
+    // under the pointer. Its line is edited by moving the caret there.
+    ignoreEvent() { return true; }
 }
 
 // ---- Heading links `[[#标题|第五章]]` ----

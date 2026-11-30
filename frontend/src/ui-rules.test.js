@@ -34,7 +34,7 @@ const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 // ---- Buttons take their style from lib/ui.js ---------------------------------
 
 // The helpers in lib/ui.js that a button's className may use.
-const UI_HELPERS = ['dropZone', 'tileButton', 'timestampButton', 'factToggle', 'optionCard', 'bareButton', 'button', 'iconButton', 'linkButton', 'segmentItem', 'chip', 'navItem', 'menuItem', 'toolbarButton', 'rowButton', 'textButton', 'statusButton'];
+const UI_HELPERS = ['dropZone', 'tileButton', 'timestampButton', 'factToggle', 'optionCard', 'bareButton', 'button', 'iconButton', 'linkButton', 'segmentItem', 'chip', 'navItem', 'menuItem', 'toolbarButton', 'rowButton', 'textButton', 'statusButton', 'selectTrigger'];
 
 // Classes a button may add next to a helper: where it sits, how wide it is and
 // the spacing inside a whole-row button, never how it looks (colour, height,
@@ -204,6 +204,13 @@ const everyUiClass = () => {
     }
     return new Set(out.join(' ').split(/\s+/).filter(Boolean));
 };
+
+describe('choices come from the product, not the browser', () => {
+    it('no page uses a native select', () => {
+        const offenders = sourceFiles.filter(({text}) => /<select[\s>]/.test(text)).map(({path}) => path);
+        expect(offenders).toEqual([]);
+    });
+});
 
 describe('dark mode reaches the shared styles', () => {
     it('no class in lib/ui.js is overridden by the dark-mode patches in local.html', () => {

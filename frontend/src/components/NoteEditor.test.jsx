@@ -154,12 +154,16 @@ describe('the toolbar', () => {
         act(() => { view.dispatch({selection: {anchor: pos, head: pos + text.length}}); });
         return view;
     };
+    const chooseStyle = (getByRole, name) => {
+        fireEvent.click(getByRole('button', {name: '文本样式'}));
+        fireEvent.click(getByRole('option', {name}));
+    };
 
     it('makes a line a heading by adding its marks only', () => {
         const onChange = vi.fn();
-        const {container} = render(<NoteEditor markdown={NOTE} onChange={onChange}/>);
+        const {container, getByRole} = render(<NoteEditor markdown={NOTE} onChange={onChange}/>);
         at(container, '结尾。');
-        fireEvent.change(container.querySelector('#note-line-style'), {target: {value: 'h3'}});
+        chooseStyle(getByRole, '二级标题');
         expect(onChange.mock.calls.at(-1)[0]).toBe(NOTE.replace('\n结尾。', '\n### 结尾。'));
     });
 
@@ -181,7 +185,7 @@ describe('the toolbar', () => {
         expect(onChange.mock.calls.at(-1)[0]).toBe(NOTE.replace('> 她没有展开。', '> - 她没有展开。'));
         fireEvent.click(getByRole('button', {name: '项目列表'}));
         expect(onChange.mock.calls.at(-1)[0]).toBe(NOTE);
-        fireEvent.change(container.querySelector('#note-line-style'), {target: {value: 'h3'}});
+        chooseStyle(getByRole, '二级标题');
         expect(onChange.mock.calls.at(-1)[0]).toBe(NOTE.replace('> 她没有展开。', '> ### 她没有展开。'));
     });
 
@@ -190,7 +194,7 @@ describe('the toolbar', () => {
         const {container, getByRole} = render(<NoteEditor markdown={NOTE} onChange={onChange}/>);
         at(container, '[!question] 为什么');
         fireEvent.click(getByRole('button', {name: '编号列表'}));
-        fireEvent.change(container.querySelector('#note-line-style'), {target: {value: 'h2'}});
+        chooseStyle(getByRole, '一级标题');
         at(container, '| 研究 | 3 |');
         fireEvent.click(getByRole('button', {name: '项目列表'}));
         expect(onChange).not.toHaveBeenCalled();
@@ -205,7 +209,7 @@ describe('the toolbar', () => {
         for (const name of ['加粗', '斜体', '项目列表', '编号列表', '撤销', '重做']) {
             expect(getByRole('button', {name}).disabled, name).toBe(true);
         }
-        expect(container.querySelector('#note-line-style').disabled).toBe(true);
+        expect(getByRole('button', {name: '文本样式'}).disabled).toBe(true);
         act(() => { fireEvent.blur(cell); });
         expect(getByRole('button', {name: '加粗'}).disabled).toBe(false);
         expect(onChange).not.toHaveBeenCalled();
