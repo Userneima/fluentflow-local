@@ -512,16 +512,18 @@ _AGAIN: set[str] = set()
 _STATE_LOCK = threading.Lock()
 _TIMERS: dict[str, threading.Timer] = {}
 def _run(task_id: str) -> None:
-    with _STATE_LOCK:
-        _QUEUED.discard(task_id)
     # The switch can be turned off between the save that queued this and its
-    # turn (decision 6.106): a match that no longer wanted must not spend a
-    # model call on the user's subscription.
+    # turn (decision 6.106): a match that is no longer wanted must not spend a
+    # model call on the user's subscription. Read it while the task is still
+    # queued, so an open page reading status meanwhile sees "aligning" and does
+    # not queue the same note a second time.
     if not wanted():
         with _STATE_LOCK:
+            _QUEUED.discard(task_id)
             _AGAIN.discard(task_id)
         return
     with _STATE_LOCK:
+        _QUEUED.discard(task_id)
         _RUNNING.add(task_id)
     try:
         align(task_id)

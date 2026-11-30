@@ -399,6 +399,22 @@ def test_a_queued_match_is_dropped_when_the_switch_is_off(monkeypatch):
     assert called == ["nst-queued"]
 
 
+def test_the_task_stays_queued_while_the_switch_is_read(monkeypatch):
+    """An open page reading status must see the task as aligning, not missing:
+    otherwise it queues the same note again and skips the retry wait."""
+    seen: list[bool] = []
+
+    def looked_up() -> bool:
+        seen.append("nst-queued" in note_section_times._QUEUED)
+        return False
+
+    monkeypatch.setattr(note_section_times, "wanted", looked_up)
+    note_section_times._QUEUED.add("nst-queued")
+    note_section_times._run("nst-queued")
+    assert seen == [True]
+    assert "nst-queued" not in note_section_times._QUEUED
+
+
 def test_saved_notes_are_matched_on_their_own_unless_the_switch_is_off(monkeypatch):
     queued: list[str] = []
     monkeypatch.setattr(note_section_times, "schedule_when_quiet", lambda task_id, delay=None: queued.append(task_id))
