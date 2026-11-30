@@ -60,7 +60,7 @@ export const resolveImageSrc = (src, {apiBase = '', taskId = ''} = {}) => {
 // under this app), as opposed to one from the web or an inline data URL.
 const LOCAL_IMAGE = /^[\w.-]+\.(?:jpe?g|png|webp|gif)$/i;
 const isLocalImageSrc = (src) => {
-    const value = String(src || '').trim();
+    const value = String(src || '').trim().replace(/#crop=[^#\s)]*$/, '');
     if (!value || /^(?:https?:|data:|blob:)/i.test(value)) return false;
     return value.startsWith('/') || LOCAL_IMAGE.test(value);
 };
@@ -582,7 +582,9 @@ const addInline = (out, text, offset, active, context) => {
         const to = from + match[0].length;
         if (match[2] !== undefined) {
             const {src, crop} = parseCrop(match[2]);
-            const widget = new ImageWidget(resolveImageSrc(src, context), match[1], crop, src, context);
+            // The widget keeps the citation as written (a `#crop=` fragment
+            // included) so the crop dialog opens on that region.
+            const widget = new ImageWidget(resolveImageSrc(src, context), match[1], crop, match[2], context);
             if (active) {
                 out.push(Decoration.mark({class: 'cm-ob-source'}).range(from, to));
                 out.push(Decoration.widget({widget, side: 1}).range(to));

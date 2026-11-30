@@ -327,6 +327,14 @@ describe('cropping a screenshot from the note', () => {
         expect(cropButtons(external.container)).toHaveLength(0);
     });
 
+    it('opens on the region a citation with #crop= already names', async () => {
+        const {container} = render(<NoteEditor markdown={NOTE} taskId="t1" onChange={vi.fn()}/>);
+        fireEvent.click(cropButtons(container)[0]);
+        await screen.findByRole('button', {name: '完成'});
+        const read = apiFetch.mock.calls.find(([, init]) => !init || !init.method);
+        expect(decodeURIComponent(read[0])).toContain('src=/jobs/t1/artifacts/frame?file=note_0001.jpg#crop=0.1,0.2,0.5,0.4');
+    });
+
     it('confirms one crop and replaces only that citation, in one undo step', async () => {
         const onChange = vi.fn();
         const {container} = render(<NoteEditor markdown={NOTE} taskId="t1" onChange={onChange}/>);

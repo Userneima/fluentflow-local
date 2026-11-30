@@ -185,6 +185,20 @@ const NoteImageCropDialog = ({lang = 'zh', taskId, apiBase = '', src, alt = '', 
         dragRef.current = {mode: 'move', start: pointAt(event), box: boxRef.current};
     };
 
+    // What the whole picture covers is the selection the tool opens with; a
+    // press inside it draws the new region, because a picture-whole box has
+    // nowhere to move. Once a region is smaller, pressing inside moves it.
+    const startBoxDrag = (event) => {
+        if (!image || submittingRef.current) return;
+        if (!isFullBox(boxRef.current)) {
+            startMove(event);
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        startDraw(event);
+    };
+
     const startResize = (handle) => (event) => {
         if (!image || submittingRef.current) return;
         event.preventDefault();
@@ -347,7 +361,7 @@ const NoteImageCropDialog = ({lang = 'zh', taskId, apiBase = '', src, alt = '', 
                                         width: `${shown.width}%`,
                                         height: `${shown.height}%`,
                                     }}
-                                    onPointerDown={startMove}
+                                    onPointerDown={startBoxDrag}
                                 >
                                     {HANDLES.map(({name, cursor, style}) => (
                                         <span

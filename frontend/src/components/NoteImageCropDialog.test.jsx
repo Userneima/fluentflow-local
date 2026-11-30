@@ -5,6 +5,8 @@
 //     picture is shown whole and 完成 waits until it is there. A failed read
 //     says why and offers 重试.
 //   - Dragging on the picture draws a box; dragging inside the box moves it.
+//     The whole picture is what the dialog opens with, and a press inside it
+//     starts a new box (a picture-whole box cannot be moved).
 //     完成 sends that box as fractions of the picture.
 //   - The address written back follows how the note wrote it: a path under this
 //     app gets the service's URL, a bare file name gets its file name.
@@ -158,6 +160,25 @@ describe('choosing the part to keep', () => {
         expect(body.box[1]).toBeCloseTo(0.2, 5);
         expect(body.box[2]).toBeCloseTo(0.7, 5);
         expect(body.box[3]).toBeCloseTo(0.7, 5);
+    });
+
+    it('starts a new box when the drag begins inside the whole-picture selection', async () => {
+        apiFetch.mockImplementation((url, init) => Promise.resolve(init?.method === 'POST'
+            ? answer({ok: true, file: CROP_FILE, url: CROP_URL})
+            : answer(payload())));
+        const {onApply} = renderDialog();
+        await waitForImage();
+        const box = screen.getByTestId('note-crop-box');
+        fireEvent.pointerDown(box, {clientX: 40, clientY: 22.5, button: 0, pointerId: 3});
+        fireEvent.pointerMove(screen.getByTestId('note-crop-stage'), {clientX: 240, clientY: 135, pointerId: 3});
+        fireEvent.pointerUp(screen.getByTestId('note-crop-stage'), {clientX: 240, clientY: 135, pointerId: 3});
+        fireEvent.click(screen.getByRole('button', {name: '完成'}));
+        await waitFor(() => expect(onApply).toHaveBeenCalledWith(CROP_URL));
+        const body = JSON.parse(postCall()[1].body);
+        expect(body.box[0]).toBeCloseTo(0.1, 5);
+        expect(body.box[1]).toBeCloseTo(0.1, 5);
+        expect(body.box[2]).toBeCloseTo(0.6, 5);
+        expect(body.box[3]).toBeCloseTo(0.6, 5);
     });
 
     it('恢复整图 resets the box, and 完成 then sends no box', async () => {
