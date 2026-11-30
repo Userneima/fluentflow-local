@@ -7,6 +7,7 @@
 
 import {EditorState, StateEffect, StateField} from '@codemirror/state';
 import {Decoration, EditorView, WidgetType} from '@codemirror/view';
+import {button} from './ui.js';
 
 const CALLOUT_LABELS = {
     question: '问题', tip: '提示', note: '笔记', todo: '待办', info: '信息', warning: '注意',
@@ -55,16 +56,31 @@ export const resolveImageSrc = (src, {apiBase = '', taskId = ''} = {}) => {
     return value;
 };
 
+// A picture the service holds for this note (a bare screenshot name or a path
+// under this app), as opposed to one from the web or an inline data URL.
+const LOCAL_IMAGE = /^[\w.-]+\.(?:jpe?g|png|webp|gif)$/i;
+const isLocalImageSrc = (src) => {
+    const value = String(src || '').trim();
+    if (!value || /^(?:https?:|data:|blob:)/i.test(value)) return false;
+    return value.startsWith('/') || LOCAL_IMAGE.test(value);
+};
+
 class ImageWidget extends WidgetType {
-    constructor(src, alt, crop) {
+    constructor(src, alt, crop, rawSrc, context = {}) {
         super();
         this.src = src;
         this.alt = alt;
         this.crop = crop;
+        this.rawSrc = rawSrc;
+        this.cropEnabled = !!context.taskId && isLocalImageSrc(rawSrc);
+        this.lang = context.lang || 'zh';
+        this.context = context;
     }
 
     eq(other) {
-        return other.src === this.src && other.alt === this.alt && JSON.stringify(other.crop) === JSON.stringify(this.crop);
+        return other.src === this.src && other.alt === this.alt && other.rawSrc === this.rawSrc
+            && other.cropEnabled === this.cropEnabled && other.lang === this.lang
+            && JSON.stringify(other.crop) === JSON.stringify(this.crop);
     }
 
     toDOM() {
@@ -95,6 +111,30 @@ class ImageWidget extends WidgetType {
             caption.className = 'cm-ob-caption';
             caption.textContent = this.alt;
             figure.appendChild(caption);
+        }
+        if (this.cropEnabled) {
+            const crop = document.createElement('button');
+            crop.type = 'button';
+            crop.className = `${button('secondary', 'sm')} cm-ob-image-crop`;
+            crop.textContent = this.lang === 'zh' ? '裁剪' : 'Crop';
+            crop.title = this.lang === 'zh' ? '裁剪这张图' : 'Crop this image';
+            crop.setAttribute('aria-label', this.lang === 'zh' ? '裁剪图片' : 'Crop image');
+            // The press is the button's, not a click into the note: no caret
+            // moves behind the dialog.
+            const own = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            };
+            crop.addEventListener('pointerdown', own);
+            crop.addEventListener('mousedown', own);
+            crop.addEventListener('click', (event) => {
+                own(event);
+                // Keyboard activation leaves focus on this button; the dialog
+                // gives it back to the editor when it closes.
+                if (document.activeElement === crop) crop.blur();
+                this.context.onCropImage?.({src: this.rawSrc, alt: this.alt, node: figure});
+            });
+            figure.appendChild(crop);
         }
         return figure;
     }
@@ -542,7 +582,7 @@ const addInline = (out, text, offset, active, context) => {
         const to = from + match[0].length;
         if (match[2] !== undefined) {
             const {src, crop} = parseCrop(match[2]);
-            const widget = new ImageWidget(resolveImageSrc(src, context), match[1], crop);
+            const widget = new ImageWidget(resolveImageSrc(src, context), match[1], crop, src, context);
             if (active) {
                 out.push(Decoration.mark({class: 'cm-ob-source'}).range(from, to));
                 out.push(Decoration.widget({widget, side: 1}).range(to));
