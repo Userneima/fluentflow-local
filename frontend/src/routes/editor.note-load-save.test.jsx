@@ -206,7 +206,6 @@ describe('opening a task from the list, whose note is only a preview', () => {
             fireEvent.click(toolbar);
             fireEvent.click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.trim() === '一级标题'));
         }
-
         await settle(1500);
         await act(async () => { const pending = releaseFullTask; releaseFullTask = null; pending.forEach((answer) => answer()); });
         await settle(1500);
@@ -247,6 +246,46 @@ describe('the user editing the note', () => {
         expect(saves[0].summary_markdown).toMatch(/^## /m);
         expect(saves[0].summary_markdown.length).toBeGreaterThan(FULL_NOTE.length - 50);
         expect(saves[0].base_version).toBe(7);
+    });
+});
+
+describe('the note\'s view', () => {
+    const viewButton = (name) => [...document.querySelectorAll('button[aria-pressed]')].find((node) => node.textContent.trim() === name);
+
+    beforeEach(() => { localStorage.removeItem('fluentflow_note_view'); });
+    afterEach(() => { localStorage.removeItem('fluentflow_note_view'); });
+
+    it('shows the laid-out note, the source on request, and saves nothing for it', async () => {
+        mount('/editor', task());
+        await waitFor(() => expect(noteBox()).toBeTruthy());
+        await settle(500);
+        expect(document.querySelector('.cm-ob-table-wrap')).toBeTruthy();
+
+        fireEvent.click(viewButton('源码'));
+        expect(viewButton('源码').getAttribute('aria-pressed')).toBe('true');
+        expect(document.querySelector('.cm-ob-table-wrap')).toBeNull();
+        expect(noteBox().textContent).toContain('| 阶段 | 占比 |');
+        await settle(800);
+        expect(saves).toEqual([]);
+        expect(noteText()).toBe(FULL_NOTE);
+
+        fireEvent.click(viewButton('预览'));
+        expect(document.querySelector('.cm-ob-table-wrap')).toBeTruthy();
+    });
+
+    it('opens the next note in the view last chosen', async () => {
+        mount('/editor', task());
+        await waitFor(() => expect(noteBox()).toBeTruthy());
+        await settle(500);
+        fireEvent.click(viewButton('源码'));
+        expect(localStorage.getItem('fluentflow_note_view')).toBe('source');
+
+        cleanup();
+        mount('/editor', task());
+        await waitFor(() => expect(noteBox()).toBeTruthy());
+        await settle(500);
+        expect(viewButton('源码').getAttribute('aria-pressed')).toBe('true');
+        expect(document.querySelector('.cm-ob-table-wrap')).toBeNull();
     });
 });
 

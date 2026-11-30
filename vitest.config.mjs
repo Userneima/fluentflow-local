@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['frontend/src/**/*.test.{js,jsx}'],
+    // A page test gets a browser-like localStorage; see the file.
+    setupFiles: ['frontend/src/test-setup.js'],
   },
 });

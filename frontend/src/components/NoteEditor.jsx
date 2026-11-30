@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {EditorState} from '@codemirror/state';
+import {Compartment, EditorState} from '@codemirror/state';
 import {EditorView, keymap} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth} from '@codemirror/commands';
 import {markdown, markdownKeymap} from '@codemirror/lang-markdown';
@@ -146,7 +146,7 @@ const ToolbarButton = ({className = 'inline-flex', disabled = false, icon, label
 // A note written with Windows line ends keeps them; any other note uses \n.
 const lineSeparatorFor = (text) => (text.includes('\r\n') ? '\r\n' : undefined);
 
-const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChange, taskId = '', apiBase = '', follow = null}) => {
+const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChange, taskId = '', apiBase = '', follow = null, viewMode = 'preview'}) => {
     const hostRef = useRef(null);
     const viewRef = useRef(null);
     const onChangeRef = useRef(onChange);
@@ -184,6 +184,31 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         try { pos = view && request?.node ? view.posAtDOM(request.node) : undefined; } catch (_) { pos = undefined; }
         setCrop({...request, pos});
     };
+    // The view the page asks for (its 预览 / 源码 switch): 预览 shows the note
+    // formatted, the line under the cursor as its markdown; 源码 shows every
+    // line as the markdown it is. Both edit the same text, so changing the
+    // view reports no edit. Kept in a compartment so the editor is not rebuilt
+    // and the undo history and caret stay.
+    const viewModeRef = useRef(viewMode);
+    viewModeRef.current = viewMode;
+    const shownViewModeRef = useRef(viewMode);
+    const previewCompartmentRef = useRef(new Compartment());
+    const livePreview = () => noteLivePreview({
+        taskId,
+        apiBase,
+        lang,
+        onCropImage: (request) => cropRequestRef.current?.(request),
+        onCellEditing: (open) => {
+            cellOpenRef.current = open;
+            setCellOpen(open);
+            onEditingChangeRef.current?.(open);
+            const view = viewRef.current;
+            const pending = pendingSourceRef.current;
+            if (open || !view || pending == null) return;
+            pendingSourceRef.current = null;
+            if (!reportedRef.current.includes(pending) && view.state.sliceDoc() !== pending) takePageCopy(view, pending);
+        },
+    });
 
     const toolbarFor = (state) => ({
         style: lineStyleOf(state),
@@ -227,22 +252,7 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
             }),
             editorTheme,
             ...(followOnRef.current ? [noteFollow({lang, onSeek: (seconds, rowId) => followRef.current?.onSeek?.(seconds, rowId)})] : []),
-            noteLivePreview({
-                taskId,
-                apiBase,
-                lang,
-                onCropImage: (request) => cropRequestRef.current?.(request),
-                onCellEditing: (open) => {
-                    cellOpenRef.current = open;
-                    setCellOpen(open);
-                    onEditingChangeRef.current?.(open);
-                    const view = viewRef.current;
-                    const pending = pendingSourceRef.current;
-                    if (open || !view || pending == null) return;
-                    pendingSourceRef.current = null;
-                    if (!reportedRef.current.includes(pending) && view.state.sliceDoc() !== pending) takePageCopy(view, pending);
-                },
-            }),
+            previewCompartmentRef.current.of(viewModeRef.current === 'source' ? [] : livePreview()),
         ];
         createStateRef.current = (text, head = 0) => EditorState.create({doc: text, selection: {anchor: head}, extensions: extensions(text)});
         const view = new EditorView({parent: hostRef.current, state: createStateRef.current(source)});
@@ -276,6 +286,23 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         // Built once per note (the page keys this component by task).
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => {
+        const view = viewRef.current;
+        if (!view || shownViewModeRef.current === viewMode) return;
+        shownViewModeRef.current = viewMode;
+        // A table cell open in 预览 is left first, so the page is not left
+        // waiting on a cell that is no longer on screen.
+        if (cellOpenRef.current) {
+            cellOpenRef.current = false;
+            setCellOpen(false);
+            onEditingChangeRef.current?.(false);
+        }
+        view.dispatch({effects: previewCompartmentRef.current.reconfigure(viewMode === 'source' ? [] : livePreview())});
+        syncFocus(view);
+        pushFollow(view);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [viewMode]);
 
     useEffect(() => {
         const view = viewRef.current;

@@ -3,7 +3,7 @@
 // loading line), and when there is no note, why and the 写笔记 button. The
 // state it shows is held by the page: editor-note-draft.js (the working copy),
 // editor-playback.js (noteFollow) and editor-note-regenerate.js.
-import {useRef} from 'react';
+import {useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import SvgIcon from '../components/SvgIcon.jsx';
 import NoteWritingProgress from '../components/NoteWritingProgress.jsx';
@@ -13,7 +13,37 @@ import NoteExplanation from '../components/NoteExplanation.jsx';
 import {FeatureHint} from '../components/FeatureHint.jsx';
 import {API_BASE} from '../app/shared.jsx';
 import {notePendingSentence} from '../lib/noteWriter.js';
-import {button, linkButton, chip, surfaceCard} from '../lib/ui.js';
+import {button, linkButton, chip, segmentGroup, segmentItem, surfaceCard} from '../lib/ui.js';
+
+// The note's view (预览 / 源码): the reader's choice, not part of the note, and
+// it stays from one note to the next.
+const NOTE_VIEW_KEY = 'fluentflow_note_view';
+const readNoteView = () => {
+    try { return localStorage.getItem(NOTE_VIEW_KEY) === 'source' ? 'source' : 'preview'; } catch (_) { return 'preview'; }
+};
+
+const NoteViewSwitch = ({lang, view, onChange}) => (
+    <div role="group" aria-label={lang === 'zh' ? '笔记视图' : 'Note view'} className={segmentGroup}>
+        <button
+            type="button"
+            aria-pressed={view === 'preview'}
+            title={lang === 'zh' ? '显示排好的笔记，正在编辑的那一行显示原文' : 'The note laid out, the line you are in as its source'}
+            onClick={() => onChange('preview')}
+            className={segmentItem(view === 'preview', 'sm')}
+        >
+            {lang === 'zh' ? '预览' : 'Preview'}
+        </button>
+        <button
+            type="button"
+            aria-pressed={view === 'source'}
+            title={lang === 'zh' ? '每一行都显示笔记的 md 原文' : 'Every line as the markdown it is'}
+            onClick={() => onChange('source')}
+            className={segmentItem(view === 'source', 'sm')}
+        >
+            {lang === 'zh' ? '源码' : 'Source'}
+        </button>
+    </div>
+);
 
 const NotePane = ({
     lang,
@@ -51,6 +81,11 @@ const NotePane = ({
         renderedSummary,
     } = noteDraft;
     const summaryRef = useRef(null);
+    const [noteView, setNoteView] = useState(readNoteView);
+    const chooseNoteView = (next) => {
+        setNoteView(next);
+        try { localStorage.setItem(NOTE_VIEW_KEY, next); } catch (_) { /* a private window keeps it for this page only */ }
+    };
     return (
         <section style={paneStyles.right} className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden xl:w-[38rem] xl:flex-none 2xl:w-[42rem] ${surfaceCard}`}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[#e4e0e0] bg-[#fbfbfb] px-4 py-3 dark:border-white/[0.12] dark:bg-white/[0.04]">
@@ -72,6 +107,7 @@ const NotePane = ({
                     </span>
                 )}
                 <div className="flex shrink-0 items-center gap-2">
+                    {hasEditableSummary && noteReady && <NoteViewSwitch lang={lang} view={noteView} onChange={chooseNoteView}/>}
                     {noteFollow.available && (
                         <FeatureHint id="note-follow" align="right" lang={lang}>
                             <button type="button" data-testid="note-follow-toggle" onClick={noteFollow.toggle} aria-pressed={noteFollow.following} className={chip(noteFollow.following)}>
@@ -124,6 +160,7 @@ const NotePane = ({
                         taskId={result?.task_id || ''}
                         apiBase={API_BASE}
                         follow={noteFollow.editorProps}
+                        viewMode={noteView}
                     />
                     {noteFollow.available && !noteFollow.following && noteFollow.activeKey && mediaPlaying && (
                         <div className="absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-[10px] shadow-[0_12px_32px_-12px_rgba(17,17,17,0.5)]">

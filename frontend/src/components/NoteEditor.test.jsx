@@ -226,6 +226,55 @@ describe('the toolbar', () => {
     });
 });
 
+describe('the note\'s view (预览 / 源码)', () => {
+    const contentText = (container) => container.querySelector('.cm-content').textContent;
+
+    it('lays the note out until the page asks for the source', () => {
+        const preview = render(<NoteEditor markdown={NOTE} onChange={vi.fn()}/>);
+        expect(preview.container.querySelector('.cm-ob-table-wrap')).toBeTruthy();
+        expect(contentText(preview.container)).toContain('第二章');
+        expect(contentText(preview.container)).not.toContain('[[#二、算力配比|第二章]]');
+
+        const source = render(<NoteEditor markdown={NOTE} viewMode="source" onChange={vi.fn()}/>);
+        expect(source.container.querySelector('.cm-ob-table-wrap')).toBeNull();
+        expect(contentText(source.container)).toContain('[[#二、算力配比|第二章]]');
+        expect(contentText(source.container)).toContain('**加粗**');
+        expect(contentText(source.container)).toContain('| 阶段 | 占比 |');
+        expect(contentText(source.container)).toContain('> [!question] 为什么是 3:1:1');
+    });
+
+    it('switches both ways without reporting an edit or losing the text', () => {
+        const onChange = vi.fn();
+        const {container, rerender} = render(<NoteEditor markdown={NOTE} viewMode="preview" onChange={onChange}/>);
+        rerender(<NoteEditor markdown={NOTE} viewMode="source" onChange={onChange}/>);
+        expect(container.querySelector('.cm-ob-table-wrap')).toBeNull();
+        expect(viewOf(container).state.doc.toString()).toBe(NOTE);
+        rerender(<NoteEditor markdown={NOTE} viewMode="preview" onChange={onChange}/>);
+        expect(container.querySelector('.cm-ob-table-wrap')).toBeTruthy();
+        expect(viewOf(container).state.doc.toString()).toBe(NOTE);
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('edits the note in the source view as it does in 预览', () => {
+        const onChange = vi.fn();
+        const {container} = render(<NoteEditor markdown={NOTE} viewMode="source" onChange={onChange}/>);
+        const view = viewOf(container);
+        const from = NOTE.indexOf('结尾。');
+        act(() => { view.dispatch({changes: {from, to: from + 3, insert: '收尾。'}, userEvent: 'input.type'}); });
+        expect(onChange.mock.calls.at(-1)[0]).toBe(NOTE.replace('结尾。', '收尾。'));
+    });
+
+    it('leaves a table cell open in 预览, so the page is not left waiting on it', () => {
+        const onEditingChange = vi.fn();
+        const {container, rerender} = render(<NoteEditor markdown={NOTE} viewMode="preview" onChange={vi.fn()} onEditingChange={onEditingChange}/>);
+        const cell = [...container.querySelectorAll('.cm-ob-table-wrap td')].find((node) => node.textContent === '研究');
+        act(() => { fireEvent.focus(cell); });
+        expect(onEditingChange).toHaveBeenLastCalledWith(true);
+        rerender(<NoteEditor markdown={NOTE} viewMode="source" onChange={vi.fn()} onEditingChange={onEditingChange}/>);
+        expect(onEditingChange).toHaveBeenLastCalledWith(false);
+    });
+});
+
 describe('a newer note from the page', () => {
     it('replaces the text and is not reported as an edit', () => {
         const onChange = vi.fn();
