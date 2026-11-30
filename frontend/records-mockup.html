@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html class="light" lang="zh">
+<head>
+    <!--
+      Dev-only page for the records mockup
+      (docs/任务卡/2026-11-30-处理记录样机.md). The dev server serves it at
+      /records-mockup.html; it is not an entry of the build (vite.local.config.mjs
+      builds frontend/local.html only), so the shipped page cannot reach it.
+
+      The theme tokens and the legacy dark patches are copied from local.html so
+      the mockup's cards look like the ones the service serves. local.html stays
+      the copy the app uses; change it there first and bring the change here.
+    -->
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>FluentFlow Local · 处理记录样机</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link href="/assets/fonts/inter.css" rel="stylesheet" />
+    <style>
+        :root {
+            --c-surface:#f8f7fb; --c-surface-dim:#e8e5e5; --c-surface-bright:#fbfbfb; --c-surface-variant:#efeeee;
+            --c-surface-container:#efeeee; --c-surface-container-low:#f4f3f3; --c-surface-container-lowest:#ffffff;
+            --c-surface-container-high:#e8e5e5; --c-surface-container-highest:#dedada; --c-surface-tint:#111111;
+            --c-on-surface:#111111; --c-on-surface-variant:#5f6368; --c-on-background:#111111; --c-background:#f8f7fb;
+            --c-outline:#858585; --c-outline-variant:#dedada;
+            --c-primary:#111111; --c-on-primary:#ffffff; --c-primary-container:#000001; --c-on-primary-container:#fefcff;
+            --c-error-container:#ffdad6; --c-on-error-container:#93000a;
+        }
+        .dark {
+            --c-surface:#111318; --c-surface-dim:#111318; --c-surface-bright:#373a3e; --c-surface-variant:#424754;
+            --c-surface-container:#1d2024; --c-surface-container-low:#191c20; --c-surface-container-lowest:#0c0e11;
+            --c-surface-container-high:#272a2e; --c-surface-container-highest:#323538; --c-surface-tint:#adc6ff;
+            --c-on-surface:#e2e2e6; --c-on-surface-variant:#c2c6d6; --c-on-background:#e2e2e6; --c-background:#111318;
+            --c-outline:#8c909f; --c-outline-variant:#424754;
+            --c-primary:#e2e2e6; --c-on-primary:#111111; --c-primary-container:#2e3134; --c-on-primary-container:#e2e2e6;
+            --c-error-container:#93000a; --c-on-error-container:#ffdad6;
+        }
+        * { scrollbar-color: rgba(17,17,17,.18) transparent; }
+        body { font-feature-settings: "cv02","cv03","cv04","tnum"; }
+        button, a, input { -webkit-tap-highlight-color: transparent; }
+        button, a { transition-property: color, background-color, border-color, box-shadow, transform, opacity; transition-duration: 180ms; transition-timing-function: ease-out; }
+        /* The app's cards are drawn with bg-white and darkened by this patch
+           (local.html); without it a dark mockup would not look like them. */
+        .dark .bg-white { background-color: #1e2024 !important; }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body">
+    <div id="root"></div>
+    <script type="module" src="/src/records-mockup.jsx"></script>
+</body>
+</html>

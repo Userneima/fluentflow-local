@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "frontend/src/local-app.jsx!",
+    "frontend/src/records-mockup.jsx!",
     "scripts/*.{js,mjs}"
   ],
   "project": [
