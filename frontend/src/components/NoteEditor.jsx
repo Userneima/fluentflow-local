@@ -4,9 +4,11 @@ import {EditorView, keymap} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth} from '@codemirror/commands';
 import {markdown, markdownKeymap} from '@codemirror/lang-markdown';
 import SvgIcon from './SvgIcon.jsx';
+import NoteImageCropDialog from './NoteImageCropDialog.jsx';
 import {noteLivePreview, syncFocus} from '../lib/noteLivePreview.js';
 import {lineStyleOf, setLineStyle, toggleInline, toggleList} from '../lib/noteEditorCommands.js';
 import {followSection, noteFollow, setNoteFollow} from '../lib/noteFollowEditor.js';
+import {findImageRange} from '../lib/noteImageCrop.js';
 import {toolbarButton} from '../lib/ui.js';
 
 // The note editor (decision 5.34): the note's markdown source edited in place,
@@ -108,8 +110,15 @@ const editorTheme = EditorView.theme({
         backgroundColor: 'var(--c-surface-container-high)', borderRadius: '4px', padding: '1px 4px',
     },
     '.cm-ob-table-src': {fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.82em'},
-    '.cm-ob-image': {display: 'block', margin: '8px 0', textIndent: '0'},
+    '.cm-ob-image': {display: 'block', position: 'relative', margin: '8px 0', textIndent: '0'},
     '.cm-ob-image img': {display: 'block', maxWidth: '100%', borderRadius: '8px'},
+    '.cm-ob-image-crop': {
+        position: 'absolute', top: '6px', right: '6px', zIndex: '2',
+        opacity: '0', pointerEvents: 'none', transition: 'opacity 0.15s',
+    },
+    '.cm-ob-image:hover .cm-ob-image-crop, .cm-ob-image:focus-within .cm-ob-image-crop': {
+        opacity: '1', pointerEvents: 'auto',
+    },
     '.cm-ob-crop': {
         display: 'block', position: 'relative', overflow: 'hidden', width: '100%', aspectRatio: '16 / 9', borderRadius: '8px',
     },
@@ -163,6 +172,17 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     const createStateRef = useRef(null);
     const [toolbar, setToolbar] = useState({style: 'p', canUndo: false, canRedo: false});
     const [cellOpen, setCellOpen] = useState(false);
+    const [crop, setCrop] = useState(null);
+    // The picture whose 「裁剪」 button was pressed: its src and alt as the note
+    // writes them, and where it sits now (the widget's node is read while the
+    // editor still holds it).
+    const cropRequestRef = useRef(null);
+    cropRequestRef.current = (request) => {
+        const view = viewRef.current;
+        let pos;
+        try { pos = view && request?.node ? view.posAtDOM(request.node) : undefined; } catch (_) { pos = undefined; }
+        setCrop({...request, pos});
+    };
 
     const toolbarFor = (state) => ({
         style: lineStyleOf(state),
@@ -209,6 +229,8 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
             noteLivePreview({
                 taskId,
                 apiBase,
+                lang,
+                onCropImage: (request) => cropRequestRef.current?.(request),
                 onCellEditing: (open) => {
                     cellOpenRef.current = open;
                     setCellOpen(open);
@@ -276,6 +298,32 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     }, [follow?.following, follow?.activeKey, follow?.revealToken, follow?.progress]);
 
     const run = (command) => { const view = viewRef.current; if (view) command(view); };
+
+    const closeCrop = () => {
+        setCrop(null);
+        viewRef.current?.focus();
+    };
+
+    // Swap only the citation that was pressed, in one step the history can
+    // undo. The picture is gone from the note already: nothing to change.
+    const applyCrop = (nextSrc) => {
+        const view = viewRef.current;
+        const request = crop;
+        setCrop(null);
+        if (!view || !request) {
+            viewRef.current?.focus();
+            return;
+        }
+        const range = findImageRange(view.state.doc.toString(), request.src, request.alt, request.pos);
+        if (range) {
+            view.dispatch({
+                changes: {from: range.from, to: range.to, insert: `![${request.alt}](${nextSrc})`},
+                userEvent: 'input',
+            });
+        }
+        view.focus();
+    };
+
     const labels = lang === 'zh'
         ? {style: '文本样式', paragraph: '正文', heading1: '一级标题', heading2: '二级标题', heading3: '三级标题', bold: '加粗', italic: '斜体', bulletList: '项目列表', orderedList: '编号列表', undo: '撤销', redo: '重做'}
         : {style: 'Text style', paragraph: 'Paragraph', heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', bold: 'Bold', italic: 'Italic', bulletList: 'Bullet list', orderedList: 'Numbered list', undo: 'Undo', redo: 'Redo'};
@@ -307,6 +355,17 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
                 <ToolbarButton className="hidden @[25rem]:inline-flex" disabled={cellOpen || !toolbar.canRedo} icon="redo" label={labels.redo} onClick={() => run((view) => { redo(view); view.focus(); })}/>
             </div>
             <div ref={hostRef} data-testid="note-editor" className="min-h-0 flex-1"/>
+            {crop ? (
+                <NoteImageCropDialog
+                    lang={lang}
+                    taskId={taskId}
+                    apiBase={apiBase}
+                    src={crop.src}
+                    alt={crop.alt}
+                    onApply={applyCrop}
+                    onClose={closeCrop}
+                />
+            ) : null}
         </div>
     );
 };

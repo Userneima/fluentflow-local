@@ -18,10 +18,14 @@
 //     until the cell is left, and the page is told a cell is open.
 //   - A note with Windows line ends keeps them when edited.
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
-import {act, cleanup, fireEvent, render} from '@testing-library/react';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {EditorView} from '@codemirror/view';
 import {undo} from '@codemirror/commands';
+
+vi.mock('../app/shared.jsx', () => ({apiFetch: vi.fn()}));
+
+import {apiFetch} from '../app/shared.jsx';
 import NoteEditor from './NoteEditor.jsx';
 
 // jsdom has no layout; CodeMirror asks for rectangles when it scrolls.
@@ -295,5 +299,68 @@ describe('line ends', () => {
         const at = crlf.indexOf('结尾。') + '结尾'.length;
         act(() => { view.dispatch({changes: {from: view.state.doc.toString().indexOf('结尾。') + '结尾'.length, insert: '了'}, userEvent: 'input.type'}); });
         expect(onChange.mock.calls.at(-1)[0]).toBe(crlf.slice(0, at) + '了' + crlf.slice(at));
+    });
+});
+
+describe('cropping a screenshot from the note', () => {
+    const IMAGE = '/jobs/t1/artifacts/frame?file=note_0001.jpg';
+    const CROP_FILE = 'note_0001_crop_ab12cd34.jpg';
+    const CROPPED = `/jobs/t1/artifacts/frame?file=${CROP_FILE}`;
+    const answer = (body) => ({ok: true, status: 200, json: async () => body});
+
+    beforeEach(() => {
+        apiFetch.mockReset();
+        apiFetch.mockImplementation((url, init) => Promise.resolve(init?.method === 'POST'
+            ? answer({ok: true, file: CROP_FILE, url: CROPPED})
+            : answer({ok: true, task_id: 't1', file: 'note_0001.jpg', url: IMAGE, width: 1280, height: 720, box: [0.1, 0.2, 0.5, 0.4]})));
+    });
+
+    const cropButtons = (container) => [...container.querySelectorAll('.cm-ob-image-crop')];
+
+    it('offers 裁剪 on a screenshot the service holds, and not on a picture from the web', () => {
+        const local = render(<NoteEditor markdown={NOTE} taskId="t1" onChange={vi.fn()}/>);
+        const buttons = cropButtons(local.container);
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0].getAttribute('aria-label')).toBe('裁剪图片');
+        cleanup();
+        const external = render(<NoteEditor markdown={'笔记\n\n![外链](https://example.com/a.png)\n'} taskId="t1" onChange={vi.fn()}/>);
+        expect(cropButtons(external.container)).toHaveLength(0);
+    });
+
+    it('confirms one crop and replaces only that citation, in one undo step', async () => {
+        const onChange = vi.fn();
+        const {container} = render(<NoteEditor markdown={NOTE} taskId="t1" onChange={onChange}/>);
+        const view = viewOf(container);
+        fireEvent.click(cropButtons(container)[0]);
+        fireEvent.click(await screen.findByRole('button', {name: '完成'}));
+        const wanted = NOTE.replace(
+            '![关键画面](/jobs/t1/artifacts/frame?file=note_0001.jpg#crop=0.1,0.2,0.5,0.4)',
+            `![关键画面](${CROPPED})`,
+        );
+        await waitFor(() => expect(view.state.doc.toString()).toBe(wanted));
+        act(() => { undo(view); });
+        expect(view.state.doc.toString()).toBe(NOTE);
+    });
+
+    it('replaces the copy whose button was pressed when the same citation appears twice', async () => {
+        const twice = [
+            '# 笔记',
+            '',
+            `![关键画面](${IMAGE})`,
+            '',
+            '中间。',
+            '',
+            `![关键画面](${IMAGE})`,
+            '',
+        ].join('\n');
+        const {container} = render(<NoteEditor markdown={twice} taskId="t1" onChange={vi.fn()}/>);
+        const view = viewOf(container);
+        const buttons = cropButtons(container);
+        expect(buttons).toHaveLength(2);
+        fireEvent.click(buttons[0]);
+        fireEvent.click(await screen.findByRole('button', {name: '完成'}));
+        const wanted = twice.replace(`![关键画面](${IMAGE})`, `![关键画面](${CROPPED})`);
+        await waitFor(() => expect(view.state.doc.toString()).toBe(wanted));
+        expect(view.state.doc.toString().match(new RegExp(IMAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))).toHaveLength(1);
     });
 });
