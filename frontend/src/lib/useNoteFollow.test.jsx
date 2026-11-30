@@ -22,6 +22,15 @@ import {createPlaybackClock} from './playbackClock.js';
 import {noteSections} from './noteFollow.js';
 import {POLL_MS, useNoteFollow} from './useNoteFollow.js';
 
+// Where the note was left (noteReadingPlace.js) is read from the browser's
+// storage, which these tests give one task at a time; the reading place
+// itself is tested there (decision 5.63).
+vi.mock('./noteReadingPlace.js', () => ({
+    noteReadingStorage: () => null,
+    readReadingPlace: vi.fn(() => null),
+}));
+import {readReadingPlace} from './noteReadingPlace.js';
+
 const NOTE = ['## 八、讨论', '', '讨论的话。', '', '## 九、决定', '', '决定的话。', '', '## 十、待办', '', '待办的话。'].join('\n');
 const hashOf = (markdown, heading) => noteSections(markdown).find((s) => s.heading === heading).bodyHash;
 const row = (id, heading, primary, others = []) => ({id, heading, level: 2, body_hash: hashOf(NOTE, heading), primary, others});
@@ -56,7 +65,10 @@ const setup = ({statuses = [READY], playingCut = true, markdown = NOTE} = {}) =>
 
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+    vi.useFakeTimers();
+    readReadingPlace.mockReturnValue(null);
+});
 afterEach(() => vi.useRealTimers());
 
 describe('useNoteFollow', () => {
@@ -112,6 +124,25 @@ describe('useNoteFollow', () => {
         act(() => result.current.resume());
         expect(result.current.following).toBe(true);
         expect(result.current.editorProps.revealToken).toBe(token + 1);
+    });
+
+    // (owner, 2026-11-30) The note opens where it was left: a note left
+    // scrolled away from the playback keeps its switch off, so it does not
+    // jump to the section playing at the restored playback time.
+    it('starts with following off for a note left scrolled away from the playback', async () => {
+        readReadingPlace.mockImplementation((storage, taskId) => (taskId === 't1' ? {line: 9, offset: -4, following: false} : null));
+        const {result} = setup();
+        await settle();
+        expect(result.current.following).toBe(false);
+    });
+
+    it('reads the place of the task it is opened on, not the one opened before', async () => {
+        readReadingPlace.mockImplementation((storage, taskId) => (taskId === 't2' ? {line: 9, offset: -4, following: false} : null));
+        const {result, rerender} = setup();
+        await settle();
+        expect(result.current.following).toBe(true);
+        act(() => rerender({taskId: 't2'}));
+        expect(result.current.following).toBe(false);
     });
 
     // (owner, 2026-11-19) Fixing words in the note stops it moving; leaving

@@ -10,6 +10,7 @@ import {noteLivePreview, syncFocus} from '../lib/noteLivePreview.js';
 import {lineStyleOf, setLineStyle, toggleInline, toggleList} from '../lib/noteEditorCommands.js';
 import {followSection, noteFollow, setNoteFollow} from '../lib/noteFollowEditor.js';
 import {findImageRange} from '../lib/noteImageCrop.js';
+import {noteReadingStorage, readReadingPlace, readingPlaceOf, scrollTopForPlace, writeReadingPlace} from '../lib/noteReadingPlace.js';
 import {toolbarButton} from '../lib/ui.js';
 
 // The note editor (decision 5.34): the note's markdown source edited in place,
@@ -29,6 +30,13 @@ import {toolbarButton} from '../lib/ui.js';
 // `onUserScroll`, so the page stops pulling the note along. Only those, not
 // every scroll event: the editor scrolls itself too (keeping its place while
 // images load, taking in a newer note), and that is not the reader.
+//
+// Where the reader left the note (decision 5.63): the line that was at the top
+// of the pane is put back when the note opens again, and kept there while the
+// editor measures and the screenshots above it load. Only a note the reader
+// scrolled themselves is written down; the follow switch kept with it is read
+// by the page (useNoteFollow), so a note left away from the playback does not
+// jump to it on opening.
 
 const calloutColors = {
     question: '236, 117, 0',
@@ -149,6 +157,12 @@ const lineSeparatorFor = (text) => (text.includes('\r\n') ? '\r\n' : undefined);
 const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChange, taskId = '', apiBase = '', follow = null, viewMode = 'preview'}) => {
     const hostRef = useRef(null);
     const viewRef = useRef(null);
+    // The reader's own place in the note (noteReadingPlace.js): the place this
+    // editor was opened at, kept in view while the editor measures and the
+    // screenshots above it load, and whether the reader has touched the note
+    // since (only then is a place written down again).
+    const keepingPlaceRef = useRef(null);
+    const readerMovedRef = useRef(false);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
     const onEditingChangeRef = useRef(onEditingChange);
@@ -224,6 +238,9 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         syncFocus(view);
         pushFollow(view);
         reportedRef.current = [];
+        // A newer note is not the place the reader left: its lines are not
+        // the same ones.
+        keepingPlaceRef.current = null;
         setToolbar(toolbarFor(view.state));
     };
 
@@ -258,6 +275,56 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         const view = new EditorView({parent: hostRef.current, state: createStateRef.current(source)});
         viewRef.current = view;
         pushFollow(view);
+        // The place the reader left this note at is put back and kept there
+        // while CodeMirror measures the lines and the screenshots above it
+        // load. A place is written down only after the reader moved the note
+        // themselves, so a note opened and left again keeps opening at the
+        // top, or where the playback is (noteReadingPlace.js).
+        const scroller = view.scrollDOM;
+        const storage = noteReadingStorage();
+        let saveTimer = 0;
+        let pictureWindow = 0;
+        const savePlace = () => {
+            if (!taskId || !readerMovedRef.current) return;
+            const place = readingPlaceOf(view);
+            if (place) writeReadingPlace(storage, taskId, {...place, following: followRef.current?.following !== false});
+        };
+        const putBack = () => {
+            const place = keepingPlaceRef.current;
+            if (!place) return;
+            const top = scrollTopForPlace(view, place);
+            if (top !== null && Math.abs(top - scroller.scrollTop) > 1) scroller.scrollTop = top;
+        };
+        const settle = (frames) => {
+            putBack();
+            if (frames > 1 && keepingPlaceRef.current) requestAnimationFrame(() => settle(frames - 1));
+        };
+        const onPictureLoad = () => {
+            if (pictureWindow && Date.now() < pictureWindow) putBack();
+        };
+        keepingPlaceRef.current = readReadingPlace(storage, taskId);
+        if (keepingPlaceRef.current) {
+            // CodeMirror measures the viewport in frames of its own; keeping
+            // the place for about a second and a half outlasts those passes
+            // without holding the note once the reader moves it.
+            requestAnimationFrame(() => settle(90));
+            pictureWindow = Date.now() + 3000;
+            scroller.addEventListener('load', onPictureLoad, true);
+        }
+        const markReaderMoved = () => {
+            readerMovedRef.current = true;
+            keepingPlaceRef.current = null;
+        };
+        const saveSoon = () => {
+            if (!readerMovedRef.current || saveTimer) return;
+            saveTimer = window.setTimeout(() => { saveTimer = 0; savePlace(); }, 300);
+        };
+        scroller.addEventListener('scroll', saveSoon, {passive: true});
+        scroller.addEventListener('wheel', markReaderMoved, {passive: true});
+        scroller.addEventListener('touchmove', markReaderMoved, {passive: true});
+        scroller.addEventListener('pointerdown', markReaderMoved);
+        view.contentDOM.addEventListener('keydown', markReaderMoved);
+        window.addEventListener('pagehide', savePlace);
         // Scrolling the note means the reader is reading elsewhere: the page
         // stops pulling the note along with the playback until they ask.
         // Typing or pressing in the text stops it only while they are in it:
@@ -275,6 +342,16 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
             view.contentDOM.addEventListener('blur', userLeft);
         }
         return () => {
+            window.removeEventListener('pagehide', savePlace);
+            scroller.removeEventListener('scroll', saveSoon);
+            scroller.removeEventListener('wheel', markReaderMoved);
+            scroller.removeEventListener('touchmove', markReaderMoved);
+            scroller.removeEventListener('pointerdown', markReaderMoved);
+            scroller.removeEventListener('load', onPictureLoad, true);
+            view.contentDOM.removeEventListener('keydown', markReaderMoved);
+            if (saveTimer) window.clearTimeout(saveTimer);
+            savePlace();
+            keepingPlaceRef.current = null;
             view.scrollDOM.removeEventListener('wheel', userScrolled);
             view.scrollDOM.removeEventListener('touchmove', userScrolled);
             view.scrollDOM.removeEventListener('pointerdown', pressed);
@@ -322,7 +399,12 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     }, [follow?.rows, follow?.activeKey, follow?.alsoKeys]);
 
     useEffect(() => {
-        if (follow?.following && follow?.activeKey) followSection(viewRef.current, follow.activeKey, follow.progress ?? 0);
+        if (follow?.following && follow?.activeKey) {
+            // The playback decides where the note is from now on; the place
+            // put back when it opened is not kept any longer.
+            keepingPlaceRef.current = null;
+            followSection(viewRef.current, follow.activeKey, follow.progress ?? 0);
+        }
     }, [follow?.following, follow?.activeKey, follow?.revealToken, follow?.progress]);
 
     const run = (command) => { const view = viewRef.current; if (view) command(view); };

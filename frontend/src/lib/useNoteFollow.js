@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {alsoAt, matchRows, normalizeRows, noteSections, rowHolds, sectionAt, spanProgress} from './noteFollow.js';
+import {noteReadingStorage, readReadingPlace} from './noteReadingPlace.js';
 
 // The editor page's side of the note following playback (decision 6.37,
 // on in every editor, decision 6.56). Reads the section times every POLL_MS while
@@ -39,7 +40,9 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
         setActiveKey(null);
         activeRef.current = null;
         setAlsoJoined('');
-        setFollowing(true);
+        // The note was left scrolled away from the playback: it opens at the
+        // reader's own place and follows again when they ask (decision 5.63).
+        setFollowing(readReadingPlace(noteReadingStorage(), taskId)?.following ?? true);
         pinnedRef.current = null;
     }, [taskId]);
 
