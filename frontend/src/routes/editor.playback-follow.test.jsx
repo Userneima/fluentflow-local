@@ -15,6 +15,8 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {EditorView} from '@codemirror/view';
+import {bodyHash} from '../lib/noteFollow.js';
 import {useState} from 'react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 
@@ -373,6 +375,54 @@ describe('following again after fixing a sentence', () => {
     });
 });
 
+// Re-hearing one doubtful sentence of a long recording (王愉超, 2026-11-30):
+// the progress bar has no small step, so going back meant picking an earlier
+// point and listening up to the sentence again. The play bar now steps back
+// and forward a few seconds from where the player is.
+describe('stepping back and forward a few seconds', () => {
+    const skip = (name) => screen.getByRole('button', {name});
+
+    it('moves back and forward from where it is', async () => {
+        const {player} = await openTextReview();
+        await playAt(player, 41);
+        fireEvent.click(skip('后退 5 秒'));
+        expect(player.currentTime).toBe(36);
+        fireEvent.click(skip('前进 5 秒'));
+        expect(player.currentTime).toBe(41);
+    });
+
+    it('does not go before the start of the recording', async () => {
+        const {player} = await openTextReview();
+        await playAt(player, 2);
+        fireEvent.click(skip('后退 5 秒'));
+        expect(player.currentTime).toBe(0);
+    });
+
+    it('takes the same step from the left and right arrows', async () => {
+        const {player} = await openTextReview();
+        await playAt(player, 41);
+        fireEvent.keyDown(document.body, {key: 'ArrowLeft'});
+        expect(player.currentTime).toBe(36);
+        fireEvent.keyDown(document.body, {key: 'ArrowRight'});
+        expect(player.currentTime).toBe(41);
+    });
+
+    it('leaves the arrows to the caret while typing in a sentence', async () => {
+        const {player} = await openTextReview();
+        await playAt(player, 41);
+        fireEvent.keyDown(sentence(3), {key: 'ArrowLeft'});
+        expect(player.currentTime).toBe(41);
+    });
+
+    it('leaves the arrows to the browser when a modifier is held', async () => {
+        const {player} = await openTextReview();
+        await playAt(player, 41);
+        fireEvent.keyDown(document.body, {key: 'ArrowLeft', metaKey: true});
+        fireEvent.keyDown(document.body, {key: 'ArrowLeft', altKey: true});
+        expect(player.currentTime).toBe(41);
+    });
+});
+
 describe('the keyboard while the caret is in a sentence', () => {
     const controls = (player, paused) => {
         Object.defineProperty(player, 'paused', {value: paused, configurable: true});
@@ -412,5 +462,104 @@ describe('the keyboard while the caret is in a sentence', () => {
         const line = container.querySelectorAll('textarea[data-transcript-segment="true"]')[3];
         fireEvent.keyDown(line, {key: 'Escape'});
         expect(player.pause).toHaveBeenCalledTimes(1);
+    });
+});
+
+// (owner, 2026-11-30) "我想要的精确跳转到这个红框部分内容的视频进度，然后确认
+// 其中存疑的部分原话是什么": a doubtful sentence of the note, selected, plays
+// from the few seconds that said it, marked in the transcript. No model call
+// and nothing stored: the transcript on the page is what it is matched against.
+describe('the original words behind a selected passage', () => {
+    const NOTE = [
+        '## 一、开场', '', '先说 AI 产品。', '',
+        '## 二、真实地去做', '',
+        '她举 GitHub 上十多万 star 的 skill Agent Search。', '',
+        '它能把小红书上点赞收藏最多的内容搜出来，而普通搜索来源宽泛，还受 GEO（存疑）这类东西影响。',
+        '',
+        '## 三、别的', '',
+        '今天下午我们一起去公园散步，天气很好。',
+        '',
+    ].join('\n');
+    const passage = '它能把小红书上点赞收藏最多的内容搜出来，而普通搜索来源宽泛';
+    const talk = () => task('t1', {
+        source_file_available: true,
+        segments: [
+            {start: 0, end: 3, text: '大家好，今天聊聊 AI 产品'},
+            {start: 3, end: 9, text: '她举 GitHub 上一个十多万 star 的 skill 叫 Agent Search'},
+            {start: 9, end: 16, text: '它能把小红书上点赞收藏最多的内容搜出来'},
+            {start: 16, end: 23, text: '而普通搜索来源宽泛，还受 GEO 这类东西影响'},
+        ],
+        summary_markdown: NOTE,
+    });
+
+    const selectInNote = (container, text) => {
+        vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({left: 100, top: 200, right: 100, bottom: 210});
+        const view = EditorView.findFromDOM(container.querySelector('.cm-editor'));
+        const at = view.state.doc.toString().indexOf(text);
+        expect(at).toBeGreaterThan(-1);
+        view.focus();
+        act(() => { view.dispatch({selection: {anchor: at, head: at + text.length}}); });
+        return view;
+    };
+
+    it('plays where the selected words were said and marks those sentences', async () => {
+        jobs.t1 = {result: talk()};
+        const scrolled = [];
+        Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.textContent); };
+        const {container} = mount('/editor?task=t1', talk());
+        await waitFor(() => expect(container.querySelector('.cm-editor')).toBeTruthy());
+        await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+
+        selectInNote(container, passage);
+        const button = container.querySelector('.cm-follow-find');
+        expect(button.hidden).toBe(false);
+        act(() => { fireEvent.click(button); });
+
+        // The sentences that said it are marked; the one before is not. The
+        // sentence being played keeps the blue of the playing line.
+        const marked = [...container.querySelectorAll('[class*="fff3cd"]')].map((node) => node.textContent);
+        expect(marked.join(' ')).toContain('GEO');
+        expect(marked.join(' ')).not.toContain('Agent Search');
+        expect([...container.querySelectorAll('[class*="e3e9ff"]')].map((node) => node.textContent).join(' ')).toContain('小红书上点赞收藏');
+        // And the transcript was brought to them.
+        expect(scrolled.length).toBeGreaterThan(0);
+        expect(scrolled.at(-1)).toContain('小红书上点赞收藏');
+        // The note itself is untouched.
+        expect(container.querySelector('.cm-editor').textContent).toContain('存疑');
+    });
+
+    it('says so when the recording does not say anything like the passage', async () => {
+        jobs.t1 = {result: talk()};
+        const {container} = mount('/editor?task=t1', talk());
+        await waitFor(() => expect(container.querySelector('.cm-editor')).toBeTruthy());
+        selectInNote(container, '今天下午我们一起去公园散步');
+        act(() => { fireEvent.click(container.querySelector('.cm-follow-find')); });
+        expect(screen.getByText('转录里没找到和这段对得上的原话。')).toBeTruthy();
+    });
+});
+
+// (owner, 2026-11-30) Clicking a section's time in the note while paused left
+// the transcript where it was, so the words had to be looked for by hand.
+describe('a note section time brings the transcript along while paused', () => {
+    it('scrolls the transcript to the sentence the section starts at', async () => {
+        const note = '## 二、真实地去做\n\n她举 GitHub 上十多万 star 的 skill Agent Search。\n';
+        const t = task('t1', {
+            source_file_available: true,
+            segments: [
+                {start: 0, end: 3, text: '大家好，今天聊聊 AI 产品'},
+                {start: 3, end: 9, text: '她举 GitHub 上一个十多万 star 的 skill 叫 Agent Search'},
+                {start: 9, end: 16, text: '它能把小红书上点赞收藏最多的内容搜出来'},
+            ],
+            summary_markdown: note,
+        });
+        jobs.t1 = {result: t};
+        sectionTimes = {state: 'ready', sections: [{id: 'a', heading: '二、真实地去做', level: 2, body_hash: bodyHash('她举 GitHub 上十多万 star 的 skill Agent Search。'), primary: [9, 16], others: []}], missing: 0, executor: 'fluentflow', wanted: true, timeline: 'source', error: null, aligned_at: null};
+        const scrolled = [];
+        Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.textContent); };
+        const {container} = mount('/editor?task=t1', t);
+        await waitFor(() => expect(container.querySelectorAll('.cm-follow-time').length).toBe(1));
+        act(() => { fireEvent.click(container.querySelector('.cm-follow-time')); });
+        await waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
+        expect(scrolled.at(-1)).toContain('小红书上点赞收藏');
     });
 });

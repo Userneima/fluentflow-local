@@ -29,7 +29,7 @@
 //     its own row, and a new heading with an old heading's text does not take
 //     its time.
 
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render} from '@testing-library/react';
 import {EditorView} from '@codemirror/view';
 import NoteEditor from './NoteEditor.jsx';
@@ -94,7 +94,7 @@ const followScroller = () => {
 
 const renderNote = (props = {}) => {
     const onChange = vi.fn();
-    const follow = {rows: ROWS, activeKey: null, following: true, revealToken: 0, onSeek: vi.fn(), onUserScroll: vi.fn(), onUserEdit: vi.fn(), onEditLeave: vi.fn(), ...props};
+    const follow = {rows: ROWS, activeKey: null, following: true, revealToken: 0, onSeek: vi.fn(), onFindOriginal: vi.fn(), canFind: true, onUserScroll: vi.fn(), onUserEdit: vi.fn(), onEditLeave: vi.fn(), ...props};
     const view = render(<NoteEditor markdown={NOTE} onChange={onChange} follow={follow}/>);
     const rerender = (next) => view.rerender(<NoteEditor markdown={next.markdown || NOTE} onChange={onChange} follow={{...follow, ...next}}/>);
     return {...view, onChange, follow, rerender};
@@ -358,6 +358,58 @@ describe('fact checks are not on the timeline', () => {
     it('scrolls to the spoken point instead of the share of the whole section', () => {
         const want = followScrollTop({sectionTop: 0, sectionBottom: 4000, top: 0, height: 800, progress: 0.5, talkedAt: 1000});
         expect(want).toBe(800);
+    });
+});
+
+// (owner, 2026-11-30) A doubtful sentence can be checked against the original:
+// selecting it offers 「看原话」, which hands the words and the section they
+// sit in to the page, which finds and plays the stretch and marks it in the
+// transcript. The note itself is never changed.
+describe('«看原话» beside a selection', () => {
+    // jsdom lays nothing out: give the selection a place on the screen.
+    beforeEach(() => {
+        vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({left: 120, top: 240, right: 120, bottom: 254});
+    });
+
+    const select = (container, text) => {
+        const view = EditorView.findFromDOM(container.querySelector('.cm-editor'));
+        const at = view.state.doc.toString().indexOf(text);
+        view.focus();
+        act(() => { view.dispatch({selection: {anchor: at, head: at + text.length}}); });
+        return view;
+    };
+
+    it('offers the button for a selection and hands over the words with their section', () => {
+        const {container, follow, onChange} = renderNote();
+        expect(container.querySelector('.cm-follow-find').hidden).toBe(true);
+
+        select(container, '稳定。');
+        const button = container.querySelector('.cm-follow-find');
+        expect(button.hidden).toBe(false);
+        expect(button.textContent).toBe('看原话');
+
+        act(() => { fireEvent.click(button); });
+        expect(follow.onFindOriginal).toHaveBeenCalledWith('稳定。', [[161, 196]]);
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('takes the nearest heading above the selection, not the one below it', () => {
+        const {container, follow} = renderNote();
+        select(container, '两周一个 Sprint。');
+        act(() => { fireEvent.click(container.querySelector('.cm-follow-find')); });
+        expect(follow.onFindOriginal).toHaveBeenCalledWith('两周一个 Sprint。', [[826, 950], [571, 652]]);
+    });
+
+    it('is not offered with nothing selected, or when there is no transcript to search', () => {
+        const {container} = renderNote();
+        const view = EditorView.findFromDOM(container.querySelector('.cm-editor'));
+        view.focus();
+        act(() => { view.dispatch({selection: {anchor: 3}}); });
+        expect(container.querySelector('.cm-follow-find').hidden).toBe(true);
+
+        const second = renderNote({canFind: false});
+        select(second.container, '稳定。');
+        expect(second.container.querySelector('.cm-follow-find').hidden).toBe(true);
     });
 });
 });

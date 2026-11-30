@@ -21,7 +21,7 @@ export const POLL_MS = 20000;
 export const PROGRESS_STEPS = 50;
 const ASK = new Set(['missing', 'partial', 'failed']);
 
-export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut, hasMedia, clock, apiFetch, apiBase, seek}) => {
+export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut, hasMedia, clock, apiFetch, apiBase, seek, onFindOriginal, canFind}) => {
     const [table, setTable] = useState(null);
     const [following, setFollowing] = useState(true);
     const [activeKey, setActiveKey] = useState(null);
@@ -166,6 +166,6 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
         alsoKeys,
         toggle: () => (following ? pause() : resume()),
         resume,
-        editorProps: enabled ? {rows, activeKey, alsoKeys, following, revealToken, progress, onSeek: seekSection, onUserScroll: pause, onUserEdit: pauseForEdit, onEditLeave: leaveEdit} : null,
+        editorProps: enabled ? {rows, activeKey, alsoKeys, following, revealToken, progress, onSeek: seekSection, onFindOriginal, canFind, onUserScroll: pause, onUserEdit: pauseForEdit, onEditLeave: leaveEdit} : null,
     };
 };

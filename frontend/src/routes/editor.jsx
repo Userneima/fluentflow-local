@@ -152,6 +152,8 @@ const Editor = () => {
         summaryMarkdownForEditor,
         summaryResultKey,
         playingCutVersion,
+        showToast,
+        lang,
     });
     const {seekToSegment, noteFollow, mediaPlaying, activeReviewMode} = playback;
 

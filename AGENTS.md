@@ -46,6 +46,7 @@ exists and that no other file judges whether a task is still busy.
 - How the page calls the service and who it is to it (client id, access token and their cookies, `apiFetch`): `frontend/src/app/apiConfig.js`; `shared.jsx` re-exports it
 - The address of a task's page (note and playback) given to agents as `page_url`: `backend/routers/agent_v1/common.py` (`_page_url`)
 - The agent routes (`/agent/v1`): `backend/routers/agent_v1/`, one module per group of routes, mounted in path-matching order by `backend/routers/local_agent.py`; what they share, and which names tests replace on `common` rather than on a route module, is in `common.py`'s docstring
+- Where in the recording a selected passage of the note was said (「看原话」), and the note section whose stretch it searches: `frontend/src/lib/passageMatch.js`, `noteFollowEditor.js` (`sectionSpansAt`)
 - What to cut, read from the whole timeline: `backend/core/survey_cut.py`
 - Whether the cut report still asks the user about a judge's places (closing its reminders is offered once he kept agreeing with that judge, and done only on his answer, kept in the config as `cut_judge_reminders`), for the list, the page and agents: `backend/core/cut_trust.py`
 - Which model judges the cut: `backend/core/cut_judge.py`; the user's agent judging it: `backend/core/agent_cut.py` (and whether an agent's submission is cut at all, `cut=false`: `cut_declined`)

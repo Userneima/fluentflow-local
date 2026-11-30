@@ -21,6 +21,9 @@ export const SIZES_ITSELF = textareaSizesItself();
 // The rows have no CSS transitions: a mode switch restyles every row, and
 // transitions there fired about 28,000 transitionend events per switch.
 const OFFSCREEN_SKIP = {contentVisibility: 'auto', containIntrinsicSize: 'auto 3rem'};
+// The sentences that said the note's selected passage (「看原话」): read as a
+// find-in-page hit, so they are not taken for the sentence playing (blue).
+const FOUND = 'bg-[#fff3cd] dark:bg-[#f59e0b]/[0.18]';
 
 const SentenceTime = memo(({seg, active, layout = '', onSeek, children}) => (
     <button type="button" onClick={() => onSeek(seg)} className={`${layout} ${timestampButton(active)}`}>
@@ -29,11 +32,11 @@ const SentenceTime = memo(({seg, active, layout = '', onSeek, children}) => (
 ));
 
 // One sentence per line, for video review next to the player.
-export const TranscriptLine = memo(({index, seg, active, onSeek, onEdit, onFocusLine, registerNode}) => (
+export const TranscriptLine = memo(({index, seg, active, found, onSeek, onEdit, onFocusLine, registerNode}) => (
     <div
         ref={(node) => registerNode(index, node)}
         style={OFFSCREEN_SKIP}
-        className={`grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 px-1 py-2 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.08]' : 'hover:bg-white/70 dark:hover:bg-white/[0.04]'}`}
+        className={`grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 px-1 py-2 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.08]' : found ? FOUND : 'hover:bg-white/70 dark:hover:bg-white/[0.04]'}`}
     >
         <SentenceTime
             seg={seg}
@@ -56,13 +59,13 @@ export const TranscriptLine = memo(({index, seg, active, onSeek, onEdit, onFocus
     </div>
 ));
 
-export const BilingualLine = memo(({index, seg, active, review, onSeek, registerNode}) => (
+export const BilingualLine = memo(({index, seg, active, found, review, onSeek, registerNode}) => (
     <div
         ref={(node) => registerNode(index, node)}
         style={OFFSCREEN_SKIP}
         className={review
-            ? `grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 px-1 py-2 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.08]' : 'hover:bg-white/70 dark:hover:bg-white/[0.04]'}`
-            : `grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 rounded-[12px] px-3 py-2.5 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.1]' : 'hover:bg-[#f8f7fb] dark:hover:bg-white/[0.06]'}`}
+            ? `grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 px-1 py-2 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.08]' : found ? FOUND : 'hover:bg-white/70 dark:hover:bg-white/[0.04]'}`
+            : `grid grid-cols-[64px_minmax(0,1fr)] items-start gap-3 rounded-[12px] px-3 py-2.5 ${active ? 'bg-[#eef2ff] dark:bg-white/[0.1]' : found ? FOUND : 'hover:bg-[#f8f7fb] dark:hover:bg-white/[0.06]'}`}
     >
         <SentenceTime
             seg={seg}
@@ -100,7 +103,7 @@ export const BilingualLine = memo(({index, seg, active, review, onSeek, register
 // other text for this sentence came from elsewhere (the version the service
 // holds, after a save was refused) and replaces what is shown, and the sentence
 // is left, so the old text cannot be typed on and saved over it.
-const EditableSegment = memo(({index, text, active, onEdit, onFocusSegment, registerNode}) => {
+const EditableSegment = memo(({index, text, active, found, onEdit, onFocusSegment, registerNode}) => {
     const nodeRef = useRef(null);
     const typedRef = useRef([]);
     useLayoutEffect(() => {
@@ -141,7 +144,7 @@ const EditableSegment = memo(({index, text, active, onEdit, onFocusSegment, regi
             onInput={(e) => report(e.currentTarget)}
             onFocus={() => { typedRef.current = []; onFocusSegment(index); }}
             onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-            className={`rounded-[4px] px-[1px] outline-none empty:inline-block empty:min-w-[1em] empty:bg-[#f3f2f6] focus:bg-[#eef2ff] dark:focus:bg-white/[0.1] ${active ? 'bg-[#e3e9ff] dark:bg-white/[0.14]' : 'hover:bg-[#f3f2f6] dark:hover:bg-white/[0.06]'}`}
+            className={`rounded-[4px] px-[1px] outline-none empty:inline-block empty:min-w-[1em] empty:bg-[#f3f2f6] focus:bg-[#eef2ff] dark:focus:bg-white/[0.1] ${active ? 'bg-[#e3e9ff] dark:bg-white/[0.14]' : found ? FOUND : 'hover:bg-[#f3f2f6] dark:hover:bg-white/[0.06]'}`}
         />
     );
 });
@@ -150,12 +153,13 @@ const EditableSegment = memo(({index, text, active, onEdit, onFocusSegment, regi
 // enters or leaves it.
 const sameParagraph = (prev, next) => (
     prev.activeIndex === next.activeIndex
+    && prev.foundRange === next.foundRange
     && prev.paragraph.label === next.paragraph.label
     && prev.paragraph.start === next.paragraph.start
     && prev.paragraph.indices.length === next.paragraph.indices.length
     && prev.paragraph.indices.every((index, k) => index === next.paragraph.indices[k] && prev.segments[index] === next.segments[index])
 );
-export const TranscriptParagraph = memo(({paragraph, segments, activeIndex, onSeek, onEdit, onFocusSegment, registerNode}) => (
+export const TranscriptParagraph = memo(({paragraph, segments, activeIndex, foundRange, onSeek, onEdit, onFocusSegment, registerNode}) => (
     <div data-testid="transcript-paragraph" style={OFFSCREEN_SKIP} className="rounded-[12px] px-3 py-2.5 hover:bg-[#fbfbfd] dark:hover:bg-white/[0.03]">
         <div className="mb-1 flex items-baseline gap-2">
             {paragraph.label && (
@@ -177,6 +181,7 @@ export const TranscriptParagraph = memo(({paragraph, segments, activeIndex, onSe
                         index={index}
                         text={segments[index]?.text || ''}
                         active={index === activeIndex}
+                        found={!!foundRange && Number(segments[index]?.start) >= foundRange.start && Number(segments[index]?.start) <= foundRange.end}
                         onEdit={onEdit}
                         onFocusSegment={onFocusSegment}
                         registerNode={registerNode}

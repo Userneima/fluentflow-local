@@ -1,5 +1,5 @@
 import {StateEffect, StateField} from '@codemirror/state';
-import {Decoration, EditorView, WidgetType} from '@codemirror/view';
+import {Decoration, EditorView, ViewPlugin, WidgetType} from '@codemirror/view';
 import {fmtElapsed} from './format.js';
 import {matchRows, noteSections} from './noteFollow.js';
 
@@ -7,6 +7,10 @@ import {matchRows, noteSections} from './noteFollow.js';
 // each heading the service matched to the recording, and the section playing
 // now marked. Both are decorations: the markdown is never touched, so nothing
 // here can make the note look changed or be saved (decisions 6.27, 6.30).
+//
+// Selecting a sentence offers 「看原话」 (owner, 2026-11-30): the page then
+// finds where inside the section's stretch the words were said, plays from
+// there and marks those sentences of the transcript (lib/passageMatch.js).
 
 export const setNoteFollow = StateEffect.define();
 
@@ -110,6 +114,121 @@ export const followTheme = EditorView.theme({
     },
     '.cm-follow-time:hover': {color: '#3B82F6', borderColor: 'rgba(59, 130, 246, 0.5)'},
     '.cm-follow-active-heading .cm-follow-time': {color: '#3B82F6', borderColor: 'rgba(59, 130, 246, 0.5)'},
+    // The button beside a selection that asks for the original words.
+    '.cm-follow-find': {
+        position: 'fixed', zIndex: '30', height: '26px', padding: '0 10px', borderRadius: '8px',
+        border: '1px solid var(--c-outline-variant)', backgroundColor: 'var(--c-surface-container-lowest)',
+        color: 'var(--c-on-surface)', boxShadow: '0 10px 24px -16px rgba(17,17,17,0.55)',
+        fontFamily: 'inherit', fontSize: '12px', fontWeight: '700', lineHeight: '24px', cursor: 'pointer',
+        whiteSpace: 'nowrap',
+    },
+    '.cm-follow-find:hover': {borderColor: 'rgba(59, 130, 246, 0.5)', color: '#3B82F6'},
+});
+
+// The stretches of the recording the section around `pos` came from: its row's
+// main stretch and the others, or null when the section has no time (the page
+// then looks in the whole transcript).
+export const sectionSpansAt = (state, pos) => {
+    const sections = noteSections(state.doc.toString());
+    const line = state.doc.lineAt(pos).number;
+    let found = null;
+    for (const section of sections) {
+        if (section.line > line) break;
+        found = section;
+    }
+    if (!found) return null;
+    const row = matchRows(state.field(followField)?.rows || [], sections).get(found.index);
+    return row ? [row.primary, ...(row.others || [])] : null;
+};
+
+// 「看原话」 beside the selection: the page locates the words and plays from
+// there. Only while the reader has a selection in the note and a recording is
+// on the page; it never edits the note.
+const findBubble = (context) => ViewPlugin.fromClass(class {
+    constructor(view) {
+        this.view = view;
+        this.button = document.createElement('button');
+        this.button.type = 'button';
+        this.button.className = 'cm-follow-find';
+        this.button.hidden = true;
+        this.button.textContent = context.lang === 'zh' ? '看原话' : 'Find the words';
+        this.button.title = context.lang === 'zh'
+            ? '跳到录像里说这段话的地方，并在转录里标出来'
+            : 'Play where these words were said, marked in the transcript';
+        this.button.setAttribute('aria-label', this.button.title);
+        // Hidden after it was used until another selection is made, so it does
+        // not come back over the note on the next redraw.
+        this.dismissed = false;
+        // Pressing it must not take the selection or the focus away.
+        this.button.addEventListener('mousedown', (event) => event.preventDefault());
+        this.button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.find();
+        });
+        this.reposition = () => this.place();
+        view.dom.appendChild(this.button);
+        view.scrollDOM.addEventListener('scroll', this.reposition, {passive: true});
+        window.addEventListener('scroll', this.reposition, true);
+        window.addEventListener('resize', this.reposition);
+        this.place();
+    }
+
+    update(update) {
+        if (update.selectionSet) this.dismissed = false;
+        if (update.selectionSet || update.focusChanged || update.docChanged || update.viewportChanged) this.place();
+    }
+
+    place(retry = true) {
+        const view = this.view;
+        const selection = view.state.selection.main;
+        if (selection.empty) { this.dismissed = false; return this.hide(); }
+        if (this.dismissed || !view.hasFocus || !context.canFind?.()) return this.hide();
+        // Above where the selection starts: the lines under the button are the
+        // ones the reader just marked, and the text above them has been read.
+        let coords = null;
+        try { coords = view.coordsAtPos(selection.from); } catch (_) { coords = null; }
+        if (!coords) {
+            // Right after a scroll or a drag the editor may not have measured
+            // where the caret is yet; once more when it has.
+            this.hide();
+            if (retry) {
+                window.clearTimeout(this.timer);
+                this.timer = window.setTimeout(() => this.place(false), 120);
+            }
+            return;
+        }
+        this.button.hidden = false;
+        const width = this.button.offsetWidth || 70;
+        const height = this.button.offsetHeight || 26;
+        const left = Math.max(8, Math.min(coords.left, window.innerWidth - width - 8));
+        const above = coords.top - height - 10;
+        this.button.style.left = `${left}px`;
+        this.button.style.top = `${above >= 8 ? above : coords.bottom + 8}px`;
+    }
+
+    hide() {
+        this.button.hidden = true;
+    }
+
+    find() {
+        const view = this.view;
+        const selection = view.state.selection.main;
+        if (selection.empty) return;
+        const text = view.state.sliceDoc(selection.from, selection.to).trim();
+        if (!text) return;
+        this.dismissed = true;
+        this.hide();
+        context.onFindOriginal?.(text, sectionSpansAt(view.state, selection.from));
+    }
+
+    destroy() {
+        window.clearTimeout(this.timer);
+        this.view.scrollDOM.removeEventListener('scroll', this.reposition);
+        window.removeEventListener('scroll', this.reposition, true);
+        window.removeEventListener('resize', this.reposition);
+        this.button.remove();
+    }
 });
 
 // `context.onSeek(seconds, rowId)` is called when a time is clicked. Read through a
@@ -123,7 +242,7 @@ export const noteFollow = (context = {}) => {
         },
         provide: (field) => EditorView.decorations.from(field),
     });
-    return [followField, decorations, followTheme];
+    return [followField, decorations, followTheme, findBubble(context)];
 };
 
 // Keep the part of the section with row `rowId` that is being talked about in

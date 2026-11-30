@@ -268,7 +268,12 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
                 if (update.docChanged || update.selectionSet) setToolbar(toolbarFor(update.state));
             }),
             editorTheme,
-            ...(followOnRef.current ? [noteFollow({lang, onSeek: (seconds, rowId) => followRef.current?.onSeek?.(seconds, rowId)})] : []),
+            ...(followOnRef.current ? [noteFollow({
+                lang,
+                onSeek: (seconds, rowId) => followRef.current?.onSeek?.(seconds, rowId),
+                onFindOriginal: (text, spans) => followRef.current?.onFindOriginal?.(text, spans),
+                canFind: () => !!followRef.current?.canFind,
+            })] : []),
             previewCompartmentRef.current.of(viewModeRef.current === 'source' ? [] : livePreview()),
         ];
         createStateRef.current = (text, head = 0) => EditorState.create({doc: text, selection: {anchor: head}, extensions: extensions(text)});

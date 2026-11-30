@@ -8,9 +8,11 @@ import SvgIcon from '../components/SvgIcon.jsx';
 import PlaybackSpeedMenu from '../components/PlaybackSpeedMenu.jsx';
 import {FeatureHint} from '../components/FeatureHint.jsx';
 import {fmtTime} from '../app/shared.jsx';
+import {fmtDuration} from '../lib/format.js';
 import {usePlaybackTime} from '../lib/playbackClock.js';
 import {button, iconButton, segmentGroup, segmentItem, chip, surfaceCard} from '../lib/ui.js';
 import {BilingualLine, TranscriptLine, TranscriptParagraph} from './editor-transcript-rows.jsx';
+import {SKIP_SECONDS} from './editor-playback.js';
 
 // The clock and the progress bar: the only parts of the page that follow the
 // player every tick.
@@ -81,6 +83,7 @@ const TranscriptPane = ({
         updateMediaCurrentTime,
         restoreMediaPosition,
         seekMediaTo,
+        skipMediaBy,
         pauseFollowing,
         resumeFollowing,
         switchReviewMode,
@@ -92,7 +95,12 @@ const TranscriptPane = ({
         togglePlayback,
         leaveSentence,
         sentenceKeys,
+        foundRange,
     } = playback;
+    // The buttons say the step they take; the number lives in SKIP_SECONDS.
+    const backLabel = lang === 'zh' ? `后退 ${fmtDuration(SKIP_SECONDS, lang)}` : `Back ${fmtDuration(SKIP_SECONDS, lang)}`;
+    const forwardLabel = lang === 'zh' ? `前进 ${fmtDuration(SKIP_SECONDS, lang)}` : `Forward ${fmtDuration(SKIP_SECONDS, lang)}`;
+    const inFound = (seg) => !!foundRange && Number(seg?.start) >= foundRange.start && Number(seg.start) <= foundRange.end;
     const {mediaUrl, mediaLoading, mediaError, cutFileMissing, playbackProblem} = media;
     const followSwitch = (
         <button type="button" data-testid="transcript-follow-switch" onClick={followPlayback ? pauseFollowing : resumeFollowing} aria-pressed={followPlayback} className={chip(followPlayback)}>
@@ -238,20 +246,21 @@ const TranscriptPane = ({
         >
             <div className={shouldShowVideoReview ? 'divide-y divide-[#e4e0e0] dark:divide-white/[0.08]' : 'space-y-1.5'}>
         {visibleTranscriptView === 'bilingual' && bilingualTranscriptSegments.length > 0 ? bilingualTranscriptSegments.map((seg,i) => (
-            <BilingualLine key={`bilingual-${i}`} index={i} seg={seg} active={i===activeSegmentIndex && !!mediaUrl} review={shouldShowVideoReview} onSeek={seekRow} registerNode={registerRow}/>
+            <BilingualLine key={`bilingual-${i}`} index={i} seg={seg} active={i===activeSegmentIndex && !!mediaUrl} found={inFound(seg)} review={shouldShowVideoReview} onSeek={seekRow} registerNode={registerRow}/>
         )) : segments.length > 0 && !shouldShowVideoReview ? transcriptParagraphs.map((paragraph) => (
             <TranscriptParagraph
                 key={paragraph.indices[0]}
                 paragraph={paragraph}
                 segments={segments}
                 activeIndex={mediaUrl && paragraph.indices.includes(activeSegmentIndex) ? activeSegmentIndex : -1}
+                foundRange={foundRange}
                 onSeek={seekRow}
                 onEdit={editRow}
                 onFocusSegment={focusSentence}
                 registerNode={registerRow}
             />
         )) : segments.length > 0 ? segments.map((seg,i) => (
-            <TranscriptLine key={i} index={i} seg={seg} active={i===activeSegmentIndex && !!mediaUrl} onSeek={seekRow} onEdit={editRow} onFocusLine={stopFollowing} registerNode={registerRow}/>
+            <TranscriptLine key={i} index={i} seg={seg} active={i===activeSegmentIndex && !!mediaUrl} found={inFound(seg)} onSeek={seekRow} onEdit={editRow} onFocusLine={stopFollowing} registerNode={registerRow}/>
             )) : isTranscriptHydrationPending ? (
                 <div className="flex min-h-[320px] items-center justify-center rounded-[12px] border border-dashed border-outline-variant bg-surface-container-low px-4 py-8 text-center">
                     <div className="max-w-[28rem]">
@@ -306,9 +315,20 @@ const TranscriptPane = ({
             <div className="border-t border-[#e4e0e0] bg-[#fbfbfb]/90 p-4 dark:border-white/[0.12] dark:bg-white/[0.04]">
                 {mediaUrl ? (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
-                            <button type="button" onClick={togglePlayback} aria-label={mediaPlaying ? (lang === 'zh' ? '暂停' : 'Pause') : (lang === 'zh' ? '播放' : 'Play')} title={mediaPlaying ? (lang === 'zh' ? '暂停' : 'Pause') : (lang === 'zh' ? '播放' : 'Play')} className={iconButton('primary', 'md')}>
-                                <SvgIcon name={mediaPlaying ? 'pause' : 'play_arrow'} className="text-lg"/>
-                            </button>
+                            {/* Back, play, forward stay together when the row wraps.
+                                -5s / +5s is all a reader needs on the bar; the
+                                tooltip and the screen-reader name say it in words. */}
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <button type="button" onClick={() => skipMediaBy(-SKIP_SECONDS)} aria-label={backLabel} title={backLabel} className={button('secondary', 'md')}>
+                                    -5s
+                                </button>
+                                <button type="button" onClick={togglePlayback} aria-label={mediaPlaying ? (lang === 'zh' ? '暂停' : 'Pause') : (lang === 'zh' ? '播放' : 'Play')} title={mediaPlaying ? (lang === 'zh' ? '暂停' : 'Pause') : (lang === 'zh' ? '播放' : 'Play')} className={iconButton('primary', 'md')}>
+                                    <SvgIcon name={mediaPlaying ? 'pause' : 'play_arrow'} className="text-lg"/>
+                                </button>
+                                <button type="button" onClick={() => skipMediaBy(SKIP_SECONDS)} aria-label={forwardLabel} title={forwardLabel} className={button('secondary', 'md')}>
+                                    +5s
+                                </button>
+                            </div>
                             {/* Which of the two files is playing. Both exist for a
                                 cut task and they are different lengths, so leaving
                                 this out makes the timeline unexplainable. */}

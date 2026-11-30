@@ -8,9 +8,17 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {API_BASE, apiFetch} from '../app/shared.jsx';
 import {createPlaybackClock} from '../lib/playbackClock.js';
+import {findPassage} from '../lib/passageMatch.js';
 import {useNoteFollow} from '../lib/useNoteFollow.js';
 import {findSegmentAt, shouldKeepVideoReviewMounted, sizeTextareas} from './editor-helpers.js';
 import {SIZES_ITSELF} from './editor-transcript-rows.jsx';
+
+// How far the play bar's 后退 / 前进 buttons move. A doubtful sentence is a few
+// seconds long, and in a long recording there is no small step on the progress
+// bar: the only way back was to pick an earlier point and listen up to it
+// again (王愉超, 2026-11-30). The buttons on the bar say -5s and +5s; change
+// that text and this number together.
+export const SKIP_SECONDS = 5;
 
 export const usePlaybackFollow = ({
     result,
@@ -28,6 +36,8 @@ export const usePlaybackFollow = ({
     summaryMarkdownForEditor,
     summaryResultKey,
     playingCutVersion,
+    showToast,
+    lang,
 }) => {
     const playbackSaveRef = useRef(0);
     const playbackClockRef = useRef(null);
@@ -53,6 +63,12 @@ export const usePlaybackFollow = ({
     // The sentence playing now, worked out on each tick of the player but
     // stored only when it changes, so the page re-renders once per sentence.
     const [activeSegmentIndex, setActiveSegmentIndex] = useState(-1);
+    // Set while following is off only because the caret went into a sentence:
+    // leaving the sentence then follows again (evaluation 2026-11-19).
+    const revealPendingRef = useRef(false);
+    // The sentences that said the note's selected passage (2026-11-30): marked
+    // in the transcript, by their times, until the reader seeks elsewhere.
+    const [foundRange, setFoundRange] = useState(null);
     useEffect(() => {
         const follow = (time) => {
             const index = findSegmentAt(visibleTranscriptSegments, time);
@@ -95,14 +111,94 @@ export const usePlaybackFollow = ({
         } catch(_) {}
         updateMediaCurrentTime(media.currentTime || 0, {persist: false});
     }, [durSec, playbackMemoryKey, updateMediaCurrentTime]);
-    const seekMediaTo = useCallback((time, {follow=true}={}) => {
+    // Rows off screen are laid out at a placeholder height (content-visibility),
+    // so one scroll into view of a sentence far down lands short and has to be
+    // brought to the middle over the next frames, as switching to video review
+    // does below.
+    const centerInList = (node) => {
+        const box = transcriptScrollRef.current;
+        if (!node || !box) return;
+        node.scrollIntoView({block: 'center', behavior: 'smooth'});
+        let frame = 0;
+        const settle = () => {
+            if (!node.isConnected) return;
+            const outer = box.getBoundingClientRect();
+            const rect = node.getBoundingClientRect();
+            const offset = (rect.top + rect.height / 2) - (outer.top + outer.height / 2);
+            if (Math.abs(offset) > 2) box.scrollTop += offset;
+            frame += 1;
+            if (frame < 12) requestAnimationFrame(settle);
+        };
+        requestAnimationFrame(settle);
+    };
+    const seekMediaTo = useCallback((time, {follow=true, keepFound=false}={}) => {
         const media = mediaRef.current;
         const duration = playbackDuration || media?.duration || 0;
         const next = Math.max(0, Math.min(Number(time) || 0, duration || Number(time) || 0));
+        if (!keepFound) setFoundRange(null);
         if (media) media.currentTime = next;
         updateMediaCurrentTime(next, {duration, force: true});
-        if (follow) setFollowPlayback(true);
+        // A seek is also a request to see where it landed: bring the sentence
+        // playing into view, paused or not (owner, 2026-11-30: clicking a
+        // note's time left the transcript where it was).
+        if (follow) {
+            revealPendingRef.current = true;
+            setFollowPlayback(true);
+        }
     }, [playbackDuration, updateMediaCurrentTime]);
+
+    // 后退 / 前进 the play bar's step, from where it is now. Following is left
+    // as it is: hearing a sentence again is not a request to pull the reader
+    // back to it, and while following the new sentence comes into view anyway.
+    const skipMediaBy = useCallback((delta) => {
+        const media = mediaRef.current;
+        const current = media && Number.isFinite(media.currentTime) ? media.currentTime : playbackClock.get();
+        seekMediaTo((Number(current) || 0) + delta, {follow: false});
+    }, [playbackClock, seekMediaTo]);
+
+    // The left and right arrows take the same step as the bar's -5s / +5s, the
+    // way a player's own keyboard controls do (王愉超, 2026-11-30). Left alone
+    // where arrows mean something else: in the transcript's boxes and the note
+    // (they move the caret), on the video's own controls, and in a menu or
+    // dialog. A modifier is left to the browser.
+    useEffect(() => {
+        const meansSomethingElse = (target) => target instanceof Element
+            && !!target.closest('input, textarea, select, video, [contenteditable], [role="menu"], [role="dialog"]');
+        const onKeyDown = (event) => {
+            if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            if (meansSomethingElse(event.target) || !mediaRef.current) return;
+            event.preventDefault();
+            skipMediaBy(event.key === 'ArrowLeft' ? -SKIP_SECONDS : SKIP_SECONDS);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [skipMediaBy]);
+
+    // 「看原话」: where in the section's stretch the selected words were said.
+    // Plays from there and marks those sentences in the transcript; the note
+    // and the transcript scroll along as they do for any seek. Nothing is
+    // stored: it is worked out from the transcript on the page.
+    const findOriginal = useCallback((passage, spans) => {
+        const found = findPassage(passage, segments, spans);
+        if (!found) {
+            showToast?.(lang === 'zh' ? '转录里没找到和这段对得上的原话。' : 'The transcript does not say anything like this.', false);
+            return;
+        }
+        setFoundRange({start: found.start, end: found.end});
+        seekMediaTo(found.start, {keepFound: true});
+        revealPendingRef.current = true;
+        // The rows the reader sees may be the bilingual ones (one per sentence
+        // too, but their own list), so the one to scroll to is found there.
+        const index = findSegmentAt(visibleTranscriptSegments, found.start);
+        if (index >= 0) {
+            setActiveSegmentIndex(index);
+            // Paused or after a seek to the same sentence: bring the words into
+            // view here rather than wait for the next sentence to start.
+            centerInList(segmentRefs.current[index]);
+        }
+    }, [segments, visibleTranscriptSegments, seekMediaTo, showToast, lang]);
+
     const noteFollow = useNoteFollow({
         enabled: true,
         taskId: result?.task_id || '',
@@ -114,6 +210,8 @@ export const usePlaybackFollow = ({
         apiFetch,
         apiBase: API_BASE,
         seek: seekMediaTo,
+        onFindOriginal: findOriginal,
+        canFind: !!mediaUrl && segments.length > 0,
     });
 
     const persistMediaPosition = useCallback(() => {
@@ -134,7 +232,6 @@ export const usePlaybackFollow = ({
     // while listening (2026-11-03: it was pulled back on every sentence);
     // turning the switch back on brings the sentence playing into view at
     // once, also while paused. Clicking a sentence's time follows again.
-    const revealPendingRef = useRef(false);
     const pauseFollowing = useCallback(() => {
         editPausedRef.current = false;
         setFollowPlayback((value) => (value ? false : value));
@@ -149,8 +246,7 @@ export const usePlaybackFollow = ({
         const reveal = revealPendingRef.current;
         revealPendingRef.current = false;
         if (!followPlayback || followIndex < 0 || (!mediaPlaying && !reveal)) return;
-        const node = segmentRefs.current[followIndex];
-        if (node) node.scrollIntoView({block:'center', behavior:'smooth'});
+        centerInList(segmentRefs.current[followIndex]);
     }, [activeSegmentIndex, followPlayback, mediaPlaying]);
     // The speed is the page's, not the player's menu (PlaybackSpeedMenu), and
     // is set again after a new file loads, which resets it.
@@ -328,7 +424,10 @@ export const usePlaybackFollow = ({
         restoreMediaPosition,
         seekMediaTo,
         seekToSegment,
+        skipMediaBy,
         noteFollow,
+        foundRange,
+        findOriginal,
         pauseFollowing,
         resumeFollowing,
         switchReviewMode,
