@@ -109,9 +109,13 @@ def crop(task_id: str, src: str, box: Any) -> dict[str, Any]:
 
     target_name = _cut_name(base_name, pixels)
     target = _frames_dir(task_id) / target_name
-    if not target.is_file():
+    stamp = _stamp(base_path)
+    record = _records(task_id).get(target_name)
+    # A reused cut must still show this picture: a task rewritten from new
+    # frames can keep the same file names with different pictures under them.
+    if not target.is_file() or not record or record.get("stamp") != stamp:
         _encode(base_path, pixels, target, suffix)
-    _remember(task_id, target_name, base_name, pixels, width, height)
+    _remember(task_id, target_name, base_name, pixels, width, height, stamp)
     return {"ok": True, "file": target_name, "url": _url(task_id, target_name)}
 
 
@@ -272,6 +276,12 @@ def _origin(task_id: str, name: str) -> tuple[str, tuple[float, float, float, fl
     return entry["base"], entry["box"]
 
 
+def _stamp(path: Path) -> list[int]:
+    """Which version of a picture this is: its size and modification time."""
+    stat = path.stat()
+    return [int(stat.st_size), int(stat.st_mtime_ns)]
+
+
 def _records(task_id: str) -> dict[str, dict[str, Any]]:
     try:
         data = json.loads((_frames_dir(task_id) / RECORD_NAME).read_text(encoding="utf-8"))
@@ -285,8 +295,11 @@ def _records(task_id: str) -> dict[str, dict[str, Any]]:
             continue
         base = entry.get("base")
         box = _numbers(entry.get("box"))
+        stamp = entry.get("stamp")
+        if not (isinstance(stamp, list) and len(stamp) == 2 and all(isinstance(value, int) for value in stamp)):
+            stamp = None
         if isinstance(base, str) and _plain_name(base) and box is not None:
-            found[name] = {"base": base, "box": box}
+            found[name] = {"base": base, "box": box, "stamp": stamp}
     return found
 
 
@@ -297,6 +310,7 @@ def _remember(
     pixels: tuple[int, int, int, int],
     width: int,
     height: int,
+    stamp: list[int],
 ) -> None:
     box = [
         round(pixels[0] / width, 4),
@@ -306,7 +320,7 @@ def _remember(
     ]
     with _RECORD_LOCK:
         records = _records(task_id)
-        records[name] = {"base": base_name, "box": box}
+        records[name] = {"base": base_name, "box": box, "stamp": stamp}
         path = _frames_dir(task_id) / RECORD_NAME
         text = json.dumps(records, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         _write_atomic(path, lambda temp: temp.write_text(text, encoding="utf-8"))

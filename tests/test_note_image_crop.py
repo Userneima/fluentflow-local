@@ -15,6 +15,7 @@ Written from the requirement (2026-11-30) rather than the code:
 from __future__ import annotations
 
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -181,12 +182,34 @@ def test_cutting_a_recorded_cut_cuts_from_the_original(artifacts):
 
 
 def test_the_record_says_which_picture_and_which_box(artifacts):
-    four_corners("note_0001.jpg", (200, 100))
+    source = four_corners("note_0001.jpg", (200, 100))
     cut = nic.crop(TASK, "note_0001.jpg", [0.5, 0, 1, 0.5])
 
     record = json.loads((frames(TASK) / nic.RECORD_NAME).read_text(encoding="utf-8"))
 
-    assert record == {cut["file"]: {"base": "note_0001.jpg", "box": [0.5, 0.0, 1.0, 0.5]}}
+    assert record[cut["file"]]["base"] == "note_0001.jpg"
+    assert record[cut["file"]]["box"] == [0.5, 0.0, 1.0, 0.5]
+    assert record[cut["file"]]["stamp"] == [source.stat().st_size, source.stat().st_mtime_ns]
+
+
+def test_a_picture_replaced_under_the_same_name_is_cut_again(artifacts):
+    # A task rewritten from new frames can keep note_0001.jpg as the name while
+    # what it shows changes; the cut cited by the note must follow it.
+    source = four_corners("note_0001.jpg", (200, 100))
+    cut = nic.crop(TASK, "note_0001.jpg", [0.5, 0, 1, 0.5])
+    before = (frames(TASK) / cut["file"]).read_bytes()
+
+    image = Image.new("RGB", (200, 100), GREEN)
+    image.save(source, format="JPEG", quality=95)
+    os.utime(source, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns + 1_000_000))
+    again = nic.crop(TASK, "note_0001.jpg", [0.5, 0, 1, 0.5])
+
+    assert again["file"] == cut["file"]
+    with Image.open(frames(TASK) / again["file"]) as picture:
+        assert picture.size == (100, 50)
+        red, green, blue = picture.convert("RGB").getpixel((50, 25))
+        assert green > 200 and red < 60 and blue < 60
+    assert (frames(TASK) / again["file"]).read_bytes() != before
 
 
 def test_a_broken_record_is_ignored(artifacts):
