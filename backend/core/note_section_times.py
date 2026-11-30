@@ -514,6 +514,14 @@ _TIMERS: dict[str, threading.Timer] = {}
 def _run(task_id: str) -> None:
     with _STATE_LOCK:
         _QUEUED.discard(task_id)
+    # The switch can be turned off between the save that queued this and its
+    # turn (decision 6.106): a match that no longer wanted must not spend a
+    # model call on the user's subscription.
+    if not wanted():
+        with _STATE_LOCK:
+            _AGAIN.discard(task_id)
+        return
+    with _STATE_LOCK:
         _RUNNING.add(task_id)
     try:
         align(task_id)

@@ -364,7 +364,7 @@ def test_an_open_note_saved_in_the_editor_a_moment_ago_waits_for_quiet(monkeypat
     assert queued and queued[0][0] == task_id and 50 < queued[0][1] <= 60
 
 
-def test_asked_while_running_another_match_follows(monkeypatch):
+def test_asked_while_running_another_match_follows(monkeypatch, matching):
     task_id = _task()
     calls: list[str] = []
     release = threading.Event()
@@ -385,6 +385,18 @@ def test_asked_while_running_another_match_follows(monkeypatch):
     note_section_times._WORKER.submit(lambda: None).result(5)
     note_section_times._WORKER.submit(lambda: None).result(5)
     assert calls == [task_id, task_id]
+
+
+def test_a_queued_match_is_dropped_when_the_switch_is_off(monkeypatch):
+    called: list[str] = []
+    monkeypatch.setattr(note_section_times, "align", lambda task_id, chat=None: called.append(task_id))
+
+    note_section_times._run("nst-queued")
+    assert called == []
+
+    monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
+    note_section_times._run("nst-queued")
+    assert called == ["nst-queued"]
 
 
 def test_saved_notes_are_matched_on_their_own_unless_the_switch_is_off(monkeypatch):
