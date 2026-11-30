@@ -89,6 +89,7 @@ export const sanitizeSettings = (settings={}) => {
     }
     next.sttModel = normalizeSttModel(next.sttModel);
     if ('speakerDiarization' in next) next.speakerDiarization = !!next.speakerDiarization;
+    if ('alignNoteSections' in next) next.alignNoteSections = next.alignNoteSections !== false;
     next.defaultSourceMode = normalizeSourceMode(next.defaultSourceMode);
     next.larkExportRoute = larkExportRouteFromSettings(next);
     next.larkViaCli = isLocalLarkExportRoute(next.larkExportRoute);

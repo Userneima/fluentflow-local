@@ -13,6 +13,7 @@ import {
     FeishuAppCredentialRows,
     LarkExportRouteRow,
     LarkFolderRow,
+    NoteAlignRow,
     PyannoteTokenRow,
     SettingsPageShell,
     SpeakerDiarizationRow,
@@ -191,6 +192,7 @@ const Settings = () => {
                     {claudeWritesNote ? <NoteStylePanel/> : (
                         <div className="grid gap-3 p-5"><AutoIllustrateRow state={state}/></div>
                     )}
+                    <div className="grid gap-3 p-5"><NoteAlignRow state={state}/></div>
                     <p className="px-5 py-3">{toAccounts(claudeWritesNote
                         ? (zh ? '备用：Claude 用不了时用哪个模型写' : 'Fallback: which model writes when Claude is unavailable')
                         : (zh ? '换谁来写笔记（模型和 Key）' : 'Change who writes notes (models and keys)'))}</p>

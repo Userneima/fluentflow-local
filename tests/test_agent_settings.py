@@ -1,7 +1,7 @@
 """The settings an agent may read and change (plan 2026-11-29, phase 1).
 
 Requirements:
-- the same nine options the page saves can be read and changed, and the page
+- the same ten options the page saves can be read and changed, and the page
   reads back exactly what an agent saved;
 - a name that is not an option, or a value the page would refuse, is an error,
   never silently dropped;

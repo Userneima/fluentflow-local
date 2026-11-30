@@ -23,9 +23,9 @@ the same text as an old one never takes the old one's time.
 Times are on the timeline of the file the editor plays (the cut video when
 there is one), the same timeline as ``display_segments``.
 
-Prototype for the note-follows-playback mock-up, off unless
-``FLUENTFLOW_NOTE_SECTION_TIMES`` is on; see
-docs/交付记录/2026-10-24-笔记跟随播放样机.md.
+Prototype for the note-follows-playback mock-up, on by default with a switch in
+the settings (decision 6.106); ``FLUENTFLOW_NOTE_SECTION_TIMES`` settles it for
+a test or a script. See docs/交付记录/2026-10-24-笔记跟随播放样机.md.
 """
 
 from __future__ import annotations
@@ -446,6 +446,9 @@ def status(result: dict[str, Any] | None) -> dict[str, Any]:
         # file is the one playing.
         "timeline": (usable or {}).get("timeline"),
         "executor": "agent" if uses_agent(result) else "fluentflow",
+        # Whether the settings ask for section times at all (decision 6.106):
+        # the page says "waiting for your agent" only while they do.
+        "wanted": wanted(),
     }
 
 
@@ -478,7 +481,7 @@ def request(result: dict[str, Any]) -> dict[str, Any]:
     nothing, so the page may ask on every look."""
     task_id = str(result.get("task_id") or "")
     current = status(result)
-    if uses_agent(result):
+    if not wanted() or uses_agent(result):
         return current
     if not task_id or current["state"] not in {"missing", "partial", "failed"}:
         return current
@@ -592,7 +595,9 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
     """A note saved, a heading renamed, a cut list re-exported: once the
     changes stop, match whatever the table no longer covers. A table already
     covering every heading costs nothing (no model call)."""
-    if not _enabled or not isinstance(after, dict) or uses_agent(after) or _watched(before) == _watched(after):
+    # ``wanted()`` is read again so turning the switch off stops matching at
+    # once; ``_enabled`` keeps tests and scripts out, which never call start().
+    if not _enabled or not wanted() or not isinstance(after, dict) or uses_agent(after) or _watched(before) == _watched(after):
         return
     if not test_copy.writable(task_id):
         return  # a model call for a task the test copy only shows
@@ -605,17 +610,28 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
         schedule_when_quiet(task_id)
 
 
-def switched_on() -> bool:
-    return (os.environ.get(SWITCH_ENV) or "").strip().lower() in {"1", "on", "true", "yes"}
+def wanted() -> bool:
+    """Whether this copy of FluentFlow matches note sections to playback at all
+    (decision 6.106). The settings switch is on until the user turns it off;
+    ``FLUENTFLOW_NOTE_SECTION_TIMES`` still settles it for a test or a script,
+    which saves notes without wanting a model call."""
+    env = (os.environ.get(SWITCH_ENV) or "").strip().lower()
+    if env in {"1", "on", "true", "yes"}:
+        return True
+    if env in {"0", "off", "false", "no"}:
+        return False
+    from backend.core import local_config
+
+    return local_config.load_preferences().get("align_note_sections") is not False
 
 
 def start() -> None:
     """Called at service start. Saved notes are matched on their own only
-    when ``FLUENTFLOW_NOTE_SECTION_TIMES`` is on (the mock-up's switch for the
-    service; the page asks whenever a note is open): each match is a model call. Off in
-    tests and scripts, which save notes without wanting one."""
+    when ``wanted()`` (the settings switch, or ``FLUENTFLOW_NOTE_SECTION_TIMES``
+    for a test): each match is a model call. Off in tests and scripts, which
+    save notes without wanting one."""
     global _enabled
-    _enabled = switched_on()
+    _enabled = wanted()
 
 
 job_store.add_result_listener(_on_result_saved)
@@ -638,4 +654,5 @@ __all__ = [
     "start",
     "status",
     "transcript_lines",
+    "wanted",
 ]

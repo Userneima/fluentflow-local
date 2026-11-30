@@ -247,9 +247,9 @@ def save_sensitive_settings(patch: dict[str, Any], path: Path | str | None = Non
 # recording get the same result. See ``saved_choices``.
 LOCAL_PREFERENCE_FIELDS = {
     "video_cookies_browser", "lark_export_route", "lark_folder_token", "cpu_usage", "processing_preset",
-    "ai_provider", "ai_model", "speaker_diarization", "export_to_lark",
+    "ai_provider", "ai_model", "speaker_diarization", "export_to_lark", "align_note_sections",
 }
-_BOOLEAN_PREFERENCES = ("speaker_diarization", "export_to_lark")
+_BOOLEAN_PREFERENCES = ("speaker_diarization", "export_to_lark", "align_note_sections")
 # Preferences that no longer exist, dropped from the file on the next save.
 # ``allow_miuistore`` switched the Douyin third-party resolver, which now
 # always runs.

@@ -16,6 +16,7 @@ export const SAVED_CHOICE_PREFS = {
     aiModel: 'ai_model',
     speakerDiarization: 'speaker_diarization',
     exportToLark: 'export_to_lark',
+    alignNoteSections: 'align_note_sections',
 };
 export const SAVED_CHOICE_KEYS = Object.keys(SAVED_CHOICE_PREFS);
 
@@ -36,6 +37,9 @@ export const choicesFromPreferences = (preferences = {}, textModel = null) => {
         aiModelInUse: String(inUse ? (textModel?.model || '') : (preferences?.ai_model || '')),
         speakerDiarization: !!preferences?.speaker_diarization,
         exportToLark: !!preferences?.export_to_lark,
+        // On until the user turns it off (decision 6.106): the service has no
+        // value saved for a machine that never touched the switch.
+        alignNoteSections: preferences?.align_note_sections !== false,
     };
 };
 

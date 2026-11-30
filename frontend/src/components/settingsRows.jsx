@@ -341,6 +341,32 @@ export const AutoIllustrateRow = ({state}) => {
     );
 };
 
+// Whether a note is matched to the recording's playback times at all
+// (decision 6.106). On until the user turns it off: the page's 笔记跟随 needs
+// the times, and an agent writing a note is asked to align it before handing
+// it over.
+export const NoteAlignRow = ({state}) => {
+    const {lang} = useI18n();
+    const {settings, updateSettingNow} = state;
+    return (
+        <label htmlFor="settingsAlignNoteSections" className={`flex items-start justify-between gap-3 ${cellBase} cursor-pointer hover:bg-[#f4f3f3] dark:hover:bg-white/[0.04]`}>
+            <span>
+                <span className="block text-sm font-bold">{lang === 'zh' ? '笔记跟随播放' : 'Note follows playback'}</span>
+                <span className="mt-1 block text-xs leading-relaxed text-on-surface-variant">
+                    {lang === 'zh'
+                        ? '给笔记每一节标出它在录像里的时间段，看视频时笔记跟着走。agent 写的笔记会在交付前对上；关掉后没有这个功能。'
+                        : 'Gives each section the stretch of the recording it covers, so the note follows while you watch. An agent-written note is aligned before it is handed over. Off: no note following.'}
+                </span>
+            </span>
+            <SettingCheckbox
+                id="settingsAlignNoteSections"
+                checked={settings.alignNoteSections !== false}
+                onChange={e=>updateSettingNow({alignNoteSections:e.target.checked})}
+            />
+        </label>
+    );
+};
+
 export const AutoExportRow = ({state}) => {
     const {t, lang} = useI18n();
     const {settings, updateSettingNow} = state;

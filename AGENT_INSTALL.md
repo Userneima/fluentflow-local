@@ -240,7 +240,7 @@ Settings shows the current writing rules, their change history and undo; it
 no longer extracts candidates or runs mandatory side-by-side comparisons.
 
 An agent reads and changes the settings itself: `get_settings` / `update_settings` for
-the nine options, `note_style` for the writing rules. A model Key never goes through the
+the ten options, `note_style` for the writing rules. A model Key never goes through the
 conversation: have the user save it in the file `get_settings` names for that provider
 (under the data folder's `keys/`), then `set_model_key` with `source="file:<that path>"`;
 other files and other providers' variables are refused.

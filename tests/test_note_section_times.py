@@ -29,7 +29,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import job_store, note_section_times
+from backend.core import job_store, local_config, note_section_times
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.core.result_schema import content_versions
 from backend.routers.local_job_edit import router as edit_router
@@ -373,19 +373,31 @@ def test_asked_while_running_another_match_follows(monkeypatch):
     assert calls == [task_id, task_id]
 
 
-def test_saved_notes_are_matched_on_their_own_only_with_the_switch_on(monkeypatch):
+def test_saved_notes_are_matched_on_their_own_unless_the_switch_is_off(monkeypatch):
     queued: list[str] = []
     monkeypatch.setattr(note_section_times, "schedule_when_quiet", lambda task_id, delay=None: queued.append(task_id))
     task_id = _task(summary_status="running", summary_markdown="")
 
+    # On with nothing saved: the settings switch starts on (decision 6.106).
     monkeypatch.delenv(note_section_times.SWITCH_ENV, raising=False)
     note_section_times.start()
     _save_note(task_id, NOTE, summary_status="completed")
+    assert queued == [task_id]
+
+    # Turned off in the settings: no match of its own, from the next save on
+    # (no restart needed), and an open page asking for one changes nothing.
+    local_config.save_preferences({"align_note_sections": False})
+    queued.clear()
+    _save_note(task_id, NOTE + "\n补一句。")
+    assert queued == []
+    note_section_times.start()
+    assert note_section_times.request(_job(task_id)["result"])["wanted"] is False
     assert queued == []
 
+    # The environment settles it for a test or a script, over the settings.
     monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
     note_section_times.start()
-    _save_note(task_id, NOTE + "\n补一句。")
+    _save_note(task_id, NOTE + "\n再补一句。")
     assert queued == [task_id]
 
     # A table that covers every heading: the next edit queues nothing.

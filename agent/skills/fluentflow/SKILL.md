@@ -1,6 +1,6 @@
 ---
 name: fluentflow
-description: Turn a video, recording or video link into a transcript and a study note with the local FluentFlow app, and improve how notes are written from the user's feedback. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings and wants it transcribed, summarised or made into notes; when they send a screenshot of a FluentFlow note or say a note is wrong, too long, missing something or written the wrong way; when they ask what FluentFlow did with a recording; and when they say 「带我用一次 FluentFlow」 (walk them through a first use). Not for editing a video, and not for notes on written articles.
+description: Transcribe a video, recording or link and write a study note with the local FluentFlow app. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings to transcribe or note; when a FluentFlow note is wrong, too long or badly written; when they ask what FluentFlow did; or say 「带我用一次 FluentFlow」. Not for editing video or notes on articles.
 ---
 
 # FluentFlow
@@ -60,7 +60,7 @@ If the tools fail because nothing answers at `127.0.0.1:8000`, ask the user to o
 
 ## Settings and model Keys
 
-Read before changing: `get_settings` returns all nine saved options (null = never
+Read before changing: `get_settings` returns all ten saved options (null = never
 saved), what a task really gets when it names none (`in_effect`, including the
 text model), whether each provider has a Key (never the Key), the data and model
 folders, the port, the install folder, the app version and the note style's version.
@@ -72,7 +72,7 @@ why first; these decide cost and results. The answer's `changed` has each
 field's `from` and `to`: read them back to the user, and say the old value if
 they want it back. Use the page's words for the values: 电脑占用 (省着用/留出余量/
 不限制), 处理偏好 (画质优先/省空间), 服务商 and AI 模型, 说话人区分, 处理完成后自动
-导出到飞书, 飞书导出路线, 飞书文件夹.
+导出到飞书, 飞书导出路线, 飞书文件夹, 笔记跟随播放.
 
 Keys never go through the conversation: a Key pasted here stays in the
 transcript. Ask the user to save it in the file `get_settings` names for that
@@ -139,16 +139,21 @@ Every save of a note (`save_agent_note`, `regenerate_note`, `write_note_from_cut
 
 ## Aligning the note to playback
 
-When the user asks to align a note, add section times or make the note follow playback,
-do the semantic alignment yourself in the current agent. Codex, Claude Code and other
-hosts use the same tools; do not invoke Claude or ask for a model key. After you finish
-writing a note (the read-through included: aligning reads one version of the note, and a
-change after it makes the material stale), check `get_task`'s note_alignment (`state`, `section_count`, `missing`: how many sections have no time; the times themselves come only with `get_agent_alignment_material`); align missing sections before delivery
-when the user is using playback following. `get_task_package` also carries note_alignment
-and offers `get_agent_alignment_material` in `next_actions` when times are missing. FluentFlow
-never aligns a note an agent wrote: when `wait_task` (done) or `save_agent_note` answers with a
-`next` about alignment, do it, in a subagent with a fresh context when your host has them, from the
-material and never from memory.
+Matching the note's sections to playback times is part of finishing a note, not something
+the user has to ask for: the page's 笔记跟随 (the note following the recording) needs them,
+and FluentFlow's settings keep this on unless the user turned 「写完笔记自动对章节时间」 off.
+When it is on, after you finish writing a note (the read-through included: aligning reads
+one version of the note, and a change after it makes the material stale), check `get_task`'s
+note_alignment (`state`, `section_count`, `missing`: how many sections have no time; the
+times themselves come only with `get_agent_alignment_material`) and align the missing
+sections before you say the note is done. `get_task_package` also carries note_alignment
+and offers `get_agent_alignment_material` in `next_actions` when times are missing. Do the
+work yourself in the current agent; Codex, Claude Code and other hosts use the same tools,
+and you never invoke Claude or ask for a model key. FluentFlow never aligns a note an agent
+wrote: when `wait_task` (done) or `save_agent_note` answers with a `next` about alignment,
+do it, in a subagent with a fresh context when your host has them, from the material and
+never from memory. With the switch off those answers say nothing, and the page does not
+offer the times.
 
 1. Call `get_agent_alignment_material`. It hands this task's alignment to you, so the
    page and background retries cannot start their own model call for it. The `material`

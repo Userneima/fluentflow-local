@@ -262,6 +262,13 @@ def test_the_agent_is_told_to_align_the_note_it_wrote(jobs_db):
     assert waited["done"] is True and "get_agent_alignment_material" in waited["next"]
     assert "next" not in _wait(client, "t-fluentflow", timeout_seconds=0)
 
+    # With 笔记跟随 turned off in the settings the agent is not asked to spend
+    # a subagent on section times (decision 6.106).
+    from backend.core import local_config
+
+    local_config.save_preferences({"align_note_sections": False})
+    assert "next" not in _wait(client, "t-agent", timeout_seconds=0)
+
 
 def test_a_note_without_sections_is_not_sent_to_be_aligned(jobs_db):
     """A note with only a title, or no heading, has no section to time; the

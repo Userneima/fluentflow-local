@@ -148,11 +148,17 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
 
     const alsoKeys = useMemo(() => (alsoJoined ? alsoJoined.split(' ') : []), [alsoJoined]);
     const available = foundRows.length > 0;
+    // A note an agent wrote has no times yet and the settings still ask for
+    // them (decision 6.106): the page says whom it is waiting for, instead of
+    // showing nothing where the switch would be.
+    const waitingForAgent = enabled && !!table && table.wanted !== false
+        && table.executor === 'agent' && ['missing', 'partial', 'failed'].includes(table.state);
     return {
         available,
         aligning: enabled && !available && table?.state === 'aligning',
+        waitingForAgent,
         // Why there are no times, when a try failed.
-        failedReason: enabled && !available && table?.state === 'failed' ? (table.error || '') : '',
+        failedReason: enabled && !available && !waitingForAgent && table?.state === 'failed' ? (table.error || '') : '',
         following,
         activeKey,
         alsoKeys,

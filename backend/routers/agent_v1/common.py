@@ -324,8 +324,9 @@ AGENT_NOTE_NEXT = (
 
 
 ALIGN_NEXT = (
-    "FluentFlow does not match the sections of a note an agent wrote to playback times; that is yours. "
-    "Align them with get_agent_alignment_material and save_agent_alignment (in a subagent with a fresh "
+    "Matching the note's sections to the recording's playback times is part of finishing the note "
+    "(FluentFlow's settings ask for it). FluentFlow never does it for a note an agent wrote; that is yours: "
+    "align them with get_agent_alignment_material and save_agent_alignment (in a subagent with a fresh "
     "context when your host has them), from the material, not from memory."
 )
 ALIGN_AFTER_DONE = " Do it once wait_task says done=true; while the task works the material is refused."
@@ -346,6 +347,10 @@ def _alignment_next(job: dict[str, Any]) -> Optional[str]:
     """What to say when a note the agent wrote has sections without a time."""
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     if not note_section_times.uses_agent(result):
+        return None
+    # The settings switch (decision 6.106): with section times turned off the
+    # agent is not asked to spend a subagent on them.
+    if not note_section_times.wanted():
         return None
     if note_section_times.status(result)["state"] not in {"missing", "partial", "failed"}:
         return None

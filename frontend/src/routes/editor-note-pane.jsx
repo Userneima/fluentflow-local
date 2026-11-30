@@ -125,6 +125,15 @@ const NotePane = ({
                             {lang === 'zh' ? '正在对章节时间' : 'Matching sections to the recording'}
                         </span>
                     )}
+                    {noteFollow.waitingForAgent && (
+                        <span
+                            data-testid="note-follow-waiting"
+                            title={lang === 'zh' ? '笔记跟随要用它：agent 交笔记时对一次；设置里可以关掉。' : 'Note following needs it: the agent matches sections when it hands the note over. The settings can turn this off.'}
+                            className="text-[12px] font-semibold text-[#666] dark:text-white/60"
+                        >
+                            {lang === 'zh' ? '章节时间等 agent 对' : 'Sections not matched yet'}
+                        </span>
+                    )}
                     {hasInlineVisualEvidence && (
                         <button
                             type="button"

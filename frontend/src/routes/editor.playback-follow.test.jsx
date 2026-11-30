@@ -22,6 +22,7 @@ const runtimeConfig = {allowedSttProviders: ['local'], defaultSttProvider: 'loca
 
 let jobs = {};
 let getJobCalls = [];
+let sectionTimes = null;
 
 vi.mock('../app/AppContext.jsx', async () => {
     const React = await vi.importActual('react');
@@ -105,6 +106,9 @@ beforeEach(() => {
     URL.createObjectURL = () => 'blob:x';
     URL.revokeObjectURL = () => {};
     globalThis.fetch = vi.fn(async (url) => {
+        if (String(url).includes('/note/section-times')) {
+            return new Response(JSON.stringify(sectionTimes || {state: 'missing', sections: [], missing: 0, executor: 'fluentflow', wanted: true}), {status: 200, headers: {'content-type': 'application/json'}});
+        }
         const match = String(url).match(/\/jobs\/([^/?#]+)$/);
         if (match && jobs[match[1]]) {
             return new Response(JSON.stringify(jobs[match[1]]), {status: 200, headers: {'content-type': 'application/json'}});
@@ -240,6 +244,25 @@ describe('the note following the playback', () => {
         jobs.t1 = {result: task('t1', {summary_markdown: '## 一、开场\n\n内容'})};
         mount('/editor?task=t1');
         await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/jobs/t1/note/section-times'))).toBe(true));
+    });
+
+    // Decision 6.106: FluentFlow does not match an agent-written note; the
+    // page says whom it is waiting for instead of showing nothing where the
+    // 笔记跟随 switch would be, and stops saying it when the settings turn
+    // note following off.
+    it('says an agent-written note has no times yet', async () => {
+        sectionTimes = {state: 'missing', sections: [], missing: 1, executor: 'agent', wanted: true, timeline: null, error: null, aligned_at: null};
+        jobs.t1 = {result: task('t1', {summary_markdown: '## 一、开场\n\n内容'})};
+        mount('/editor?task=t1');
+        expect((await screen.findByTestId('note-follow-waiting')).textContent).toBe('章节时间等 agent 对');
+    });
+
+    it('says nothing once note following is turned off in the settings', async () => {
+        sectionTimes = {state: 'missing', sections: [], missing: 1, executor: 'agent', wanted: false, timeline: null, error: null, aligned_at: null};
+        jobs.t1 = {result: task('t1', {summary_markdown: '## 一、开场\n\n内容'})};
+        mount('/editor?task=t1');
+        await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/jobs/t1/note/section-times'))).toBe(true));
+        expect(screen.queryByTestId('note-follow-waiting')).toBeNull();
     });
 });
 

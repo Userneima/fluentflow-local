@@ -159,6 +159,26 @@ describe('local settings page', () => {
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({export_to_lark: false}));
     });
 
+    // Decision 6.106: whether a note follows playback is a switch of its own,
+    // on until the user turns it off, and kept in the service like the other
+    // choices (an agent writing a note reads it from there).
+    it('has note following on until it is switched off, and keeps that in the service', async () => {
+        servicePreferences = {};
+        render(<Settings/>);
+        const box = await waitFor(() => {
+            const node = document.getElementById('settingsAlignNoteSections');
+            expect(node).toBeTruthy();
+            return node;
+        });
+        expect(box.checked).toBe(true);
+        fireEvent.click(box);
+        await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({align_note_sections: false}));
+        cleanup();
+        servicePreferences = {align_note_sections: false};
+        render(<Settings/>);
+        await waitFor(() => expect(document.getElementById('settingsAlignNoteSections').checked).toBe(false));
+    });
+
     it('says loading until the service answers, and says so when it cannot', async () => {
         workflowStatus = () => new Promise(() => {});
         render(<Settings/>);
