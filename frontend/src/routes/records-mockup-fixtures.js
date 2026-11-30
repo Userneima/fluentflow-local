@@ -12,7 +12,7 @@ const FIXTURE_UPDATED = '2026-11-29T06:54:00.000Z';
 
 // A recording whose cut went through and whose note was written: the ordinary
 // record. Each variant below changes one field of this one.
-const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, updatedAt = FIXTURE_UPDATED, result = {}, metadata = {}}) => ({
+const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, updatedAt = FIXTURE_UPDATED, activity = null, result = {}, metadata = {}}) => ({
     task_id: id,
     status: 'completed',
     source_type: 'video_file',
@@ -21,6 +21,7 @@ const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, updatedAt = F
     updated_at: updatedAt,
     source_duration_seconds: durationSeconds,
     source_file_size_mb: sizeMb,
+    ...(activity ? {activity} : {}),
     metadata: {display_title: title, folder_intake: true, ...metadata},
     result: {
         task_id: id,
@@ -108,15 +109,31 @@ export const RECORD_PINNED = record({
 });
 
 // The state the contract keeps a third line and a button for: the task stopped
-// for the user's own agent to judge the cut (components/AgentCutWait.jsx). It
-// is an ordinary record for the filters — taskOutcome reads it as still
-// working, so it counts in 全部 and 进行中 like any other live task.
+// for the user's own agent to judge the cut (components/AgentCutWait.jsx).
+//
+// The activity block is what /jobs really sends for it, field for field
+// (backend/core/task_activity.Activity.as_dict, the waiting_for_agent branch):
+// nothing on this machine is working, so busy is false — a restart resumes it.
+// Without that block the row falls back to the old summary_status='pending'
+// reading and counts as 进行中, which the list would not do for the real job.
 const RECORD_AGENT_WAIT = record({
     id: 'mockup-agent-wait',
     title: '工作室的一天：三个机位的素材',
     durationSeconds: 2412,
     sizeMb: 1104,
     updatedAt: '2026-11-30T05:02:00.000Z',
+    activity: {
+        busy: false,
+        label: '等 agent 判断剪辑',
+        current_step: null,
+        open_steps: ['cut', 'note', 'compress', 'feishu'],
+        waiting_for_agent: true,
+        failed_steps: [],
+        stopped: false,
+        stopped_steps: [],
+        resume_from: null,
+        note_progress: null,
+    },
     result: {
         summary_status: 'pending',
         summary_chars: 0,
