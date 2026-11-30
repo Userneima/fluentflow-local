@@ -99,8 +99,13 @@ export const findPassage = (passage, segments, spans = null) => {
     for (const value of score) if (value > bestScore) bestScore = value;
     const total = [...seen.keys()].reduce((sum, term) => sum + weight(term), 0);
     // Nothing but the words said all through the section ("我们", "就是"):
-    // no place to point at.
-    const distinctiveWeight = Math.max(1.2, Math.log((candidates.length + 1) / 1.5) * 0.45);
+    // no place to point at. A word said in one sentence is worth log((N+1)/1.5)
+    // here, which is a few tenths in a section of one or two sentences, so both
+    // floors are capped by what such a short section can offer; an exact quote
+    // there is found, and a long section's thresholds are unchanged.
+    const ceiling = Math.log((candidates.length + 1) / 1.5);
+    const distinctiveWeight = Math.min(ceiling * 0.8, Math.max(1.2, ceiling * 0.45));
+    const floorValue = Math.max(Math.min(2.2, ceiling * 2), total * 0.12);
 
     // The sentences around one sentence that were said as part of the same
     // passage: a sentence split in two, or a comparison read in two goes.
@@ -140,7 +145,7 @@ export const findPassage = (passage, segments, spans = null) => {
         if (seenBlocks.has(key)) continue;
         seenBlocks.add(key);
         const {matched, value} = matchedIn(first, last);
-        if (matched.size < 2 || value < Math.max(2.2, total * 0.12)) continue;
+        if (matched.size < 2 || value < floorValue) continue;
         if (Math.max(...[...matched].map(weight)) < distinctiveWeight) continue;
         options.push({first, last, value});
     }

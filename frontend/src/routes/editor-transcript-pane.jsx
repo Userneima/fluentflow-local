@@ -83,6 +83,7 @@ const TranscriptPane = ({
         updateMediaCurrentTime,
         restoreMediaPosition,
         seekMediaTo,
+        mediaSeeked,
         skipMediaBy,
         pauseFollowing,
         resumeFollowing,
@@ -226,7 +227,7 @@ const TranscriptPane = ({
             className={shouldShowVideoReview ? 'min-h-0 w-full shrink rounded-[12px] bg-black object-contain' : 'hidden'}
             onTimeUpdate={(e)=>updateMediaCurrentTime(e.currentTarget.currentTime || 0, {duration: e.currentTarget.duration || playbackDuration})}
             onLoadedMetadata={(e)=>{ e.currentTarget.playbackRate = playbackRate; restoreMediaPosition(e.currentTarget, e.currentTarget.duration || durSec || 0); }}
-            onSeeked={(e)=>updateMediaCurrentTime(e.currentTarget.currentTime || 0, {duration: e.currentTarget.duration || playbackDuration, force: true})}
+            onSeeked={(e)=>mediaSeeked(e.currentTarget.currentTime || 0, {duration: e.currentTarget.duration || playbackDuration, force: true})}
             onPlay={()=>setMediaPlaying(true)}
             onPause={(e)=>{ updateMediaCurrentTime(e.currentTarget.currentTime || 0, {duration: e.currentTarget.duration || playbackDuration, force: true}); setMediaPlaying(false); }}
             onEnded={()=>setMediaPlaying(false)}

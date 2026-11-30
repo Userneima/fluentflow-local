@@ -175,6 +175,14 @@ export const usePlaybackFollow = ({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [skipMediaBy]);
 
+    // The player's own controls (video review) can land anywhere: the sentences
+    // marked by 「看原话」 are not where the recording is now (2026-11-30
+    // delivery review).
+    const mediaSeeked = useCallback((time, options = {}) => {
+        updateMediaCurrentTime(time, options);
+        setFoundRange((range) => (range && (time < range.start - 0.5 || time > range.end + 1) ? null : range));
+    }, [updateMediaCurrentTime]);
+
     // 「看原话」: where in the section's stretch the selected words were said.
     // Plays from there and marks those sentences in the transcript; the note
     // and the transcript scroll along as they do for any seek. Nothing is
@@ -423,6 +431,7 @@ export const usePlaybackFollow = ({
         updateMediaCurrentTime,
         restoreMediaPosition,
         seekMediaTo,
+        mediaSeeked,
         seekToSegment,
         skipMediaBy,
         noteFollow,

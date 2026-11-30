@@ -528,6 +528,23 @@ describe('the original words behind a selected passage', () => {
         expect(container.querySelector('.cm-editor').textContent).toContain('存疑');
     });
 
+    it('clears the marked sentences when the player is seeked somewhere else', async () => {
+        jobs.t1 = {result: talk()};
+        const {container} = mount('/editor?task=t1', talk());
+        await waitFor(() => expect(container.querySelector('.cm-editor')).toBeTruthy());
+        await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+        selectInNote(container, passage);
+        act(() => { fireEvent.click(container.querySelector('.cm-follow-find')); });
+        expect(container.querySelectorAll('[class*="fff3cd"]').length).toBeGreaterThan(0);
+
+        const player = container.querySelector('video');
+        act(() => {
+            player.currentTime = 2;
+            player.dispatchEvent(new Event('seeked'));
+        });
+        expect(container.querySelectorAll('[class*="fff3cd"]').length).toBe(0);
+    });
+
     it('says so when the recording does not say anything like the passage', async () => {
         jobs.t1 = {result: talk()};
         const {container} = mount('/editor?task=t1', talk());

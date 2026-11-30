@@ -74,6 +74,18 @@ describe('finding where a passage was said', () => {
         expect(findPassage('今天下午我们一起去公园散步，天气很好', SEGMENTS)).toBeNull();
     });
 
+    it('finds the words in a section of only a few sentences', () => {
+        // A section with one or two sentences has almost no room to weigh
+        // words: an exact quote must still be found (2026-11-30 delivery
+        // review).
+        const short = [
+            {start: 0, end: 5, text: '今天先讲一件事。'},
+            {start: 5, end: 12, text: '要真实地去做，亲手去摸，只在象牙塔里读书不行。'},
+        ];
+        expect(findPassage('要真实地去做，亲手去摸，只在象牙塔里读书不行', short)).toMatchObject({start: 5});
+        expect(findPassage('今天下午我们一起去公园散步', short)).toBeNull();
+    });
+
     it('finds nothing on the words said all through the section', () => {
         expect(findPassage('我们这个时代需要有一双眼睛', SEGMENTS)).toBeNull();
     });
