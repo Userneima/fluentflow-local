@@ -18,7 +18,6 @@ from scripts.fluentflow_mcp import core
 
 @pytest.fixture
 def task(monkeypatch):
-    monkeypatch.setattr(times, "_enabled", False)
     monkeypatch.setattr(times, "_default_chat", lambda: pytest.fail("agent alignment called Claude"))
     task_id = "alignment-" + uuid.uuid4().hex
     job_store.upsert_job(task_id=task_id, status="completed", client_id=OWNER, result={
@@ -160,7 +159,7 @@ def test_only_missing_section_is_requested_and_other_row_ids_survive(task):
 def test_background_retry_listener_and_late_answer_respect_agent(task, monkeypatch):
     old_result = job(task)["result"]
     queued = []
-    monkeypatch.setattr(times, "_enabled", True)
+    monkeypatch.setenv(times.SWITCH_ENV, "on")
     monkeypatch.setattr(times, "schedule_when_quiet", lambda *a, **kw: queued.append(a))
     monkeypatch.setattr(times, "schedule_soon", lambda *a, **kw: queued.append(a))
     packet = material(task)
@@ -174,7 +173,7 @@ def test_background_retry_listener_and_late_answer_respect_agent(task, monkeypat
 
 
 def test_agent_written_note_does_not_start_background_alignment(task, monkeypatch):
-    monkeypatch.setattr(times, "_enabled", True)
+    monkeypatch.setenv(times.SWITCH_ENV, "on")
     monkeypatch.setattr(times, "schedule_when_quiet", lambda *a: pytest.fail("background call scheduled"))
     change(task, summary_written_from="agent_note", summary_markdown="## 新笔记\n发布了。")
     assert times.request(job(task)["result"])["executor"] == "agent"

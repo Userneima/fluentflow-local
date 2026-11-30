@@ -75,7 +75,9 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
     // The times are on one file; shown only while that file is playing.
     const onPlayingFile = table?.timeline === 'debreath_media' ? playingCut : table?.timeline ? !playingCut : false;
     const rows = useMemo(
-        () => (enabled && hasMedia && onPlayingFile ? normalizeRows(table?.sections) : []),
+        // With note following turned off in the settings, times already stored
+        // stop being used too: no highlight, no scrolling (decision 6.106).
+        () => (enabled && hasMedia && onPlayingFile && table?.wanted !== false ? normalizeRows(table?.sections) : []),
         [enabled, hasMedia, onPlayingFile, table],
     );
     // The rows whose section is in the note as it is now (a renamed heading's

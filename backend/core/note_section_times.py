@@ -511,9 +511,6 @@ _RUNNING: set[str] = set()
 _AGAIN: set[str] = set()
 _STATE_LOCK = threading.Lock()
 _TIMERS: dict[str, threading.Timer] = {}
-_enabled = False
-
-
 def _run(task_id: str) -> None:
     with _STATE_LOCK:
         _QUEUED.discard(task_id)
@@ -595,9 +592,9 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
     """A note saved, a heading renamed, a cut list re-exported: once the
     changes stop, match whatever the table no longer covers. A table already
     covering every heading costs nothing (no model call)."""
-    # ``wanted()`` is read again so turning the switch off stops matching at
-    # once; ``_enabled`` keeps tests and scripts out, which never call start().
-    if not _enabled or not wanted() or not isinstance(after, dict) or uses_agent(after) or _watched(before) == _watched(after):
+    # Read on every save, not once at start: turning the switch off stops
+    # matching at once, and turning it back on starts it again.
+    if not wanted() or not isinstance(after, dict) or uses_agent(after) or _watched(before) == _watched(after):
         return
     if not test_copy.writable(task_id):
         return  # a model call for a task the test copy only shows
@@ -625,15 +622,6 @@ def wanted() -> bool:
     return local_config.load_preferences().get("align_note_sections") is not False
 
 
-def start() -> None:
-    """Called at service start. Saved notes are matched on their own only
-    when ``wanted()`` (the settings switch, or ``FLUENTFLOW_NOTE_SECTION_TIMES``
-    for a test): each match is a model call. Off in tests and scripts, which
-    save notes without wanting one."""
-    global _enabled
-    _enabled = wanted()
-
-
 job_store.add_result_listener(_on_result_saved)
 
 
@@ -651,7 +639,6 @@ __all__ = [
     "schedule",
     "schedule_soon",
     "schedule_when_quiet",
-    "start",
     "status",
     "transcript_lines",
     "wanted",

@@ -249,10 +249,13 @@ def _agent_note_with_sections(db, task_id: str, *, written_from: str) -> None:
     })
 
 
-def test_the_agent_is_told_to_align_the_note_it_wrote(jobs_db):
+def test_the_agent_is_told_to_align_the_note_it_wrote(jobs_db, monkeypatch):
     """FluentFlow never aligns a note an agent wrote (2026-10-28: the agent
     had to know to call the alignment tools); the end of the wait says so."""
+    from backend.core import note_section_times as times
     from backend.core.result_schema import NOTE_FROM_AGENT
+
+    monkeypatch.setenv(times.SWITCH_ENV, "on")
 
     _agent_note_with_sections(jobs_db, "t-agent", written_from=NOTE_FROM_AGENT)
     _agent_note_with_sections(jobs_db, "t-fluentflow", written_from="cut_media")
@@ -266,6 +269,7 @@ def test_the_agent_is_told_to_align_the_note_it_wrote(jobs_db):
     # a subagent on section times (decision 6.106).
     from backend.core import local_config
 
+    monkeypatch.delenv(times.SWITCH_ENV, raising=False)
     local_config.save_preferences({"align_note_sections": False})
     assert "next" not in _wait(client, "t-agent", timeout_seconds=0)
 

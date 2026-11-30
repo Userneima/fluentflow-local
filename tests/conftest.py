@@ -51,6 +51,10 @@ def _isolate_runtime_storage() -> Path:
     # 1.20). A test must never start one — a stray launcher would take a port
     # and outlive the run — so the switch is off unless a test asks for it.
     os.environ["FLUENTFLOW_MCP_AUTOSTART"] = "0"
+    # Matching note sections to playback costs a model call; it is on by
+    # default for a user (decision 6.106), so a test turns it off unless it
+    # is about matching. Overrides the settings, as it does for a script.
+    os.environ["FLUENTFLOW_NOTE_SECTION_TIMES"] = "off"
 
     env_file = PROJECT_ROOT / ".env"
     dotenv_keys = set(dotenv_values(env_file)) if env_file.is_file() else set()

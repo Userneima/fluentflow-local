@@ -264,6 +264,17 @@ describe('the note following the playback', () => {
         await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/jobs/t1/note/section-times'))).toBe(true));
         expect(screen.queryByTestId('note-follow-waiting')).toBeNull();
     });
+
+    // Switching it off also stops times already stored from being followed:
+    // no 笔记跟随 switch, and the section playing is not marked.
+    it('does not follow times stored before the switch was turned off', async () => {
+        const row = {id: 'a1', heading: '一、开场', level: 2, primary: [0, 600], others: []};
+        sectionTimes = {state: 'ready', sections: [row], missing: 0, executor: 'fluentflow', wanted: false, timeline: 'debreath_media', error: null, aligned_at: '2026-11-30T00:00:00+08:00'};
+        jobs.t1 = {result: task('t1', {summary_markdown: '# 笔记\n\n## 一、开场\n\n内容'})};
+        mount('/editor?task=t1');
+        await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/jobs/t1/note/section-times'))).toBe(true));
+        expect(screen.queryByTestId('note-follow-toggle')).toBeNull();
+    });
 });
 
 // Fixing words while watching (王愉超, 2026-11-19: "修改了转录的原文之后转录稿跟随

@@ -111,7 +111,6 @@ def _long_result(task_id: str) -> dict:
 
 @pytest.fixture
 def long_task(monkeypatch):
-    monkeypatch.setattr(times, "_enabled", False)
     task_id = uuid.uuid4().hex
     result = _long_result(task_id)
     assert len(result["summary_markdown"]) > 40_000 and len(result[times.RESULT_KEY]["sections"]) == SECTIONS

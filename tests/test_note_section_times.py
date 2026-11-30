@@ -75,8 +75,22 @@ _CREATED: list[str] = []
 
 
 @pytest.fixture(autouse=True)
-def _cleanup(monkeypatch):
-    monkeypatch.setattr(note_section_times, "_enabled", False)
+def _matching_off(monkeypatch):
+    """A note saved by a test must not queue a model call (decision 6.106);
+    a test about asking for one turns it on with ``matching``."""
+    monkeypatch.setenv(note_section_times.SWITCH_ENV, "off")
+
+
+@pytest.fixture()
+def matching(monkeypatch):
+    monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
+    # A saved note would otherwise start the background wait at once; these
+    # tests watch what an open page asks for.
+    monkeypatch.setattr(note_section_times, "schedule_when_quiet", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
     yield
     job_store.delete_jobs(_CREATED)
     _CREATED.clear()
@@ -258,7 +272,7 @@ def test_a_cut_exported_again_matches_every_section_again():
     assert len(model.tagged()) == 5
 
 
-def test_a_failed_try_is_kept_with_its_reason_and_tried_again_on_a_later_opening(monkeypatch):
+def test_a_failed_try_is_kept_with_its_reason_and_tried_again_on_a_later_opening(monkeypatch, matching):
     queued: list[tuple[str, float]] = []
     monkeypatch.setattr(note_section_times, "schedule_soon", lambda task_id, delay=0.0: queued.append((task_id, delay)))
     task_id = _task()
@@ -288,7 +302,7 @@ class DropsLast(FakeModel):
         return json.dumps(answer, ensure_ascii=False)
 
 
-def test_sections_the_model_left_without_a_time_wait_like_a_failure(monkeypatch):
+def test_sections_the_model_left_without_a_time_wait_like_a_failure(monkeypatch, matching):
     queued: list[str] = []
     monkeypatch.setattr(note_section_times, "schedule_soon", lambda task_id, delay=0.0: queued.append(task_id))
     task_id = _task()
@@ -340,7 +354,7 @@ def test_a_note_still_being_written_is_not_matched():
     assert model.prompts == []
 
 
-def test_an_open_note_saved_in_the_editor_a_moment_ago_waits_for_quiet(monkeypatch):
+def test_an_open_note_saved_in_the_editor_a_moment_ago_waits_for_quiet(monkeypatch, matching):
     queued: list[tuple[str, float]] = []
     monkeypatch.setattr(note_section_times, "schedule_soon", lambda task_id, delay=0.0: queued.append((task_id, delay)))
     task_id = _task(summary_edited_at=note_section_times._now())
@@ -378,32 +392,36 @@ def test_saved_notes_are_matched_on_their_own_unless_the_switch_is_off(monkeypat
     monkeypatch.setattr(note_section_times, "schedule_when_quiet", lambda task_id, delay=None: queued.append(task_id))
     task_id = _task(summary_status="running", summary_markdown="")
 
-    # On with nothing saved: the settings switch starts on (decision 6.106).
+    # On with nothing saved: the settings switch starts on (decision 6.106),
+    # and no environment variable overrides it here.
     monkeypatch.delenv(note_section_times.SWITCH_ENV, raising=False)
-    note_section_times.start()
     _save_note(task_id, NOTE, summary_status="completed")
     assert queued == [task_id]
 
-    # Turned off in the settings: no match of its own, from the next save on
-    # (no restart needed), and an open page asking for one changes nothing.
+    # Turned off in the settings: no match of its own, and an open page asking
+    # for one changes nothing.
     local_config.save_preferences({"align_note_sections": False})
     queued.clear()
     _save_note(task_id, NOTE + "\n补一句。")
     assert queued == []
-    note_section_times.start()
     assert note_section_times.request(_job(task_id)["result"])["wanted"] is False
-    assert queued == []
 
-    # The environment settles it for a test or a script, over the settings.
-    monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
-    note_section_times.start()
+    # On again in the settings: the next save is matched at once, without a
+    # restart (the switch is read on every save, not once at start).
+    local_config.save_preferences({"align_note_sections": True})
     _save_note(task_id, NOTE + "\n再补一句。")
     assert queued == [task_id]
+
+    # The environment settles it for a test or a script, over the settings.
+    local_config.save_preferences({"align_note_sections": False})
+    monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
+    _save_note(task_id, NOTE + "\n又补一句。")
+    assert queued == [task_id, task_id]
 
     # A table that covers every heading: the next edit queues nothing.
     note_section_times.align(task_id, chat=_chat(FakeModel()))
     queued.clear()
-    _save_note(task_id, NOTE + "\n再补一句。")
+    _save_note(task_id, NOTE + "\n最后补一句。")
     assert queued == []
 
 
@@ -414,7 +432,7 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
-def test_the_editor_reads_the_table_and_asks_for_one_when_there_is_none(monkeypatch):
+def test_the_editor_reads_the_table_and_asks_for_one_when_there_is_none(monkeypatch, matching):
     asked: list[str] = []
     monkeypatch.setattr(note_section_times, "schedule_soon", lambda task_id, delay=0.0: asked.append(task_id))
     task_id = _task()

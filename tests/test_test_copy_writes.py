@@ -373,7 +373,7 @@ def test_no_result_listener_acts_on_a_copied_task(copy_of, monkeypatch, tmp_path
     import threading
 
     monkeypatch.setattr(threading, "Timer", NoTimer)
-    monkeypatch.setattr(note_section_times, "_enabled", True)
+    monkeypatch.setenv(note_section_times.SWITCH_ENV, "on")
     before = job_store.get_job(old)["result"]
     after = note_versions.declare({**before, "summary_markdown": "# new note\n\n## 一\n\nnew body\n",
                                    "lark_sync": {"doc_id": "d"}}, note_versions.REWRITE)
