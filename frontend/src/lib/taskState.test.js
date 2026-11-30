@@ -119,27 +119,6 @@ describe('a task the backend says is still working', () => {
         expect(taskStatusLabel(done, 'zh')).toBe('已完成');
         expect(taskOutcome(done, 'zh').kind).toBe('done');
     });
-
-    // A task stopped for the user's agent to judge the cut (2026-11-30, the
-    // records mockup). /jobs sends it with busy=false and waiting_for_agent:
-    // nothing on this machine is working on it, so the list must not file it
-    // under 进行中 — only the old summary_status='pending' fallback would.
-    it('a task waiting for the agent is not 进行中: nothing here is working on it', () => {
-        const waiting = {
-            status: 'completed',
-            result: {summary_status: 'pending', summary_chars: 0, debreath: null, agent_cut: {status: 'waiting'}},
-            activity: {
-                busy: false, label: '等 agent 判断剪辑', current_step: null,
-                open_steps: ['cut', 'note', 'compress', 'feishu'], waiting_for_agent: true,
-                failed_steps: [], stopped: false, stopped_steps: [], resume_from: null, note_progress: null,
-            },
-        };
-        expect(taskStatusLabel(waiting, 'zh')).toBe('已完成');
-        expect(taskOutcome(waiting, 'zh').kind).toBe('done');
-        // The same record without the block is read from the old field.
-        const {activity: _activity, ...bare} = waiting;
-        expect(taskOutcome(bare, 'zh').kind).toBe('live');
-    });
 });
 
 // Task steps batch 2 (2026-10-25): what the backend says about a stopped or

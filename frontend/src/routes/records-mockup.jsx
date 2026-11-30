@@ -203,7 +203,7 @@ const RecordsMockup = () => {
                             学完的：「讲故事的分镜怎么排」带一份真实形状的 studied（课程是「剪辑课」），所以「学完的 1」会出现在筛选里、卡片标题右边有学完标记；点「学完的」时按课程分组，用的是线上同一个 groupStudied。
                         </p>
                         <p className="mt-1">
-                            第六张「工作室的一天」是现在正在等 agent 判断剪哪里：它的 activity 是 /jobs 真实返回的形状（busy=false、waiting_for_agent=true），所以它是一条普通的已完成记录，只在「全部 6」里出现；「进行中」没有它，计数 0 就照线上规则隐藏。
+                            第六张「工作室的一天」是现在正在等 agent 判断剪哪里：它的 activity 是 /jobs 真实返回的形状（busy=false、waiting_for_agent=true）。它只归入「全部 6」，不属于「进行中」——那里的计数是 0，chip 照线上规则隐藏；状态写的是「等你的 agent 判断」，样机没有把它说成已完成。
                         </p>
                         <p className="mt-1">
                             并排是辅助视图：两列时卡片只有一半宽，第二行会折行，那不代表线上宽度；线上是单列，宽度就是上面写的「内容宽」。
