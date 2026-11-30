@@ -82,7 +82,7 @@ const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
     const next = NEXT_STEP[outcome.kind] || null;
     // The status is the next step, so it is a button where there is one; a
     // record still working says so and is not clickable.
-    const statusIsAction = ['judge', 'cut_failed', 'transcript_only', 'step_failed', 'no_note'].includes(outcome.kind);
+    const statusIsAction = ['judge', 'cut_failed', 'transcript_only'].includes(outcome.kind);
     const statusLabel = outcome.label;
     const statusToneName = STATUS_TONE[outcome.tone] || 'warning';
     return (
@@ -112,7 +112,7 @@ const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
                         <button
                             type="button"
                             data-testid="mockup-status"
-                            onClick={() => onAction?.(outcome.kind === 'judge' ? 'judge' : outcome.kind, job)}
+                            onClick={() => onAction?.(outcome.kind, job)}
                             className={statusButton(statusToneName)}
                         >
                             {statusLabel}
