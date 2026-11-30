@@ -16,8 +16,8 @@ import {Link} from 'react-router-dom';
 import SvgIcon from '../components/SvgIcon.jsx';
 import EditorSplitHandle from '../components/EditorSplitHandle.jsx';
 import {
-    loadSplitRatio,
-    saveSplitRatio,
+    loadNoteWidths,
+    saveNoteWidth,
     splitPaneStyles,
 } from '../lib/editorLayoutPrefs.js';
 import {
@@ -153,7 +153,7 @@ const Editor = () => {
         summaryResultKey,
         playingCutVersion,
     });
-    const {seekToSegment, noteFollow, mediaPlaying} = playback;
+    const {seekToSegment, noteFollow, mediaPlaying, activeReviewMode} = playback;
 
     useContentSaves({
         result,
@@ -257,7 +257,10 @@ const Editor = () => {
     });
 
     const [editRecordsOpen, setEditRecordsOpen] = useState(false);
-    const [splitRatio, setSplitRatio] = useState(loadSplitRatio);
+    // Both review scenes keep their own note width, so switching between
+    // watching the video and listening does not need another drag.
+    const [noteWidths, setNoteWidths] = useState(loadNoteWidths);
+    const noteWidth = noteWidths[activeReviewMode] ?? null;
     const mediaInputRef = useRef(null);
     const splitContainerRef = useRef(null);
 
@@ -298,9 +301,17 @@ const Editor = () => {
     );
 
     const noteBeingWritten = regenerating || noteIsBeingWritten(result);
-    const paneStyles = splitPaneStyles(splitRatio);
-    const commitSplitRatio = (ratio) => saveSplitRatio(ratio === undefined ? splitRatio : ratio);
-    const resetSplitRatio = () => { setSplitRatio(null); saveSplitRatio(null); };
+    const paneStyles = splitPaneStyles(noteWidth);
+    const changeNoteWidth = (width) => setNoteWidths((previous) => ({...previous, [activeReviewMode]: width}));
+    const commitNoteWidth = (width) => saveNoteWidth(activeReviewMode, width === undefined ? noteWidth : width);
+    const resetNoteWidth = () => {
+        setNoteWidths((previous) => {
+            const next = {...previous};
+            delete next[activeReviewMode];
+            return next;
+        });
+        saveNoteWidth(activeReviewMode, null);
+    };
 
     return (
     <div className="ml-[var(--sidebar-offset)] min-h-dvh bg-[#f8f7fb] pb-8 text-[#111111] dark:bg-[#101010] dark:text-white/[0.92]">
@@ -401,10 +412,9 @@ const Editor = () => {
 
                             <EditorSplitHandle
                                 containerRef={splitContainerRef}
-                                ratio={splitRatio}
-                                onChange={setSplitRatio}
-                                onCommit={commitSplitRatio}
-                                onReset={resetSplitRatio}
+                                onChange={changeNoteWidth}
+                                onCommit={commitNoteWidth}
+                                onReset={resetNoteWidth}
                                 lang={lang}
                             />
 

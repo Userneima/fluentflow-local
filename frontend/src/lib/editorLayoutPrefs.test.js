@@ -1,15 +1,16 @@
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {
-    MAX_SPLIT_RATIO,
-    MIN_SPLIT_RATIO,
-    SPLIT_RATIO_STORAGE_KEY,
-    clampSplitRatio,
-    loadSplitRatio,
-    nudgeSplitRatio,
-    parseSplitRatio,
-    saveSplitRatio,
+    MIN_NOTE_WIDTH,
+    MIN_TRANSCRIPT_WIDTH,
+    NOTE_WIDTH_KEYBOARD_STEP,
+    SPLIT_HANDLE_WIDTH,
+    NOTE_WIDTH_STORAGE_KEY,
+    clampNoteWidth,
+    loadNoteWidths,
+    noteWidthFromPointer,
+    nudgeNoteWidth,
+    saveNoteWidth,
     splitPaneStyles,
-    splitRatioFromPointer,
 } from './editorLayoutPrefs.js';
 
 const memoryStorage = () => {
@@ -21,50 +22,61 @@ const memoryStorage = () => {
     };
 };
 
-describe('split ratio math', () => {
-    it('clamps to a range where both panes stay usable', () => {
-        expect(clampSplitRatio(0.5)).toBe(0.5);
-        expect(clampSplitRatio(0.01)).toBe(MIN_SPLIT_RATIO);
-        expect(clampSplitRatio(9)).toBe(MAX_SPLIT_RATIO);
+describe('note width math', () => {
+    it('keeps both panes usable', () => {
+        expect(clampNoteWidth(600, 1400)).toBe(600);
+        // Neither pane can be squeezed below its floor; the divider takes its
+        // own room out of the shared width before either floor applies.
+        expect(clampNoteWidth(10, 1400)).toBe(MIN_NOTE_WIDTH);
+        expect(clampNoteWidth(1300, 1400)).toBe(1400 - MIN_TRANSCRIPT_WIDTH - SPLIT_HANDLE_WIDTH);
     });
 
-    it('treats unusable values as "no preference" rather than 0', () => {
-        expect(clampSplitRatio('nope')).toBeNull();
-        expect(parseSplitRatio(null)).toBeNull();
-        expect(parseSplitRatio('')).toBeNull();
-        expect(parseSplitRatio('0.42')).toBeCloseTo(0.42);
+    it('only applies the note floor when the window has not been measured', () => {
+        expect(clampNoteWidth(10)).toBe(MIN_NOTE_WIDTH);
+        expect(clampNoteWidth(900)).toBe(900);
     });
 
-    it('converts a pointer position inside the container to a ratio', () => {
-        const rect = {left: 100, width: 400};
-        expect(splitRatioFromPointer(300, rect)).toBeCloseTo(0.5);
-        // Dragging past the edge stops at the limit instead of collapsing a pane.
-        expect(splitRatioFromPointer(80, rect)).toBe(MIN_SPLIT_RATIO);
-        expect(splitRatioFromPointer(900, rect)).toBe(MAX_SPLIT_RATIO);
+    it('treats unusable values as "no width of its own" rather than 0', () => {
+        expect(clampNoteWidth('nope')).toBeNull();
+        expect(clampNoteWidth(null)).toBeNull();
+        expect(clampNoteWidth('')).toBeNull();
+        expect(clampNoteWidth('520')).toBe(520);
+    });
+
+    it('measures the note from where the divider was dropped', () => {
+        const rect = {left: 100, width: 1200};
+        // Divider dropped at 500 leaves 800 pixels to the note on the right.
+        expect(noteWidthFromPointer(500, rect)).toBe(800);
+        // Dragging past either end stops at the limit instead of collapsing a pane.
+        expect(noteWidthFromPointer(1400, rect)).toBe(MIN_NOTE_WIDTH);
+        expect(noteWidthFromPointer(100, rect)).toBe(1200 - MIN_TRANSCRIPT_WIDTH - SPLIT_HANDLE_WIDTH);
     });
 
     it('ignores a container that has not been measured yet', () => {
-        expect(splitRatioFromPointer(300, null)).toBeNull();
-        expect(splitRatioFromPointer(300, {left: 0, width: 0})).toBeNull();
+        expect(noteWidthFromPointer(300, null)).toBeNull();
+        expect(noteWidthFromPointer(300, {left: 0, width: 0})).toBeNull();
     });
 
-    it('steps from the current ratio, or from the fallback before the first drag', () => {
-        expect(nudgeSplitRatio(0.5, 1)).toBeCloseTo(0.52);
-        expect(nudgeSplitRatio(0.5, -1)).toBeCloseTo(0.48);
-        expect(nudgeSplitRatio(null, 1, 0.6)).toBeCloseTo(0.62);
-        expect(nudgeSplitRatio(MAX_SPLIT_RATIO, 1)).toBe(MAX_SPLIT_RATIO);
+    it('steps from the width drawn on the page', () => {
+        expect(nudgeNoteWidth(600, 1, 1400)).toBe(600 + NOTE_WIDTH_KEYBOARD_STEP);
+        expect(nudgeNoteWidth(600, -1, 1400)).toBe(600 - NOTE_WIDTH_KEYBOARD_STEP);
+        expect(nudgeNoteWidth(MIN_NOTE_WIDTH, -1, 1400)).toBe(MIN_NOTE_WIDTH);
+        expect(nudgeNoteWidth(null, 1, 1400)).toBeNull();
     });
 });
 
 describe('pane styles', () => {
-    it('leaves the responsive default layout alone until a ratio is stored', () => {
+    it('leaves the page default layout alone until the scene has a width', () => {
         expect(splitPaneStyles(null)).toEqual({left: undefined, right: undefined});
     });
 
-    it('overrides the note pane fixed width so the ratio actually applies', () => {
-        const {left, right} = splitPaneStyles(0.4);
-        expect(left).toEqual({flex: '0 0 40.00%'});
-        expect(right).toEqual({width: 'auto', flex: '1 1 0%'});
+    it('pins the note in pixels and gives the rest of the window to the transcript', () => {
+        const {left, right} = splitPaneStyles(520);
+        expect(left).toEqual({flex: '1 1 0%'});
+        // No grow and a pixel basis: widening the window never widens the note.
+        expect(right.flex).toBe('0 1 520px');
+        // A narrow window shrinks the note instead of the transcript.
+        expect(right.maxWidth).toBe(`calc(100% - ${MIN_TRANSCRIPT_WIDTH + SPLIT_HANDLE_WIDTH}px)`);
     });
 });
 
@@ -81,15 +93,30 @@ describe('persistence', () => {
         else delete globalThis.localStorage;
     });
 
-    it('round-trips the split ratio and clears it on reset', () => {
-        saveSplitRatio(0.62);
-        expect(globalThis.localStorage.getItem(SPLIT_RATIO_STORAGE_KEY)).toBe('0.62');
-        expect(loadSplitRatio()).toBeCloseTo(0.62);
-
-        saveSplitRatio(null);
-        expect(loadSplitRatio()).toBeNull();
+    it('keeps one width per review scene', () => {
+        saveNoteWidth('text', 380);
+        saveNoteWidth('video', 680);
+        expect(loadNoteWidths()).toEqual({text: 380, video: 680});
     });
 
+    it('forgets one scene without touching the other', () => {
+        saveNoteWidth('text', 380);
+        saveNoteWidth('video', 680);
+        saveNoteWidth('video', null);
+        expect(loadNoteWidths()).toEqual({text: 380});
+    });
+
+    it('drops the storage key once nothing is kept', () => {
+        saveNoteWidth('text', 380);
+        saveNoteWidth('text', null);
+        expect(globalThis.localStorage.getItem(NOTE_WIDTH_STORAGE_KEY)).toBeNull();
+    });
+
+    it('drops the old share-of-the-window setting', () => {
+        globalThis.localStorage.setItem('fluentflow_editor_split_ratio', '0.62');
+        expect(loadNoteWidths()).toEqual({});
+        expect(globalThis.localStorage.getItem('fluentflow_editor_split_ratio')).toBeNull();
+    });
 
     it('survives storage being unavailable', () => {
         Object.defineProperty(globalThis, 'localStorage', {
@@ -97,7 +124,7 @@ describe('persistence', () => {
             configurable: true,
         });
 
-        expect(() => saveSplitRatio(0.5)).not.toThrow();
-        expect(loadSplitRatio()).toBeNull();
+        expect(() => saveNoteWidth('text', 400)).not.toThrow();
+        expect(loadNoteWidths()).toEqual({});
     });
 });
