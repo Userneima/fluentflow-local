@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import tempfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -32,6 +33,22 @@ load_project_env()
 # re-read must not move part of its storage under a service already using it
 # (``pin_running_paths``).
 pin_running_paths()
+# tempfile caches the first temporary folder it chose. A service started from a
+# host whose temporary folder is removed while it runs (a T3 session's TMPDIR,
+# 2026-11-30 acceptance) then fails to make any temp file — frame extraction
+# answered 500 while the service looked healthy. Check the cached folder on each
+# call, so a vanished one is replaced by the system's.
+_original_gettempdir = tempfile.gettempdir
+
+
+def _gettempdir_after_it_vanished() -> str:
+    cached = tempfile.tempdir
+    if cached and not (os.path.isdir(cached) and os.access(cached, os.W_OK)):
+        tempfile.tempdir = None
+    return _original_gettempdir()
+
+
+tempfile.gettempdir = _gettempdir_after_it_vanished
 # The FFmpeg the installer downloaded lives in the data directory, not on PATH.
 put_bundled_tools_on_path()
 # Choose the model download host before anything imports `huggingface_hub`,

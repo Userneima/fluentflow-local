@@ -109,9 +109,11 @@ def check_video_cookies(
     description=("The tasks submitted as video links, newest first: task_id, title, status, stage, "
         "progress (percentage), link, error (why it stopped, null when it has not) and created_at. "
         "Downloads only, without waiting: a link's task is the same record that then transcribes and "
-        "writes the note, so read get_task for one of them. Use it when the user asks which links are "
-        "downloading, which link failed, or whether a link they sent earlier got in. limit defaults "
-        "to 50, at most 100; has_more=true means older ones are left."),
+        "writes the note, so read get_task for one of them. It lists the links submitted on the "
+        "page's link form; a link you submitted yourself through submit_video_link is read with "
+        "get_task or list_tasks (its metadata carries the link). Use it when the user asks which "
+        "links are downloading, which link failed, or whether a link they sent earlier got in. "
+        "limit defaults to 50, at most 100; has_more=true means older ones are left."),
     input_schema={
         "type": "object",
         "properties": {

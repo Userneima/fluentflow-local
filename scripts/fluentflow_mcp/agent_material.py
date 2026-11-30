@@ -185,7 +185,10 @@ def save_agent_correction(
         "(Codex) start with small_parts=true: call once with instructions_only=true for the writing "
         "rules, then fetch, write and save the total_parts parts one at a time. "
         "The first call for a video extracts frames (up to a minute). note_version is the task's "
-        "note as you read it: pass it to save_agent_note as base_version."),
+        "note as you read it: pass it to save_agent_note as base_version. A host that cannot see "
+        "images (a text-only model) must not pretend it looked: say so to the user, write from the "
+        "transcript alone, cite no frames, and pass save_agent_note basis_note=\"transcript_only\" "
+        "plus one sentence that no picture was seen (2026-11-30 acceptance)."),
     input_schema={
         "type": "object",
         "properties": {
