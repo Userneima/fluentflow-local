@@ -33,10 +33,22 @@ const record = ({id, title, durationSeconds = 2538, sizeMb = 1229, result = {}, 
     },
 });
 
-// A finished record with nothing wrong: no status, no third line.
+// A finished record with nothing wrong: no status, no third line. Studied, in
+// the shape backend/core/study_record.py writes (at, verdict, course, the
+// study record's id, how many edits it took in): the 学完的 filter counts it
+// and the card shows the mark beside the title.
 export const RECORD_DONE = record({
     id: 'mockup-done',
     title: '讲故事的分镜怎么排：三个片子的拆解',
+    metadata: {
+        studied: {
+            at: '2026-11-30T01:26:00.000Z',
+            verdict: 'good',
+            course: '剪辑课',
+            record_id: 'study-mockup-done',
+            edits: 2,
+        },
+    },
 });
 
 // The cut stopped to ask about 20 places; the task is finished otherwise.
@@ -104,3 +116,20 @@ export const MOCKUP_RECORDS = [
     RECORD_NOTE_SKIPPED,
     RECORD_DONE,
 ];
+
+// Not one of the five: the state the contract keeps a third line for, because
+// the person can end the wait themselves (components/AgentCutWait.jsx). It is
+// drawn after the five and kept out of the filters' counts, which belong to
+// the five the records page lists today.
+export const RECORD_AGENT_WAIT = record({
+    id: 'mockup-agent-wait',
+    title: '工作室的一天：三个机位的素材',
+    durationSeconds: 2412,
+    sizeMb: 1104,
+    result: {
+        summary_status: 'pending',
+        summary_chars: 0,
+        debreath: null,
+        agent_cut: {status: 'waiting'},
+    },
+});

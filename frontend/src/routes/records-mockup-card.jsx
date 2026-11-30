@@ -4,16 +4,19 @@
 //           place or a state: pin, studied, the status, the folder, 更多
 //   line 2  plain text, one sentence of facts joined by "·": time, length,
 //           size, what the cut did, what the note is
-//   line 3  only for a record that needs a decision now: one line and the
-//           action. Nothing historical goes here (that stays on the
-//           processing steps), and a problem already named by the status is
-//           not said a second time in line 2.
+//   line 3  only while the task waits for the user's agent to judge the cut,
+//           where the person can end the wait themselves. A finished record
+//           that failed (no cut, no note) stays two lines: the status says
+//           what is wrong, and what can be done about it lives where the
+//           status leads — the processing steps or the settings.
 //
-// It is a mockup: the status is read through the page's own taskOutcome, but
-// nothing here is wired into agent-tasks-card.jsx, which still serves the page.
+// It is a mockup: the title and the status come from the page's own
+// jobDisplayTitle and taskOutcome, but nothing here is wired into
+// agent-tasks-card.jsx, which still serves the page.
 import {CheckCheck, FolderOpen, MoreHorizontal, Pin} from 'lucide-react';
+import {AGENT_CUT_TAKE_OVER, AGENT_CUT_WAIT_SENTENCE} from '../components/AgentCutWait.jsx';
 import {fmtCharCount} from '../lib/format.js';
-import {isPinnedJob, isStudiedJob} from '../lib/jobMappers.js';
+import {isPinnedJob, isStudiedJob, jobDisplayTitle} from '../lib/jobMappers.js';
 import {noteCharsOf, taskOutcome} from '../lib/taskState.js';
 import {iconButton, linkButton, statusButton, textButton} from '../lib/ui.js';
 import {debreathTile, formatTaskDateTime, sizeAndLengthLabel} from './agent-tasks-labels.js';
@@ -21,12 +24,20 @@ import {debreathTile, formatTaskDateTime, sizeAndLengthLabel} from './agent-task
 // The status's colour, from the outcome's tone (lib/taskState.js). A finished
 // record with nothing wrong has none.
 const STATUS_TONE = {warn: 'warning', failed: 'error', live: 'busy'};
-// A status that is only news (a record still working, one the user stopped):
-// its colour, and nothing that looks clickable.
-const STATUS_TEXT = {
-    warn: 'text-[#8a5a00] dark:text-[#fdb022]',
-    failed: 'text-red-700 dark:text-red-300',
-    live: 'text-blue-700 dark:text-blue-200',
+
+// Where a clickable status leads, and what the person finds there. The reason
+// a finished task lost its cut or its note belongs there, not on a third line
+// of the list: it answers "what do I do now", so the step that does it says it.
+const STATUS_DESTINATION = {
+    judge: {action: 'judge'},
+    cut_failed: {
+        action: 'steps',
+        detail: {zh: '剪后视频没导出成功，原片和转录稿都还在。', en: 'The cut video did not render; the original and its transcript are intact.'},
+    },
+    transcript_only: {
+        action: 'settings',
+        detail: {zh: '这次没有填模型 Key，笔记没写。', en: 'No model key was set, so the note was skipped.'},
+    },
 };
 
 // What the note is, in the three states the contract names: its length, 已跳过
@@ -43,57 +54,52 @@ const noteFact = (job, lang) => {
     return `${label} ${zh ? '未生成' : 'not written'}`;
 };
 
-// Line 2's facts, in one sentence. A cut that failed is left out: the status
+// Line 2's facts, as parts of one sentence. A cut that failed is left out: the status
 // already says 没去成气口, and saying 剪掉 没成功 here would be the same
-// problem twice. debreathTile already says 剪掉 … or 未剪 …, so its value goes
-// in as it is.
-const factLine = (job, lang, outcome) => {
+// problem twice. A cut still waiting for the agent is left out for the same
+// reason (debreathTile's words for it are the status). Otherwise the tile's
+// own words go in as they are (剪掉 6 分 12 秒).
+const factLine = (job, lang, {cutFailed = false, agentWaiting = false} = {}) => {
     const parts = [formatTaskDateTime(job?.updated_at || job?.created_at, lang)];
     const sizeAndLength = sizeAndLengthLabel(job, lang);
     if (sizeAndLength) parts.push(sizeAndLength);
-    if (outcome.kind !== 'cut_failed') {
+    if (!cutFailed && !agentWaiting) {
         const cut = debreathTile(job, lang);
         parts.push(cut.hint ? `${cut.value}（${cut.hint}）` : cut.value);
     }
     parts.push(noteFact(job, lang));
-    return parts.join(' · ');
-};
-
-// Line 3: what the person can do now, for the two records that need it. The
-// cut that asked about places (kind 'judge') is not here: its status is the
-// next step and opens them.
-const NEXT_STEP = {
-    cut_failed: {
-        sentence: {zh: '剪后视频没导出成功，原片和转录稿都还在。', en: 'The cut video did not render; the original and its transcript are intact.'},
-        action: {zh: '重新剪', en: 'Cut again'},
-    },
-    transcript_only: {
-        sentence: {zh: '这次没有填模型 Key，笔记没写。', en: 'No model key was set, so the note was skipped.'},
-        action: {zh: '去设置填 Key', en: 'Add a key in Settings'},
-    },
+    return parts;
 };
 
 const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
     const zh = lang === 'zh';
     const outcome = taskOutcome(job, lang);
+    // The one state the list keeps a line and a button for: the task stopped
+    // for the user's own agent to judge the cut (components/AgentCutWait.jsx).
+    const agentWaiting = job?.result?.agent_cut?.status === 'waiting';
     const pinned = isPinnedJob(job);
     const studied = isStudiedJob(job);
-    const title = job?.metadata?.display_title || job?.result?.filename || job?.source_filename || '';
-    const next = NEXT_STEP[outcome.kind] || null;
-    // The status is the next step, so it is a button where there is one; a
-    // record still working says so and is not clickable.
-    const statusIsAction = ['judge', 'cut_failed', 'transcript_only'].includes(outcome.kind);
-    const statusLabel = outcome.label;
-    const statusToneName = STATUS_TONE[outcome.tone] || 'warning';
+    const title = jobDisplayTitle(job, lang);
+    const destination = STATUS_DESTINATION[outcome.kind] || null;
+    // 等你的 agent 判断 is news, not a next step — the step is the button on
+    // line 3 — so this status is drawn without a border and cannot be clicked.
+    // A finished record with nothing wrong has no status at all, the same rule
+    // as the page's card.
+    const quiet = outcome.kind === 'done' || outcome.kind === 'downloaded';
+    const status = agentWaiting
+        ? {label: zh ? '等你的 agent 判断' : 'Waiting for your agent', tone: 'warn', destination: null}
+        : {label: quiet ? '' : outcome.label, tone: outcome.tone, destination};
+    const factParts = factLine(job, lang, {cutFailed: outcome.kind === 'cut_failed', agentWaiting});
+    const finish = (action, detail = '') => onAction?.(action, job, detail);
     return (
         <article
             data-testid="mockup-card"
-            data-outcome={outcome.kind}
+            data-outcome={agentWaiting ? 'agent_wait' : outcome.kind}
             className="rounded-[16px] border border-[#e4e1e1] bg-white px-4 py-3 dark:border-white/[0.10] dark:bg-white/[0.055]"
         >
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1.5">
                 <h2 className="col-start-1 row-start-1 min-w-0 font-headline text-[15px] font-extrabold leading-[22px] text-[#111111] dark:text-white" title={title}>
-                    <button type="button" onClick={() => onAction?.('open', job)} className={`${textButton} line-clamp-2 break-words`}>
+                    <button type="button" onClick={() => finish('open')} className={`${textButton} line-clamp-2 break-words`}>
                         {title}
                     </button>
                 </h2>
@@ -108,27 +114,27 @@ const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
                             <CheckCheck className="size-4" strokeWidth={2.15} aria-label={zh ? '已学完' : 'Studied'}/>
                         </span>
                     ) : null}
-                    {outcome.kind === 'done' || outcome.kind === 'downloaded' ? null : statusIsAction ? (
+                    {!status.label ? null : status.destination ? (
                         <button
                             type="button"
                             data-testid="mockup-status"
-                            onClick={() => onAction?.(outcome.kind, job)}
-                            className={statusButton(statusToneName)}
+                            onClick={() => finish(status.destination.action, zh ? status.destination.detail?.zh : status.destination.detail?.en)}
+                            className={statusButton(STATUS_TONE[status.tone] || 'warning')}
                         >
-                            {statusLabel}
+                            {status.label}
                         </button>
                     ) : (
                         // Not an action: no border and no fill, only the colour
                         // of the state. Only what can be clicked is drawn as one.
-                        <span data-testid="mockup-status" className={`whitespace-nowrap text-[12px] font-bold ${STATUS_TEXT[outcome.tone] || STATUS_TEXT.warn}`}>
-                            {statusLabel}
+                        <span data-testid="mockup-status" className="whitespace-nowrap text-[12px] font-bold text-[#8a5a00] dark:text-[#fdb022]">
+                            {status.label}
                         </span>
                     )}
                     <button
                         type="button"
                         aria-label={zh ? '打开文件夹' : 'Open folder'}
                         title={zh ? '打开文件夹' : 'Open folder'}
-                        onClick={() => onAction?.('folder', job)}
+                        onClick={() => finish('folder')}
                         className={iconButton()}
                     >
                         <FolderOpen className="size-4" strokeWidth={2.15}/>
@@ -137,26 +143,32 @@ const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
                         type="button"
                         aria-label={zh ? '更多' : 'More'}
                         title={zh ? '更多' : 'More'}
-                        onClick={() => onAction?.('menu', job)}
+                        onClick={() => finish('menu')}
                         className={iconButton()}
                     >
                         <MoreHorizontal className="size-4" strokeWidth={2.15}/>
                     </button>
                 </div>
+                {/* One sentence, broken only between facts: each fact keeps
+                    its own words together, or 笔记 15460 字 split at 字. */}
                 <p data-testid="mockup-facts" className="col-start-1 row-start-2 min-w-0 text-[12px] font-semibold leading-5 text-[#85868c] dark:text-white/50">
-                    {factLine(job, lang, outcome)}
+                    {factParts.map((part, index) => (
+                        <span key={part} className="whitespace-nowrap">
+                            {part}{index < factParts.length - 1 ? ' · ' : ''}
+                        </span>
+                    ))}
                 </p>
             </div>
-            {next ? (
+            {agentWaiting ? (
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold leading-5 text-[#57585d] dark:text-white/60">
-                    <span className="min-w-0 break-words">{zh ? next.sentence.zh : next.sentence.en}</span>
+                    <span className="min-w-0 break-words">{AGENT_CUT_WAIT_SENTENCE}</span>
                     <button
                         type="button"
                         data-testid="mockup-next-action"
-                        onClick={() => onAction?.(outcome.kind === 'cut_failed' ? 'recut' : 'settings', job)}
+                        onClick={() => finish('takeover')}
                         className={`shrink-0 ${linkButton('blue', 'sm')}`}
                     >
-                        {zh ? next.action.zh : next.action.en}
+                        {AGENT_CUT_TAKE_OVER}
                     </button>
                 </div>
             ) : null}
