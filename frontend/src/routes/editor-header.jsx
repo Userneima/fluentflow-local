@@ -39,12 +39,6 @@ export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
     return {activeTaskPinned, pinBusy, pinError, togglePin};
 };
 
-const VERDICTS = [
-    {id: 'good', zh: '好用', en: 'Useful'},
-    {id: 'wrong', zh: '有错', en: 'Has errors'},
-    {id: 'missing', zh: '有漏', en: 'Misses things'},
-];
-
 export const useTaskStudied = ({activeTaskId, tasks, markStudied, ingestJobs, saving = false}) => {
     // From the shared task list, like the pin, so the records page agrees.
     const studied = useMemo(
@@ -53,12 +47,12 @@ export const useTaskStudied = ({activeTaskId, tasks, markStudied, ingestJobs, sa
     );
     const [studyBusy, setStudyBusy] = useState(false);
     const [studyError, setStudyError] = useState('');
-    const setStudied = async (value, verdict = null) => {
+    const setStudied = async (value) => {
         if (!activeTaskId || studyBusy || saving) return;
         setStudyBusy(true);
         setStudyError('');
         try {
-            const updated = await markStudied(activeTaskId, value, verdict);
+            const updated = await markStudied(activeTaskId, value);
             if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
         } catch (err) {
             setStudyError(err?.message || String(err));
@@ -88,9 +82,6 @@ const StudiedControl = ({lang, study}) => {
             </button>
         );
     }
-    const current = VERDICTS.find((item) => item.id === studied.verdict);
-    // Asking 这篇怎么样 until he answers; answering is optional.
-    const label = current ? (zh ? current.zh : current.en) : (zh ? '这篇怎么样' : 'How was it');
     return (
         <DropdownMenu
             trigger={(
@@ -98,20 +89,14 @@ const StudiedControl = ({lang, study}) => {
                     type="button"
                     data-testid="editor-studied"
                     disabled={studyBusy || saving}
-                    title={studyError || waitTitle || undefined}
+                    title={studyError || waitTitle || (zh ? '已学完：点开可以取消' : 'Studied: open to take it back')}
                     className={button('secondary', 'sm')}
                 >
                     <CheckCheck className="size-4" strokeWidth={2.15}/>
-                    {zh ? `已学完 · ${label}` : `Studied · ${label}`}
+                    {zh ? '已学完' : 'Studied'}
                 </button>
             )}
             items={[
-                ...VERDICTS.map((item) => ({
-                    label: zh ? item.zh : item.en,
-                    badge: item.id === studied.verdict ? '✓' : '',
-                    onClick: () => setStudied(true, item.id),
-                })),
-                {divider: true},
                 {label: zh ? '取消学完' : 'Not studied yet', onClick: () => setStudied(false)},
             ]}
         />

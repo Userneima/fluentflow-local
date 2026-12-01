@@ -3,8 +3,10 @@
 Requirement (owner, 2026-11-25): what he does while studying a note counts as
 feedback his agent can learn from. When he finishes a lesson he clicks 学完了;
 the task leaves the pinned ones (pinned means 正在学) and goes into the 学完的
-list, grouped by the folder its recording came from. He may say in one click
-whether the note was 好用, 有错 or 有漏.
+list, grouped by the folder its recording came from. The page stopped asking
+whether the note was 好用, 有错 or 有漏 (owner, 2026-12-01: the changes are
+the signal); a verdict is still recorded when he says one in words and his
+agent passes it to ``mark_studied``.
 
 At that click the changes he made to the note since it was last written whole
 (edits on the page, in Obsidian, pulled back from Feishu, or words an agent

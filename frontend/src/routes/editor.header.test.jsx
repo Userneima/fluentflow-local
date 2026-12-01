@@ -57,7 +57,7 @@ vi.mock('../app/shared.jsx', async () => {
                     result: {task_id: taskId, raw_segments: [{text: 'a'}], stt_raw_segments: [{text: 'a'}]}};
             },
             markStudied: async (taskId, studied, verdict) => {
-                globalThis.__headerStudyCalls.push([taskId, studied, verdict]);
+                globalThis.__headerStudyCalls.push([taskId, studied, verdict ?? null]);
                 return {task_id: taskId, status: 'completed', metadata: {pinned_at: null, studied: studied ? {at: '2026-11-25T06:00:00Z', verdict, course: '实战 1'} : null},
                     result: {task_id: taskId, display_segments: [{text: 'a'}], source_stt_raw_segments: [{text: 'a'}]}};
             },
@@ -209,8 +209,9 @@ describe('the pin button in the header', () => {
 });
 
 // 学完了 (2026-11-25): one click marks the note studied and unpins it; once
-// studied the button asks 这篇怎么样 and its menu offers 好用 / 有错 / 有漏
-// and taking the mark back. No note, no button.
+// studied the button only offers taking the mark back (2026-12-01: it no
+// longer asks 好用 / 有错 / 有漏; the changes he made are kept either way).
+// No note, no button.
 describe('the studied button in the header', () => {
     afterEach(() => {
         globalThis.__headerTasks = [];
@@ -235,20 +236,20 @@ describe('the studied button in the header', () => {
         expect(row.result.source_stt_raw_segments).toBe(null);
     });
 
-    it('asks how the note was once studied, and sends the answer or takes the mark back', async () => {
+    it('shows the mark once studied and only offers taking it back', async () => {
         const result = withFolder();
         globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {studied: {at: '2026-11-25T06:00:00Z', verdict: null}}}];
         // The task's own record says what the list says.
         jobs.t1 = {...globalThis.__headerTasks[0], result};
         mount('/editor', result);
         const studied = await screen.findByTestId('editor-studied');
-        expect(studied.textContent).toContain('已学完 · 这篇怎么样');
+        expect(studied.textContent).toContain('已学完');
         fireEvent.click(studied);
-        fireEvent.click(await screen.findByRole('menuitem', {name: '有漏'}));
-        await waitFor(() => expect(globalThis.__headerStudyCalls).toEqual([['t1', true, 'missing']]));
-        fireEvent.click(studied);
+        for (const gone of ['好用', '有错', '有漏']) {
+            expect(screen.queryByRole('menuitem', {name: gone})).toBeNull();
+        }
         fireEvent.click(await screen.findByRole('menuitem', {name: '取消学完'}));
-        await waitFor(() => expect(globalThis.__headerStudyCalls[1]).toEqual(['t1', false, null]));
+        await waitFor(() => expect(globalThis.__headerStudyCalls).toEqual([['t1', false, null]]));
     });
 
     it('is not offered without a note', async () => {
