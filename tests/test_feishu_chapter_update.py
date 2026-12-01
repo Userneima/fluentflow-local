@@ -149,7 +149,8 @@ class FakeDoc:
             if b["tag"] == "callout":
                 return f'<callout id="{b["id"]}" emoji="bulb">' + "".join(one(c) for c in b["children"]) + "</callout>"
             if b["tag"] == "img":
-                return f'<img id="{b["id"]}" name="{b.get("name", "")}" src="{b["token"]}"/>'
+                crop = f' crop="{b["crop"]}"' if b.get("crop") else ""
+                return f'<img id="{b["id"]}" name="{b.get("name", "")}"{crop} src="{b["token"]}"/>'
             if b["tag"] == "hr":
                 return f'<hr id="{b["id"]}"/>'
             return f'<{b["tag"]} id="{b["id"]}">{html.escape(b["text"])}</{b["tag"]}>'

@@ -358,6 +358,69 @@ def pull(task_id: str, *, modified_at: int | None = None, runner: Any = subproce
         return None
 
 
+def _crops_now(runner: Any, bin_path: str, doc_id: str) -> dict[str, tuple[float, float, float, float]]:
+    """Each picture of the document cropped in Feishu, by its file token.
+
+    The markdown export carries no box (a picture is only ever an address), so
+    this is one more look at the document, in the form that keeps it."""
+    from backend.core import feishu_image_crop, lark_cli_run
+
+    fetched = lark_cli_run._run(
+        runner,
+        [bin_path, "docs", "+fetch", "--doc", doc_id, "--detail", "full", "--as", "user"],
+        timeout=120,
+    )
+    document = fetched.get("document") if isinstance(fetched.get("document"), dict) else fetched
+    return feishu_image_crop.crops(str(document.get("content") or ""))
+
+
+def _wanted_crops(
+    sync: dict[str, Any], found: dict[str, tuple[float, float, float, float]],
+) -> dict[str, tuple[float, float, float, float] | None]:
+    """The pictures whose box changed since it was last taken in, and the ones
+    whose crop was undone (None puts the whole picture back). Tokens the note
+    no longer has are dropped, so a pushed-again picture starts clean."""
+    tokens = {str(image.get("file_token")) for image in sync.get("images") or [] if image.get("file_token")}
+    recorded = {token: box for token, box in (sync.get("image_crops") or {}).items() if token in tokens}
+    wanted: dict[str, tuple[float, float, float, float] | None] = {
+        token: box for token, box in found.items() if token in tokens and recorded.get(token) != list(box)
+    }
+    for token in recorded:
+        if token not in found:
+            wanted[token] = None
+    return wanted
+
+
+def _take_crops(
+    task_id: str, result: dict[str, Any], sync: dict[str, Any],
+    wanted: dict[str, tuple[float, float, float, float] | None],
+) -> tuple[str, dict[str, list[float] | None]]:
+    """The note with the pictures cut, saved, when nothing else changed in
+    Feishu. Returns the note as it now reads and what was cut."""
+    from backend.core import feishu_image_crop
+
+    note = str(result.get("summary_markdown") or "")
+    after, cut = feishu_image_crop.apply(note, sync.get("images") or [], wanted, task_id)
+    if not cut:
+        return note, {}
+    note_versions.keep(_note_md(task_id, result), note, note_versions.TASK, note_versions.FEISHU_PULL)
+    saved = _with_note(task_id, result, after)
+    saved["lark_pulled_at"] = datetime.now(timezone.utc).isoformat()
+    job_store.save_result_changes(task_id, result, saved)
+    return after, cut
+
+
+def _after_crops(sync: dict[str, Any], cut: dict[str, list[float] | None]) -> dict[str, Any]:
+    """The boxes taken in, a crop undone dropped from them."""
+    merged = dict(sync.get("image_crops") or {})
+    for token, box in cut.items():
+        if box is None:
+            merged.pop(token, None)
+        else:
+            merged[token] = box
+    return merged
+
+
 def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
     from backend.core.storage_paths import _artifact_storage_dir
 
@@ -382,6 +445,7 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
     current = feishu_note.feishu_section_records(content)
     old = sync.get("feishu_sections")
     response = result["lark_response"]
+    wanted = _wanted_crops(sync, _crops_now(runner, bin_path, doc_id))
     # Chapters a cut-off push was rewriting: what Feishu holds there is our
     # own half-finished write, not an edit made in Feishu. They are taken from
     # the note and written again (decision 6.68).
@@ -407,6 +471,13 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
         if tag != "equal" or any(old[i]["digest"] != current[j]["digest"] for i, j in zip(range(i1, i2), range(j1, j2)))
     ]
     if not edited:
+        # A picture cut in Feishu changes no words, so it is the only thing
+        # that can have changed here.
+        if wanted:
+            cut_note, cut = _take_crops(task_id, result, sync, wanted)
+            if cut:
+                settle(image_crops=_after_crops(sync, cut))
+                return "pulled"
         # Kept until the push that finishes the job succeeds.
         settle(**({"push_unfinished": sorted(unfinished)} if unfinished else {}))
         if unfinished:
@@ -494,6 +565,13 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
         placed.add(cid)
         from_note.add(cid)
     merged_note = _joined(text for _, text in merged)
+    cut: dict[str, list[float] | None] = {}
+    if wanted:
+        from backend.core import feishu_image_crop
+
+        merged_note, cut = feishu_image_crop.apply(
+            merged_note, sync.get("images") or [], wanted, task_id
+        )
 
     if conflicts:
         if feishu_later:
@@ -531,6 +609,8 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
     if unfinished:
         # Kept until the push that finishes the job succeeds.
         settled["push_unfinished"] = sorted(unfinished)
+    if cut:
+        settled["image_crops"] = _after_crops(sync, cut)
     cli.save_pushed_note(_artifact_storage_dir(), task_id, from_feishu)
     after = _with_note(task_id, result, merged_note) if pulled else dict(result)
     after["lark_response"] = {**response, "sync": settled}
