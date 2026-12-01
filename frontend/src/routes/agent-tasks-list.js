@@ -136,8 +136,12 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
         if (firstRest <= 0 || !isPinnedJob(visibleJobs[firstRest - 1])) return '';
         return taskIdForJob(visibleJobs[firstRest]);
     }, [visibleJobs, filter]);
-    const queuedCount = liveJobs.filter((job) => normalizeTaskState(job) === TASK_STATE_QUEUED).length;
-    const runningCount = liveJobs.length - queuedCount;
+    // Counted over the records above only: a clip used in the conversation stays
+    // out of the toolbar's numbers too (decision 6.116), or the page would say
+    // something is processing that the list does not show. It still polls.
+    const liveMainJobs = liveJobs.filter((job) => !isChatUseJob(job));
+    const queuedCount = liveMainJobs.filter((job) => normalizeTaskState(job) === TASK_STATE_QUEUED).length;
+    const runningCount = liveMainJobs.length - queuedCount;
     // The chat-use group: only under 全部, and it opens itself while searching,
     // because a search is looking for one task and it may well be one of these.
     const [chatUseOpen, setChatUseOpen] = useState(false);

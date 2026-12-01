@@ -97,6 +97,17 @@ describe('a clip only used in the conversation', () => {
         expect(screen.queryByText('录像 clip')).toBeNull();
     });
 
+    // The toolbar's "N 个在处理" counts the records above it; a conversation-only
+    // clip processing behind the group must not make it climb (decision 6.116).
+    it('stays out of the 在处理 count too', () => {
+        tasks = [
+            record('course'),
+            {...record('clip', '2026-12-01T06:00:00Z'), status: 'running', task_state: 'running'},
+        ];
+        mount();
+        expect(screen.queryByTestId('live-summary')).toBeNull();
+    });
+
     it('shows the same card once the group is opened', () => {
         tasks = [record('course'), record('clip', '2026-12-01T06:00:00Z')];
         mount();
