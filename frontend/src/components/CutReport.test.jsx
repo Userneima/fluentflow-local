@@ -15,6 +15,8 @@
 // keeps asking until he does (关闭提醒 / 继续问我). Closed, the group reads
 // 默认照 AI 的判断 with why and 重新打开提醒; nothing is answered for him and
 // each place can still be turned around.
+// Owner, 2026-12-01: a report whose judge can never earn the offer says
+// 以后都不问了 instead, which stops the asking about every judge at once.
 
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -67,6 +69,23 @@ describe('CutReport', () => {
         expect(screen.queryByText('需要你判断')).toBeNull();
         expect(screen.queryByText('剪得对')).toBeNull();
         expect(screen.getByText('改成保留')).toBeTruthy();
+        expect(screen.getByText('重新打开提醒')).toBeTruthy();
+    });
+
+    it('stops asking about every judge from an old record the offer never reaches', async () => {
+        const stopped = '你已关掉所有 AI 的剪辑存疑提醒：这些地方默认照 AI 的判断，有不对的可以直接改；改过一处会重新打开提醒。';
+        apiFetch.mockImplementationOnce(() => ok({result: {debreath: {survey: {report: REPORT}}}, cut_standing: {offer: false, released: false, sentence: null}}));
+        render(<CutReport job={listJob()}/>);
+        fireEvent.click(screen.getByText('有 1 处需要你判断'));
+        const stop = await waitFor(() => screen.getByText('以后都不问了'));
+        apiFetch.mockImplementationOnce(() => ok({standing: {offer: false, released: true, all_closed: true, sentence: stopped}}));
+
+        fireEvent.click(stop);
+
+        await waitFor(() => screen.getByText('默认照 AI 的判断'));
+        expect(JSON.parse(apiFetch.mock.calls.at(-1)[1].body)).toEqual({choice: 'close_all'});
+        expect(screen.getByText(stopped)).toBeTruthy();
+        expect(screen.queryByText('以后都不问了')).toBeNull();
         expect(screen.getByText('重新打开提醒')).toBeTruthy();
     });
 

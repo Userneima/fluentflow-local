@@ -18,6 +18,10 @@ Requirements (owner, 2026-11-19, decisions 2.18 and 2.19):
    another model.
 7. Nothing is answered for the user: a closed place is no agreement and no case.
 8. An agreement saved through the report counts at once.
+9. 2026-12-01: the owner can stop the asking everywhere in one choice
+   (``close_all``), which also silences the judges that can never be offered
+   (names without a model, a judge seen once). A change he makes after it
+   takes that back for every judge; 重新打开提醒 clears it.
 """
 
 from __future__ import annotations
@@ -27,6 +31,37 @@ import uuid
 from backend.core import cut_cases, cut_trust, job_store, survey_cut
 
 import pytest
+
+
+def _clear_machine_wide() -> None:
+    from backend.core import local_config
+
+    def change(config):
+        choices = config.get(cut_trust.CHOICES_KEY) if isinstance(config.get(cut_trust.CHOICES_KEY), dict) else {}
+        return {**config, cut_trust.CHOICES_KEY: {
+            name: entry for name, entry in choices.items() if name != cut_trust.ALL_KEY
+        }}
+
+    local_config.update_config(change)
+    cut_trust.forget()
+
+
+_CREATED: list[str] = []
+
+
+@pytest.fixture(autouse=True)
+def _each_test_starts_clean():
+    """关闭所有提醒 is one setting for the machine and a change the user made
+    counts after it whatever task it is in, so neither the tasks nor the
+    setting may be left behind by the test before."""
+    _clear_machine_wide()
+    job_store.delete_jobs(list(_CREATED))
+    _CREATED.clear()
+    cut_trust.forget()
+    yield
+    job_store.delete_jobs(list(_CREATED))
+    _CREATED.clear()
+    _clear_machine_wide()
 
 
 def _judge() -> str:
@@ -49,6 +84,7 @@ def _task(judge, answered=0, asked=None, changes=None, at="2026-11-01T00:00:00")
     }
     task_id = f"ct-{uuid.uuid4().hex[:8]}"
     job_store.upsert_job(task_id=task_id, status="completed", result={"debreath": {"survey": survey}})
+    _CREATED.append(task_id)
     cut_trust.forget()
     return task_id
 
@@ -197,6 +233,7 @@ def test_the_page_closes_and_reopens_through_the_report(monkeypatch):
     task_id = f"ct-{uuid.uuid4().hex[:8]}"
     job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
                          result={"debreath": {"survey": {"judged_by": judge, "report": _report(["k0"])}}})
+    _CREATED.append(task_id)
 
     refused = client.post(f"/jobs/{task_id}/cut-report/reminders", json={"choice": "forget"}, headers=headers)
     closed = client.post(f"/jobs/{task_id}/cut-report/reminders", json={"choice": "close"}, headers=headers)
@@ -228,6 +265,7 @@ def test_the_editors_task_read_carries_how_many_places_wait(monkeypatch):
     task_id = f"ct-{uuid.uuid4().hex[:8]}"
     job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
                          result={"debreath": {"survey": {"judged_by": judge, "report": _report(["k0", "k1"])}}})
+    _CREATED.append(task_id)
 
     asked = client.get(f"/jobs/{task_id}", headers=headers).json()
     assert asked["result"]["debreath"]["survey"]["to_judge"] == 2
@@ -237,3 +275,84 @@ def test_the_editors_task_read_carries_how_many_places_wait(monkeypatch):
     closed = client.get(f"/jobs/{task_id}", headers=headers).json()
     assert closed["cut_standing"]["released"] is True
     assert closed["result"]["debreath"]["survey"]["to_judge"] == 0
+
+
+def test_the_owner_stops_the_asking_everywhere_in_one_choice():
+    """2026-12-01: 17 old records kept asking, judged by names that can never
+    qualify (FluentFlow's Claude before it named its model, an agent model seen
+    once). He answers every place and never turns one around."""
+    old_channel = "claude_code_subscription"
+    _task(old_channel, answered=3)
+    once = _judge()
+    _task(once, answered=1)
+    new = _task(once, asked=2)
+    qualified = _qualified()
+    offered = _task(qualified, asked=2)
+
+    after = cut_trust.choose(job_store.get_job(new), "close_all")
+
+    assert after["released"] is True and after["all_closed"] is True and after["offer"] is False
+    assert after["sentence"].startswith("你已关掉所有 AI 的剪辑存疑提醒")
+    for task_id in (new, offered):
+        assert cut_trust.waiting(_waiting(task_id)) == 0
+        assert _row_to_judge(task_id) == 0
+    assert cut_trust.standing(old_channel)["released"] is True
+    # Nothing is answered for him: the places are still there to look at.
+    assert _waiting(new)["verdicts"] == {}
+
+
+def test_a_change_after_it_takes_the_asking_back_for_every_judge():
+    first = _judge()
+    second = _judge()
+    new = _task(first, asked=1)
+    cut_trust.choose(job_store.get_job(new), "close_all")
+    assert cut_trust.waiting(_waiting(new)) == 0
+
+    _task(second, changes=[{"kind": "removed_talk", "at": LATER, "undone_at": LATER}])
+    assert cut_trust.waiting(_waiting(new)) == 0
+
+    _task(second, changes=[{"kind": "removed_talk", "at": LATER}])
+    assert cut_trust.standing(first)["all_closed"] is False
+    assert cut_trust.waiting(_waiting(new)) == 1
+
+
+def test_reopening_clears_the_machine_wide_close():
+    judge = _judge()
+    new = _task(judge, asked=1)
+    cut_trust.choose(job_store.get_job(new), "close_all")
+
+    after = cut_trust.choose(job_store.get_job(new), "reopen")
+
+    assert after["released"] is False and after["all_closed"] is False
+    assert cut_trust.waiting(_waiting(new)) == 1
+    # A judge closed one by one stays closed; the others ask again.
+    other = _qualified()
+    cut_trust.choose(job_store.get_job(_task(other, asked=1)), "close")
+    cut_trust.choose(job_store.get_job(_task(judge, asked=1)), "close_all")
+    cut_trust.choose(job_store.get_job(new), "reopen")
+    assert cut_trust.standing(other)["released"] is True
+
+
+def test_the_page_can_stop_the_asking_everywhere(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.core.local_request_scope import LOCAL_OWNER_ID
+    from backend.routers.local_job_debreath import router
+
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "t")
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    headers = {"x-fluentflow-client-id": "desktop-a", "x-fluentflow-access-token": "t"}
+    task_id = f"ct-{uuid.uuid4().hex[:8]}"
+    job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
+                         result={"debreath": {"survey": {"judged_by": "claude_code_subscription",
+                                                        "report": _report(["k0", "k1"])}}})
+    _CREATED.append(task_id)
+
+    answer = client.post(f"/jobs/{task_id}/cut-report/reminders", json={"choice": "close_all"}, headers=headers)
+
+    assert answer.status_code == 200
+    assert answer.json()["standing"]["released"] is True
+    assert answer.json()["standing"]["all_closed"] is True

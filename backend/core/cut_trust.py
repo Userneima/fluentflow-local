@@ -22,6 +22,14 @@ Claude Opus and FluentFlow's own Claude subscription are two judges):
 - a judge whose name says no model (``text_model``, whatever text model is
   set; an agent that names its session, not its model) is never offered.
 
+2026-12-01 the owner stopped asking altogether: on this machine the badges sat
+on 17 old records whose judges could never qualify (FluentFlow's Claude from
+before it named its model, an agent model seen once), and he answers 105 of 105
+places with 没有改过. So there is a second, machine-wide choice under the same
+key: ``ALL_KEY`` closes every judge's reminders, including the ones that can
+never be offered, and it stops asking about any later task too. Any change he
+makes to a cut after that takes it back for everyone, and 重新打开提醒 clears it.
+
 Closed places are not answered for the user: nothing is written to the task,
 so they never become cases (``cut_cases`` counts only what the user clicked).
 They stop counting as waiting, and the report says why it did not ask. The
@@ -50,10 +58,12 @@ _MODEL = re.compile(r"claude|gpt|gemini|deepseek|kimi|moonshot|qwen|glm|mimo|dou
 
 # The tally reads every answered task (about 0.3 s on the owner's 78 tasks), so
 # it is kept until an answer, change or undo is saved (``forget``), and read
-# again after a few minutes in case a task was deleted.
+# again after a few minutes in case a task was deleted. The times of the user's
+# changes are kept with it: the machine-wide close is taken back by any change
+# after it, whatever judge that change belongs to.
 FRESH_SECONDS = 300
 _lock = threading.Lock()
-_cache: dict[str, Any] = {"db": None, "at": 0.0, "record": {}, "generation": 0}
+_cache: dict[str, Any] = {"db": None, "at": 0.0, "record": {}, "changes": [], "generation": 0}
 
 
 def judge_of(judged_by: Any) -> str | None:
@@ -111,25 +121,34 @@ def forget() -> None:
         _cache.update(db=None, generation=_cache["generation"] + 1)
 
 
-def _record() -> dict[str, dict[str, Any]]:
+def _snapshot() -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The per-judge tally and when the user changed a cut, from one read."""
     db = str(job_store.DEFAULT_DB_PATH)
     with _lock:
         if _cache["db"] == db and time.monotonic() - _cache["at"] < FRESH_SECONDS:
-            return _cache["record"]
+            return _cache["record"], _cache["changes"]
         generation = _cache["generation"]
-    record = _tally(job_store.cut_surveys_with_answers())
+    surveys = job_store.cut_surveys_with_answers()
+    record = _tally(surveys)
+    changes = sorted(
+        str(change.get("at") or "") for survey in surveys
+        for change in survey.get("user_changes") or []
+        if isinstance(change, dict) and not change.get("undone_at")
+    )
     with _lock:
         # An answer saved while this read ran made it stale: use it once,
         # keep nothing.
         if _cache["generation"] == generation:
-            _cache.update(db=db, at=time.monotonic(), record=record)
-    return record
+            _cache.update(db=db, at=time.monotonic(), record=record, changes=changes)
+    return record, changes
 
 
 CHOICES_KEY = "cut_judge_reminders"
+# The machine-wide choice, in the same mapping: no judge is named this.
+ALL_KEY = "all"
 OFFER = "这个 AI 的剪辑判断已多次确认，要关闭它的存疑提醒吗？"
 ASKED_AGAIN = "你最近改过这个 AI 的判断，这次逐处请你看。"
-CHOICES = {"close", "keep", "reopen"}
+CHOICES = {"close", "keep", "reopen", "close_all"}
 
 
 class ChoiceError(ValueError):
@@ -149,7 +168,8 @@ def standing(judged_by: Any) -> dict[str, Any]:
     (``released``: its places are not asked), whether closing them is offered,
     on how many answers, and whether a recent turnaround is why it is asked."""
     judge = judge_of(judged_by)
-    entry: dict[str, Any] = (_record().get(judge) if judge else None) or {"tasks": 0, "answers": []}
+    record, changes = _snapshot()
+    entry: dict[str, Any] = (record.get(judge) if judge else None) or {"tasks": 0, "answers": []}
     answers = sorted(entry["answers"])
     latest = answers[-RELEASE_ANSWERS:]
     turned = any(flipped for _, flipped in latest)
@@ -157,23 +177,31 @@ def standing(judged_by: Any) -> dict[str, Any]:
     choice = _choice(judge)
     closed_at = str(choice.get("closed_at") or "")
     closed = bool(closed_at) and not any(flipped and at > closed_at for at, flipped in answers)
+    all_closed_at = str(_choice(ALL_KEY).get("closed_at") or "")
+    closed_by_all = bool(all_closed_at) and not any(at > all_closed_at for at in changes)
     kept_at = str(choice.get("kept_at") or "")
     agreed_since = sum(1 for at, flipped in answers if not flipped and at > kept_at)
-    offered = qualified and not closed and (not kept_at or agreed_since >= RELEASE_ANSWERS)
+    offered = qualified and not closed and not closed_by_all and (not kept_at or agreed_since >= RELEASE_ANSWERS)
     agreed = sum(1 for _, flipped in answers if not flipped)
+    released = closed or closed_by_all
     return {
         "judge": judge,
-        "released": closed,
+        "released": released,
+        "all_closed": closed_by_all,
         "offer": offered,
         "agreed": agreed,
         "tasks": entry["tasks"],
         "turned_recently": turned,
-        "sentence": closed_sentence(agreed) if closed else OFFER if offered else ASKED_AGAIN if turned else None,
+        "sentence": closed_sentence(agreed, everything=True) if closed_by_all
+        else closed_sentence(agreed) if closed
+        else OFFER if offered else ASKED_AGAIN if turned else None,
     }
 
 
-def closed_sentence(agreed: int) -> str:
+def closed_sentence(agreed: int, everything: bool = False) -> str:
     """Why the report did not ask, in the page's words."""
+    if everything:
+        return "你已关掉所有 AI 的剪辑存疑提醒：这些地方默认照 AI 的判断，有不对的可以直接改；改过一处会重新打开提醒。"
     return f"你已关闭这个 AI 的存疑提醒（你确认过它 {agreed} 处判断、没改过），这些地方默认照它的判断，有不对的可以直接改。"
 
 
@@ -191,30 +219,56 @@ def _survey_of(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def choose(job: dict[str, Any], choice: str) -> dict[str, Any]:
-    """The user's answer about the reminders of this task's judge: ``close``
-    them (only when offered), ``keep`` asking, or ``reopen`` them. Returns the
-    judge's standing after it."""
+    """The user's answer about the reminders: ``close`` this task's judge (only
+    when offered), ``keep`` asking it, ``reopen`` it, or ``close_all``: stop
+    asking about every judge, including the ones that can never be offered.
+    Returns the standing of this task's judge after it."""
     if choice not in CHOICES:
-        raise ChoiceError("只能关闭提醒、继续问我或重新打开提醒")
+        raise ChoiceError("只能关闭提醒、继续问我、以后都不问了或重新打开提醒")
     survey = _survey_of(job)
+    if not survey.get("report"):
+        raise ChoiceError("这条视频没有剪辑判断的说明")
     judge = judge_of(survey.get("judged_by"))
-    if not survey.get("report") or judge is None:
+    if choice == "close_all":
+        # 2026-12-01 (owner): the old records of a judge whose name says no
+        # model can never be offered, and they sat there asking forever; he
+        # answers every place and never turns one around, so the whole asking
+        # stops on his word.
+        _save(ALL_KEY, {"closed_at": _now()})
+        return standing(survey.get("judged_by"))
+    if judge is None:
         raise ChoiceError("看不出这条视频是哪个 AI 判断的，不能关它的提醒")
     now = _now()
     if choice == "close":
         if not standing(judge)["offer"]:
             raise ChoiceError("这个 AI 现在还不能关闭提醒：要先在 5 条视频里确认它 30 处判断、最近没改过")
-        saved = {"closed_at": now}
+        _save(judge, {"closed_at": now})
+    elif choice == "reopen":
+        # 重新打开提醒 also takes the machine-wide close back: the judges he
+        # closed one by one stay closed, the rest ask again.
+        _forget_all()
+        _save(judge, {"kept_at": now})
     else:
-        saved = {"kept_at": now}
+        _save(judge, {"kept_at": now})
+    return standing(judge)
+
+
+def _save(key: str, saved: dict[str, Any]) -> None:
     def change(config: dict[str, Any]) -> dict[str, Any]:
         # Read inside the settings lock: a choice for another judge saved at the
         # same moment is kept.
         choices = config.get(CHOICES_KEY) if isinstance(config.get(CHOICES_KEY), dict) else {}
-        return {**config, CHOICES_KEY: {**choices, judge: saved}}
+        return {**config, CHOICES_KEY: {**choices, key: saved}}
 
     local_config.update_config(change)
-    return standing(judge)
+
+
+def _forget_all() -> None:
+    def change(config: dict[str, Any]) -> dict[str, Any]:
+        choices = config.get(CHOICES_KEY) if isinstance(config.get(CHOICES_KEY), dict) else {}
+        return {**config, CHOICES_KEY: {name: entry for name, entry in choices.items() if name != ALL_KEY}}
+
+    local_config.update_config(change)
 
 
 def _now() -> str:
@@ -246,4 +300,4 @@ def waiting(survey: dict[str, Any]) -> int:
     return len(asking_places(survey))
 
 
-__all__ = ["CHOICES_KEY", "ChoiceError", "OFFER", "RELEASE_ANSWERS", "RELEASE_TASKS", "asking_places", "choose", "closed_sentence", "forget", "judge_of", "of_job", "standing", "waiting"]
+__all__ = ["ALL_KEY", "CHOICES_KEY", "ChoiceError", "OFFER", "RELEASE_ANSWERS", "RELEASE_TASKS", "asking_places", "choose", "closed_sentence", "forget", "judge_of", "of_job", "standing", "waiting"]

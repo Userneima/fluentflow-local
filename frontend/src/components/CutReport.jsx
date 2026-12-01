@@ -290,7 +290,8 @@ export const CutReport = ({job, embedded = false}) => {
         }
     };
     const flip = (ref) => rerender(`${base}/${encodeURIComponent(ref)}/flip`);
-    // The user's answer about this judge's reminders: close, keep asking, reopen.
+    // The user's answer about the reminders: close this judge's, keep asking,
+    // reopen them, or stop asking about every judge (close_all).
     const choose = async (choice) => {
         setSaving(true);
         setError('');
@@ -350,16 +351,29 @@ export const CutReport = ({job, embedded = false}) => {
                                     <div className={`rounded-[12px] border px-2.5 py-2.5 ${waiting.length && !released
                                         ? 'border-[#f5c86b] bg-[#fffaf0] dark:border-[#fdb022]/30 dark:bg-[#fdb022]/[0.06]'
                                         : 'border-[#dedada] bg-white/60 dark:border-white/[0.10] dark:bg-white/[0.02]'}`}>
-                                        {standing?.sentence && (waiting.length || standing.offer) ? (
+                                        {waiting.length || standing?.offer ? (
                                             <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                                                <p className="text-[12px] font-semibold leading-5 text-[#57585d] dark:text-white/65">{standing.sentence}</p>
-                                                {standing.offer ? (
+                                                {standing?.sentence && (waiting.length || standing.offer) ? (
+                                                    <p className="text-[12px] font-semibold leading-5 text-[#57585d] dark:text-white/65">{standing.sentence}</p>
+                                                ) : null}
+                                                {standing?.offer ? (
                                                     <>
                                                         <button type="button" className={button('secondary', 'sm')} disabled={busy} onClick={() => choose('close')}>关闭提醒</button>
                                                         <button type="button" className={linkButton('muted', 'sm')} disabled={busy} onClick={() => choose('keep')}>继续问我</button>
                                                     </>
                                                 ) : null}
-                                                {standing.released ? (
+                                                {/* An old record whose judge can never earn the offer
+                                                    would otherwise ask forever (2026-12-01). */}
+                                                {!standing?.released && waiting.length ? (
+                                                    <button
+                                                        type="button"
+                                                        className={linkButton('muted', 'sm')}
+                                                        title="以后任何 AI 的剪辑存疑都不再问你；改过一处会重新打开"
+                                                        disabled={busy}
+                                                        onClick={() => choose('close_all')}
+                                                    >以后都不问了</button>
+                                                ) : null}
+                                                {standing?.released ? (
                                                     <button type="button" className={linkButton('muted', 'sm')} disabled={busy} onClick={() => choose('reopen')}>重新打开提醒</button>
                                                 ) : null}
                                             </div>
