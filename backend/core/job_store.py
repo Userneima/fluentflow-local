@@ -1350,28 +1350,6 @@ def cancel_job_steps(
 TASK_STEP_PREFIX = "step:"
 
 
-def write_task_step(
-    task_id: str,
-    name: str,
-    status: str,
-    *,
-    order: int = 100,
-    error: str | None = None,
-    detail: dict[str, Any] | None = None,
-    started: bool = False,
-    finished: bool = False,
-    reset: bool = False,
-    db_path: Path | str = DEFAULT_DB_PATH,
-) -> None:
-    """Record one step of a task (``task_steps``): one row per task and step.
-
-    ``reset`` clears what an earlier run of the step recorded (its times and
-    error), for a task planned afresh.
-    """
-    write_task_steps(task_id, [(name, order)], status, error=error, detail=detail, started=started,
-                     finished=finished, reset=reset, db_path=db_path)
-
-
 def write_task_steps(
     task_id: str,
     steps: list[tuple[str, int]],
