@@ -218,11 +218,17 @@ def cut_reminders(task_id: str, client_id: Optional[str] = None) -> dict[str, An
     }
 
 
-def choose_cut_reminders(task_id: str, choice: str, client_id: Optional[str] = None) -> dict[str, Any]:
+def choose_cut_reminders(
+    task_id: str, choice: str, client_id: Optional[str] = None, page: bool = False,
+) -> dict[str, Any]:
     """The user's answer about the reminders of this task's judge (close,
     keep asking, reopen; ``cut_trust.choose``). The page and an agent both
     call it on the user's word; closing is offered only once that judge has
-    earned it, never taken on FluentFlow's own judgement."""
+    earned it, never taken on FluentFlow's own judgement. ``page`` marks the
+    user's own click: stopping every judge's reminders (``close_all``, decision
+    2.21) is the page's, so an agent relaying the user cannot take it."""
+    if choice == "close_all" and not page:
+        raise Refused("「以后都不问了」只能在页面上的处理说明里点", "cut_reminders")
     job = _job(task_id, client_id, "任务不存在")
     try:
         return {"ok": True, "standing": cut_trust.choose(job, choice)}

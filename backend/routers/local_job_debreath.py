@@ -86,7 +86,9 @@ def cut_report_reminders(
     """The user closes, keeps or reopens the reminders of this task's judge
     (``task_actions``)."""
     try:
-        return task_actions.choose_cut_reminders(task_id, str((payload or {}).get("choice") or ""), local_client_scope(request))
+        return task_actions.choose_cut_reminders(
+            task_id, str((payload or {}).get("choice") or ""), local_client_scope(request), page=True,
+        )
     except task_actions.Refused as exc:
         raise exc.as_http() from exc
 

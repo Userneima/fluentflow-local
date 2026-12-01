@@ -202,6 +202,19 @@ def test_keeping_and_reopening_reminders_is_recorded(client):
     assert _get(client, task_id)["released"] is False
 
 
+def test_an_agent_cannot_stop_the_asking_everywhere(client):
+    """关闭所有提醒 is the page's own click (decision 2.21): an agent relaying
+    the user closes one judge's reminders, not every judge's."""
+    judge = _offered_judge("all")
+    task_id = _task(judge=judge, asked=2)
+
+    refused = _choose(client, task_id, "close_all")
+
+    assert refused.status_code == 409
+    assert _get(client, task_id)["waiting"] == 2
+    assert _get(client, task_id)["released"] is False
+
+
 def test_a_task_without_a_processing_report_says_so(client):
     task_id = f"plain-{uuid.uuid4().hex[:10]}"
     job_store.upsert_job(
