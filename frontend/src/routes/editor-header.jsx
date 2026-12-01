@@ -126,7 +126,13 @@ const EditorHeader = ({
     const larkDocUrl = result?.lark_response?.url || '';
     const larkDocTitle = result?.lark_doc_title || resultTitle || '';
     const autoExportError = !larkDocUrl && result?.lark_error ? String(result.lark_error) : '';
-    const noteMissing = !!result && !hasEditableSummary && (result.summary_skipped || result.summary_status === 'failed' || !!result.summary_error);
+    // Two different things shared one pill. A note that failed is 笔记没生成; a
+    // note the task was never asked to write (skipped, or no model key) is not
+    // a fault, and the records card already says 只有转录稿 / 已跳过 for it
+    // (2026-12-01). Both still take the reader to the 写笔记 button.
+    const noteFailed = !!result && !hasEditableSummary && (result.summary_status === 'failed' || !!result.summary_error);
+    const noteSkipped = !!result && !hasEditableSummary && !noteFailed && !!result.summary_skipped;
+    const noteGoneLabel = lang === 'zh' ? (noteFailed ? '笔记没生成' : '还没有笔记') : 'No note yet';
     const resumeLabel = taskResume.offer
         ? `${taskResume.offer.sentence.replace(/[。.]$/, '')}${lang === 'zh' ? '，' : ': '}${taskResume.resuming ? (lang === 'zh' ? '正在入队…' : 'queuing…') : taskResume.offer.label}`
         : '';
@@ -140,8 +146,8 @@ const EditorHeader = ({
             ? {tone: 'ask', label: lang === 'zh' ? `剪辑有 ${cutJudgeCount} 处需要你判断` : `${cutJudgeCount} cut decision${cutJudgeCount === 1 ? '' : 's'} need your call`, onClick: () => setCutReviewOpen(true)}
             : noteBeingWritten
                 ? {tone: 'busy', label: lang === 'zh' ? '写笔记中' : 'Writing the note', onClick: null}
-                : noteMissing
-                    ? {tone: 'ask', label: lang === 'zh' ? '笔记没生成' : 'No note yet', onClick: () => { writeNoteButtonRef.current?.scrollIntoView({block: 'center'}); writeNoteButtonRef.current?.focus(); }}
+                : noteFailed || noteSkipped
+                    ? {tone: 'ask', label: noteGoneLabel, onClick: () => { writeNoteButtonRef.current?.scrollIntoView({block: 'center'}); writeNoteButtonRef.current?.focus(); }}
                     : autoExportError
                         // Nothing on this page redoes the export; the reason is on hover.
                         ? {tone: 'error', label: lang === 'zh' ? '自动导出到飞书没成功' : 'The automatic Feishu export failed', title: autoExportError, onClick: null}

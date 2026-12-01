@@ -308,7 +308,9 @@ describe('the slim header', () => {
         jobs.t1 = {task_id: 't1', result};
         mount('/editor', result);
         expect(await screen.findByTestId('write-note')).toBeTruthy();
-        expect((await screen.findByTestId('editor-header-status')).textContent).toBe('笔记没生成');
+        // Not 笔记没生成: the note was left out on request, which is not a fault
+        // (the records card says 只有转录稿 / 已跳过 for the same task).
+        expect((await screen.findByTestId('editor-header-status')).textContent).toBe('还没有笔记');
     });
 
     it('takes 笔记没生成 to the 写笔记 button', async () => {
