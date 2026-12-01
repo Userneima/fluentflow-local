@@ -103,14 +103,17 @@ describe('regenerating while a rewrite is already running', () => {
 });
 
 // The editor says how many cut places wait for the user, the same number the
-// records page shows: judgement items without an answer.
+// records page shows: the service's own count when the copy carries it (none
+// once the user closed that judge's reminders), else the judgement items
+// without an answer.
 describe('cutItemsToJudge', () => {
-    const survey = (verdicts) => ({debreath: {survey: {
+    const survey = (verdicts, extra = {}) => ({debreath: {survey: {
         report: {sections: [
             {judge: true, items: [{key: 'a'}, {key: 'b'}]},
             {items: [{key: 'c'}]},
         ]},
         verdicts,
+        ...extra,
     }}});
 
     it('counts the judgement items still unanswered, not the rest of the report', () => {
@@ -121,6 +124,13 @@ describe('cutItemsToJudge', () => {
 
     it('uses the count a records-list copy carries when the report is not there', () => {
         expect(cutItemsToJudge({debreath: {survey: {has_report: true, to_judge: 3}}})).toBe(3);
+    });
+
+    // The user closed this judge's reminders: the service counts no waiting
+    // place, and the report's unanswered items are not asked about any more.
+    it('uses the service count even when the report still has unanswered items', () => {
+        expect(cutItemsToJudge(survey({}, {to_judge: 0}))).toBe(0);
+        expect(cutItemsToJudge(survey({}, {to_judge: 2}))).toBe(2);
     });
 
     it('is zero for a task without a cut report', () => {

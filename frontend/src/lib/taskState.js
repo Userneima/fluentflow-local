@@ -153,14 +153,18 @@ export const taskStatusLabel = (job, lang = 'zh') => {
 // 'failed' | 'warn' | 'done', and `done` is the only quiet one.
 export const cutsToJudge = (job = {}) => Number(job?.result?.debreath?.survey?.to_judge) || 0;
 
-// How many places of the cut wait for the user's judgement: items of the
-// report's judgement group without an answer. The full result carries the
-// report and the answers; a records-list copy carries only the count.
+// How many places of the cut wait for the user's judgement. The service says
+// so in `survey.to_judge` (a records-list row, and a task's own read, where it
+// is ``cut_trust.waiting``: none once the user closed that judge's reminders).
+// A copy without it counts the report's judgement items without an answer.
 export const cutItemsToJudge = (result) => {
     const survey = result?.debreath?.survey;
     if (!survey || typeof survey !== 'object') return 0;
+    if (survey.to_judge !== undefined && survey.to_judge !== null) {
+        return Math.max(0, Number(survey.to_judge) || 0);
+    }
     const sections = Array.isArray(survey.report?.sections) ? survey.report.sections : null;
-    if (!sections) return Math.max(0, Number(survey.to_judge) || 0);
+    if (!sections) return 0;
     const verdicts = survey.verdicts && typeof survey.verdicts === 'object' ? survey.verdicts : {};
     return sections
         .filter((section) => section?.judge)

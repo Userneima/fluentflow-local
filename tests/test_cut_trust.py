@@ -205,3 +205,35 @@ def test_the_page_closes_and_reopens_through_the_report(monkeypatch):
     assert refused.status_code == 409
     assert closed.json()["standing"]["released"] is True
     assert reopened.json()["standing"] == {**reopened.json()["standing"], "released": False, "offer": False}
+
+
+def test_the_editors_task_read_carries_how_many_places_wait(monkeypatch):
+    """The editor's header reads this number instead of counting the report on
+    the page, which kept saying 「剪辑有 8 处需要你判断」 after the user closed
+    the judge's reminders (owner, 2026-12-01)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.core.local_request_scope import LOCAL_OWNER_ID
+    from backend.routers.local_job_debreath import router as cut_router
+    from backend.routers.local_jobs import router
+
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "t")
+    app = FastAPI()
+    app.include_router(router)
+    app.include_router(cut_router)
+    client = TestClient(app)
+    headers = {"x-fluentflow-client-id": "desktop-a", "x-fluentflow-access-token": "t"}
+    judge = _qualified()
+    task_id = f"ct-{uuid.uuid4().hex[:8]}"
+    job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
+                         result={"debreath": {"survey": {"judged_by": judge, "report": _report(["k0", "k1"])}}})
+
+    asked = client.get(f"/jobs/{task_id}", headers=headers).json()
+    assert asked["result"]["debreath"]["survey"]["to_judge"] == 2
+
+    client.post(f"/jobs/{task_id}/cut-report/reminders", json={"choice": "close"}, headers=headers)
+
+    closed = client.get(f"/jobs/{task_id}", headers=headers).json()
+    assert closed["cut_standing"]["released"] is True
+    assert closed["result"]["debreath"]["survey"]["to_judge"] == 0

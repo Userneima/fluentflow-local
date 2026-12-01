@@ -125,17 +125,38 @@ def acknowledge_interrupted_jobs(
     return {"ok": True, "acknowledged": acknowledged}
 
 
+def _with_cut_waiting(result: Any) -> Any:
+    """The result with how many places of its cut report still wait for the
+    user (``cut_trust.waiting``, none once they closed that judge's reminders),
+    written as ``survey.to_judge``, the field a records-list row carries.
+
+    The editor's header shows that number; computed from the report alone on
+    the page it kept counting places the user had stopped being asked about
+    (owner, 2026-12-01: 关了存疑提醒，顶上还写「剪辑有 8 处需要你判断」).
+    """
+    if not isinstance(result, dict):
+        return result
+    debreath = result.get("debreath")
+    survey = debreath.get("survey") if isinstance(debreath, dict) else None
+    if not isinstance(survey, dict) or not isinstance(survey.get("report"), dict):
+        return result
+    return {**result, "debreath": {**debreath, "survey": {**survey, "to_judge": cut_trust.waiting(survey)}}}
+
+
 @router.get("/jobs/{task_id}")
 def get_job_detail(request: Request, task_id: str) -> dict[str, Any]:
     job = get_job(task_id, client_id=local_client_scope(request))
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     result = job.get("result") if isinstance(job.get("result"), dict) else None
-    # Why the player has nothing of FluentFlow's own to play, in the user's
-    # words; only this read carries it, the list does not.
-    problem = playback_audio_diagnosis(result)
-    if problem:
-        job = {**job, "result": {**result, "playback_audio_problem": problem}}
+    if isinstance(result, dict):
+        result = _with_cut_waiting(result)
+        # Why the player has nothing of FluentFlow's own to play, in the user's
+        # words; only this read carries it, the list does not.
+        problem = playback_audio_diagnosis(result)
+        if problem:
+            result = {**result, "playback_audio_problem": problem}
+        job = {**job, "result": result}
     return {
         **job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict(),
         # Whether the cut report still asks the user about its judge's places.
