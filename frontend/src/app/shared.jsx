@@ -393,13 +393,13 @@ const createApi = () => {
         if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
         return data;
     };
-    // 学完了, with an optional verdict (good / wrong / missing), or take it back
-    // (studied false); answers the task row.
-    const markStudied = async (taskId, studied, verdict=null) => {
+    // 学完了, or take it back (studied false); answers the task row. A verdict
+    // is not the page's to say (decision 5.64), only an agent's.
+    const markStudied = async (taskId, studied) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/studied`, {
             method: "POST",
             headers: {"Content-Type": "application/json", ...localExecutionHeaders({sttProvider: 'local'})},
-            body: JSON.stringify({studied: Boolean(studied), ...(verdict ? {verdict} : {})}),
+            body: JSON.stringify({studied: Boolean(studied)}),
         });
         const data = await r.json().catch(()=>({}));
         if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
