@@ -27,7 +27,12 @@ over you. Do not first wait for another model to fail.
 
 Submission defaults are `intelligence="agent"`, `cut_judge="agent"`, `skip_summary=true`.
 When the user only wants the transcript, submit with `cut=false`: nothing is cut and you
-are not asked to judge a cut. Do not send `save_agent_cut` with empty lists for that; empty
+are not asked to judge a cut.
+When the user only wants this read here, in the conversation — a short clip they will not
+revisit and whose cut they will not check — pass `chat_use=true` on the submission. The task
+then sits in the records page's 「对话里用的」 group instead of the list, and the places its cut
+left for a judgement stop counting as waiting for them. Do not set it for a lesson, a course
+or anything they will open again; when unsure, leave it out and they can move it in one click. Do not send `save_agent_cut` with empty lists for that; empty
 lists mean "cut by the defaults".
 A video in which no one speaks (music and on-screen captions) does not fail: its
 on-screen text, read every two seconds, becomes the transcript under a first line saying

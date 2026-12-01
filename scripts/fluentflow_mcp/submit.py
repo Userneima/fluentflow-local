@@ -39,6 +39,17 @@ _MEDIA_NOTE_FLOW = (
     "tell the user whose allowance or API key it uses."
 )
 
+_CHAT_USE_SCHEMA = {
+    "type": "boolean",
+    "description": (
+        "true: the user only wants this read in this conversation — a short clip they will not "
+        "revisit or check the cut of. The task goes to the records page's 「对话里用的」 group and "
+        "places its cut leaves for a judgement are not counted as waiting for the user. Set it "
+        "when the user says they just want a quick look (「快速过一下」「在对话里说就行」); leave it "
+        "out otherwise."
+    ),
+}
+
 _CUT_SCHEMA = {
     "type": "boolean", "default": True,
     "description": (
@@ -85,6 +96,7 @@ _TEXT_MODEL_ONLY = "Only used when a text model writes the note (not Claude's fr
             "speaker_diarization": _SPEAKER_DIARIZATION_SCHEMA,
             "cut_judge": _CUT_JUDGE_SCHEMA,
             "cut": _CUT_SCHEMA,
+            "chat_use": _CHAT_USE_SCHEMA,
             "api_base": {"type": "string"},
         },
         "required": ["path"],
@@ -102,6 +114,7 @@ def submit_local_media(
     cut_judge: str | None = None,
     cut: bool | None = None,
     intelligence: str = "agent",
+    chat_use: bool | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
@@ -128,6 +141,7 @@ def submit_local_media(
                 stt_model=stt_model,
                 # Left out unless the caller asks: the backend default is off.
                 speaker_diarization=None if speaker_diarization is None else ("true" if speaker_diarization else "false"),
+                chat_use=None if chat_use is None else ("true" if chat_use else "false"),
             )),
         },
     ), None, api_base, client_id)
@@ -169,6 +183,7 @@ def submit_local_media(
                 "default": False,
                 "description": "Just download the video; no transcript or note.",
             },
+            "chat_use": _CHAT_USE_SCHEMA,
             "api_base": {"type": "string"},
         },
         "required": ["input_text"],
@@ -188,6 +203,7 @@ def submit_video_link(
     cut: bool | None = None,
     intelligence: str = "agent",
     download_only: bool = False,
+    chat_use: bool | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
@@ -212,6 +228,7 @@ def submit_video_link(
                 system_prompt=system_prompt,
                 speaker_diarization=None if speaker_diarization is None else ("true" if speaker_diarization else "false"),
                 download_only="true" if download_only else None,
+                chat_use=None if chat_use is None else ("true" if chat_use else "false"),
             )),
         },
         timeout=30,
@@ -235,6 +252,7 @@ def submit_video_link(
             "note_mode": {"type": "string"},
             "prompt_preset": {"type": "string", "description": "A label recorded with the note; the instructions are system_prompt."},
             "system_prompt": {"type": "string", "description": "Instructions for the note."},
+            "chat_use": _CHAT_USE_SCHEMA,
             "api_base": {"type": "string"},
         },
         "required": ["transcript_text"],
@@ -248,6 +266,7 @@ def submit_transcript(
     prompt_preset: str | None = None,
     system_prompt: str | None = None,
     intelligence: str = "agent",
+    chat_use: bool | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
@@ -267,6 +286,7 @@ def submit_transcript(
                 note_mode=note_mode,
                 prompt_preset=prompt_preset,
                 system_prompt=system_prompt,
+                chat_use=None if chat_use is None else ("true" if chat_use else "false"),
             )),
         },
         timeout=30,

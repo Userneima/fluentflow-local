@@ -2,8 +2,8 @@
 // list under it (loading, empty and no-match states, the cards).
 import {Fragment} from 'react';
 import {Link} from 'react-router-dom';
-import {History, LoaderCircle, Plus, Search} from 'lucide-react';
-import {button, chip} from '../lib/ui.js';
+import {ChevronDown, ChevronRight, History, LoaderCircle, Plus, Search} from 'lucide-react';
+import {button, chip, linkButton} from '../lib/ui.js';
 import AgentTaskCard from './agent-tasks-card.jsx';
 import {taskIdForJob} from './agent-tasks-jobs.js';
 import {RECORD_FILTERS} from './agent-tasks-list.js';
@@ -50,7 +50,7 @@ export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, 
     </section>
 );
 
-export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers}) => (
+export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}}) => (
     <section className="space-y-2">
         {loading && !displayJobs.length && !queueUploadJob && (
             <div className="flex h-48 items-center justify-center rounded-[16px] border border-[#e4e0e0] bg-white text-sm font-semibold text-[#676970] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
@@ -75,7 +75,7 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
                 </div>
             </div>
         )}
-        {displayJobs.length > 0 && visibleJobs.length === 0 && (
+        {displayJobs.length > 0 && visibleJobs.length === 0 && !chatUseJobs.length && (
             <p className="rounded-[16px] border border-dashed border-[#dedada] bg-white px-4 py-8 text-center text-[13px] font-semibold text-[#85868c] dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white/50">
                 {lang === 'zh' ? '没有符合的记录。' : 'No matching records.'}
             </p>
@@ -103,5 +103,38 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
             />
             </Fragment>
         ))}
+        {/* Clips the user only wanted read in the conversation: out of every
+            filter and count above, kept here so nothing is lost. */}
+        {chatUseJobs.length ? (
+            <div data-testid="records-chat-use">
+                <p className="mt-3 flex flex-wrap items-center gap-x-2 px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
+                    <button
+                        type="button"
+                        aria-expanded={chatUseOpen}
+                        onClick={() => setChatUseOpen(!chatUseOpen)}
+                        className={linkButton('muted', 'sm')}
+                    >
+                        {chatUseOpen ? <ChevronDown className="mr-0.5 inline size-3.5" strokeWidth={2.15}/> : <ChevronRight className="mr-0.5 inline size-3.5" strokeWidth={2.15}/>}
+                        {lang === 'zh' ? `对话里用的 ${chatUseJobs.length} 条` : `${chatUseJobs.length} used in a conversation`}
+                    </button>
+                    <span className="font-semibold">
+                        {lang === 'zh' ? '只在对话里用，不占处理记录' : 'Kept out of the records above'}
+                    </span>
+                </p>
+                {chatUseOpen ? chatUseJobs.map((job) => (
+                    <Fragment key={taskIdForJob(job)}>
+                        <AgentTaskCard
+                            job={job}
+                            lang={lang}
+                            aheadName={queueAheadName(job)}
+                            retryError={retryError?.taskId === taskIdForJob(job) ? retryError.message : ''}
+                            highlighted={!!highlightTaskId && highlightTaskId === taskIdForJob(job)}
+                            {...busy}
+                            {...cardHandlers}
+                        />
+                    </Fragment>
+                )) : null}
+            </div>
+        ) : null}
     </section>
 );

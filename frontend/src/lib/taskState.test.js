@@ -72,6 +72,17 @@ describe('what a record badge says', () => {
         expect(taskOutcome(done({debreath: {status: 'completed', survey: {to_judge: 6}}}), 'zh').label).toBe('6 处待你判断');
     });
 
+    // A clip the user only wanted read in the conversation (metadata.chat_use_at):
+    // its cut places are not counted, whatever the report still has open.
+    it('never asks about a cut on a task used only in a conversation', () => {
+        const job = {
+            ...done({debreath: {status: 'completed', survey: {to_judge: 6}}}),
+            metadata: {chat_use_at: '2026-12-01T06:00:00Z'},
+        };
+        expect(taskOutcome(job, 'zh').label).toBe('已完成');
+        expect(taskOutcome(job, 'zh').kind).toBe('done');
+    });
+
     it('keeps failed, cancelled and live tasks as they were', () => {
         expect(taskOutcome({status: 'failed'}, 'zh')).toMatchObject({tone: 'failed', label: '失败'});
         expect(taskOutcome({status: 'cancelled'}, 'zh')).toMatchObject({tone: 'failed', label: '已取消'});

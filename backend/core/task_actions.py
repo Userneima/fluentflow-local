@@ -38,11 +38,13 @@ from backend.core import (
 from backend.core.event_context import event_metadata
 from backend.core.event_logger import log_event
 from backend.core.job_store import (
+    CHAT_USE_AT_KEY,
     PINNED_AT_KEY,
     RESTART_INTERRUPTION_KEY,
     cancel_job_steps,
     delete_jobs,
     get_job,
+    chat_use_at_of,
     pinned_at_of,
     reopen_job,
     update_job_marks,
@@ -299,6 +301,27 @@ def pin_task(task_id: str, pinned: Any, client_id: Optional[str] = None) -> dict
     if pinned != already:
         stamp = datetime.now(timezone.utc).isoformat() if pinned else None
         update_job_marks(task_id, {PINNED_AT_KEY: stamp})
+        job = get_job(task_id, client_id=client_id) or job
+    return job
+
+
+def mark_chat_use(task_id: str, value: Any, client_id: Optional[str] = None) -> dict[str, Any]:
+    """Mark the task as used only in the conversation (``{"chat_use": true}``),
+    or put it back among the ordinary records.
+
+    The page keeps those tasks out of 处理记录 and stops counting their cut
+    places as waiting for the user; the agent can set it when it submits (the
+    user said they only want a quick look). Stored as ``metadata.chat_use_at``
+    and nothing else; like a pin it leaves ``updated_at`` alone, and
+    ``update_job_marks`` says when it moved.
+    """
+    job = _job(task_id, client_id, "任务不存在")
+    if not isinstance(value, bool):
+        raise Refused("chat_use 要传 true 或 false。", "bad_chat_use", status=422)
+    already = bool(chat_use_at_of(job))
+    if value != already:
+        stamp = datetime.now(timezone.utc).isoformat() if value else None
+        update_job_marks(task_id, {CHAT_USE_AT_KEY: stamp})
         job = get_job(task_id, client_id=client_id) or job
     return job
 
@@ -669,6 +692,6 @@ def _log_restart(job: dict[str, Any], start_at: str | None, *, count: int, left_
 
 __all__ = [
     "Refused", "answer_cut_decisions", "cancel_task", "choose_cut_reminders", "cut_reminders", "cut_report",
-    "delete_task", "flip_cut_decision",
+    "delete_task", "flip_cut_decision", "mark_chat_use",
     "pin_task", "resume_after_restart", "resume_task", "stepped_tasks_cut_off", "stop_step", "undo_cut_change",
 ]

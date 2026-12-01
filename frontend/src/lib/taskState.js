@@ -153,6 +153,14 @@ export const taskStatusLabel = (job, lang = 'zh') => {
 // 'failed' | 'warn' | 'done', and `done` is the only quiet one.
 export const cutsToJudge = (job = {}) => Number(job?.result?.debreath?.survey?.to_judge) || 0;
 
+// A task the user only wanted read in the conversation (metadata.chat_use_at,
+// written by POST /jobs/{id}/chat-use, or by an agent that submitted it with
+// chat_use). It leaves 处理记录's main list and its cut places stop counting as
+// waiting. Read here rather than in jobMappers so the badges can use it without
+// importing the list module (this one is the leaf).
+export const chatUseAtOf = (job = {}) => String(job?.metadata?.chat_use_at || '').trim();
+export const isChatUseJob = (job = {}) => Boolean(chatUseAtOf(job));
+
 // How many places of the cut wait for the user's judgement. The service says
 // so in `survey.to_judge` (a records-list row, and a task's own read, where it
 // is ``cut_trust.waiting``: none once the user closed that judge's reminders).
@@ -238,7 +246,9 @@ export const taskOutcome = (job = {}, lang = 'zh') => {
         const step = stepLabel(job.activity.resume_from, lang);
         return {kind: 'step_failed', tone: 'warn', label: zh ? `完成，但${step}失败` : `Done, ${step} failed`};
     }
-    const toJudge = cutsToJudge(job);
+    // A clip only used in the conversation is never asked about, whatever its
+    // cut left open.
+    const toJudge = isChatUseJob(job) ? 0 : cutsToJudge(job);
     if (toJudge) return {kind: 'judge', tone: 'warn', label: zh ? `${toJudge} 处待你判断` : `${toJudge} to review`};
     return {kind: 'done', tone: 'done', label: zh ? '已完成' : 'Completed'};
 };

@@ -341,6 +341,19 @@ describe('the slim header', () => {
         expect(await screen.findByRole('dialog')).toBeTruthy();
     });
 
+    // A clip the user only wanted read in the conversation: its cut places are
+    // not announced, even though the report still has them.
+    it('does not announce cut places on a record used only in a conversation', async () => {
+        const result = withFolder({debreath: judgedCut()});
+        globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {chat_use_at: '2026-12-01T06:00:00Z'}}];
+        jobs.t1 = {...globalThis.__headerTasks[0], result};
+        mount('/editor', result);
+        await screen.findByTestId('transcript-scroll');
+        // The cut has one place open (judgedCut leaves 'b'), and no other
+        // status applies to this task.
+        expect(screen.queryByTestId('editor-header-status')).toBeNull();
+    });
+
     it('says when there is no note, with a 写笔记 button in the note pane', async () => {
         const result = withFolder({summary_markdown: '', summary_status: 'failed', summary_error: 'AI summarization returned empty result'});
         jobs.t1 = {task_id: 't1', result};

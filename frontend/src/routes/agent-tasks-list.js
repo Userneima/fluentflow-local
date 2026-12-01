@@ -3,7 +3,7 @@
 // the 学完的 list's course groups.
 import {useEffect, useMemo, useState} from 'react';
 import {jobDisplayTitle, isPinnedJob, isStudiedJob, studiedOf} from '../app/shared.jsx';
-import {normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf} from '../lib/taskState.js';
+import {normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob} from '../lib/taskState.js';
 import {jobsFromCurrentJob, mergeJobs, taskIdForJob} from './agent-tasks-jobs.js';
 
 export const RECORD_FILTERS = [
@@ -76,6 +76,11 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     ), [currentJobRecords, jobs]);
     // Same rule as the 进行中 filter, so the count, the filter and the polling agree.
     const liveJobs = useMemo(() => displayJobs.filter((job) => taskOutcome(job).kind === 'live'), [displayJobs]);
+    // Clips the user only wanted read in the conversation (metadata.chat_use_at):
+    // their own group at the bottom, out of every filter and count above it.
+    // They still poll while they run: the list says something is processing.
+    const mainJobs = useMemo(() => displayJobs.filter((job) => !isChatUseJob(job)), [displayJobs]);
+    const chatUseTasks = useMemo(() => displayJobs.filter(isChatUseJob), [displayJobs]);
     // The name of whichever task a waiting one is behind. Looked up here because
     // only the list knows both rows; the waiting job's own record carries the id
     // and nothing a reader would recognise.
@@ -105,21 +110,21 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
         if (highlightTaskId) setFilterState('all');
     }, [highlightTaskId]);
     const filterCounts = useMemo(() => {
-        const counts = {all: displayJobs.length};
+        const counts = {all: mainJobs.length};
         RECORD_FILTERS.forEach((item) => {
-            if (item.id !== 'all') counts[item.id] = displayJobs.filter((job) => item.match(job)).length;
+            if (item.id !== 'all') counts[item.id] = mainJobs.filter((job) => item.match(job)).length;
         });
         return counts;
-    }, [displayJobs]);
+    }, [mainJobs]);
     const listed = useMemo(() => {
         const needle = query.trim().toLowerCase();
         const rule = RECORD_FILTERS.find((item) => item.id === filter) || RECORD_FILTERS[0];
-        const matched = displayJobs.filter((job) => (
+        const matched = mainJobs.filter((job) => (
             rule.match(job)
             && (!needle || jobDisplayTitle(job, lang).toLowerCase().includes(needle))
         ));
         return filter === 'studied' ? groupStudied(matched) : {ordered: matched, courseStarts: new Map()};
-    }, [displayJobs, filter, query, lang]);
+    }, [mainJobs, filter, query, lang]);
     const {ordered: visibleJobs, courseStarts} = listed;
     // Where the pinned records end: a small label above the first record after
     // them, so the line between "pinned" and "the rest" is visible.
@@ -133,9 +138,22 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     }, [visibleJobs, filter]);
     const queuedCount = liveJobs.filter((job) => normalizeTaskState(job) === TASK_STATE_QUEUED).length;
     const runningCount = liveJobs.length - queuedCount;
+    // The chat-use group: only under 全部, and it opens itself while searching,
+    // because a search is looking for one task and it may well be one of these.
+    const [chatUseOpen, setChatUseOpen] = useState(false);
+    useEffect(() => {
+        if (query.trim()) setChatUseOpen(true);
+    }, [query]);
+    const chatUseJobs = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        if (!needle) return chatUseTasks;
+        return chatUseTasks.filter((job) => jobDisplayTitle(job, lang).toLowerCase().includes(needle));
+    }, [chatUseTasks, query, lang]);
     return {
         queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, restStartTaskId, courseStarts,
         queuedCount, runningCount,
+        chatUseJobs: filter === 'all' ? chatUseJobs : [],
+        chatUseOpen, setChatUseOpen,
     };
 };

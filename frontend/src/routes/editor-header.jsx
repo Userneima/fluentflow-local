@@ -10,7 +10,7 @@ import {markBackendJob} from '../lib/taskState.js';
 import {taskStateRow} from '../lib/jobMappers.js';
 import SvgIcon from '../components/SvgIcon.jsx';
 import OutputFolderLine from '../components/OutputFolderLine.jsx';
-import {isPinnedJob, studiedOf} from '../app/shared.jsx';
+import {isChatUseJob, isPinnedJob, studiedOf} from '../app/shared.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
 import {button, iconButton, statusButton} from '../lib/ui.js';
 
@@ -38,6 +38,14 @@ export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
     };
     return {activeTaskPinned, pinBusy, pinError, togglePin};
 };
+
+// A clip the user only wanted read in the conversation never asks about its
+// cut, so the header has no 「剪辑有 N 处需要你判断」 for it (the service still
+// keeps the places; opening the report shows them).
+export const useTaskChatUse = ({activeTaskId, tasks}) => useMemo(
+    () => isChatUseJob((tasks || []).find((job) => String(job?.task_id || '') === String(activeTaskId || ''))),
+    [tasks, activeTaskId],
+);
 
 export const useTaskStudied = ({activeTaskId, tasks, markStudied, ingestJobs, saving = false}) => {
     // From the shared task list, like the pin, so the records page agrees.

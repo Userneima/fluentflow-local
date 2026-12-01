@@ -22,6 +22,7 @@ import {
 } from '../app/shared.jsx';
 import {
     isLiveTask,
+    isChatUseJob,
     normalizeTaskState,
     TASK_STATE_QUEUED,
     TASK_STATE_COMPLETED,
@@ -58,7 +59,7 @@ const OUTCOME_PILL_CLASS = {
 // side holds three icon buttons in fixed slots (pin, output folder, more). A
 // finished record with nothing wrong carries no badge, the same rule as the
 // start page's recent list.
-const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, onCancel, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onRetry, onResume, onStop}) => {
+const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, onCancel, onChatUse, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onRetry, onResume, onStop}) => {
     const zh = lang === 'zh';
     const taskId = taskIdForJob(job);
     const highlightRef = useRef(null);
@@ -116,6 +117,14 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
         // Step-by-step state and the failure diagnosis of this one task.
         taskId ? {label: zh ? '处理过程' : 'Processing steps', onClick: () => onOpenSteps(job)} : null,
+        // A clip only used in the conversation lives in its own group below.
+        taskId ? {
+            label: isChatUseJob(job)
+                ? (zh ? '移回处理记录' : 'Back to the records')
+                : (zh ? '移到对话里用的' : 'Only used in a conversation'),
+            disabled: chatUseTaskId === taskId,
+            onClick: () => onChatUse(job),
+        } : null,
         deletable ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
     ].filter(Boolean);
     const menuBusy = deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId;
@@ -329,7 +338,7 @@ const cardRenderKey = (job) => {
         debreath.status, debreath.delivered, debreath.delivery_error, debreath.used_for_transcription,
         debreath.already_cut, debreath.not_worth_rendering, debreath.render_verified, debreath.rendered,
         debreath.plan?.cut_count, debreath.plan?.removed_seconds,
-        meta.display_title, meta.pinned_at, meta.studied?.at, meta.queue_position, meta.queue_total, meta.queue_provisional,
+        meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
         meta.queue_wait?.waiting_for, meta.queue_wait?.since,
         meta.video_source_progress?.message, meta.video_source_progress?.loaded_bytes,
         meta.video_source_progress?.total_bytes, meta.video_source_progress?.percent,
@@ -343,7 +352,7 @@ const cardRenderKey = (job) => {
     ].join('\u0001');
 };
 // The busy ids are page-wide; a card only cares whether they name it.
-const BUSY_KEYS = ['pinningTaskId', 'cancellingTaskId', 'deletingTaskId', 'openingTaskId', 'retryingTaskId', 'downloadingTaskId', 'resumingTaskId', 'stoppingTaskId'];
+const BUSY_KEYS = ['pinningTaskId', 'chatUseTaskId', 'cancellingTaskId', 'deletingTaskId', 'openingTaskId', 'retryingTaskId', 'downloadingTaskId', 'resumingTaskId', 'stoppingTaskId'];
 const areCardPropsEqual = (prev, next) => {
     if (prev.lang !== next.lang || prev.aheadName !== next.aheadName || prev.retryError !== next.retryError || prev.highlighted !== next.highlighted) return false;
     const taskId = taskIdForJob(next.job);

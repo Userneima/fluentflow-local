@@ -3,14 +3,15 @@
 // result. Each keeps which task it is busy with, so that card can show it.
 import {useMemo, useRef, useState} from 'react';
 import {friendlyTaskError, isPinnedJob, jobToHistoryEntry, useApi, useSettings} from '../app/shared.jsx';
+import {taskStateRow} from '../lib/jobMappers.js';
 import {useApp} from '../app/AppContext.jsx';
-import {isLiveTask, markBackendJob, cutsToJudge} from '../lib/taskState.js';
+import {isLiveTask, isChatUseJob, markBackendJob, cutsToJudge} from '../lib/taskState.js';
 import {retryInputForJob, retryOptionsForJob} from '../lib/linkRetry.js';
 import {isLocalJob, mediaSourceForJob, taskIdForJob} from './agent-tasks-jobs.js';
 
 export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError}) => {
     const {currentJob, setCurrentJob, setLastResult, addToHistory, removeFromHistory, ingestJobs, markCancelled, revertCancelled, restoreTask, abortPendingUpload} = useApp();
-    const {getJob, cancelJob, deleteJob, pinJob, retryJob, stopJobStep, resumeJob, createVideoSourceJob, downloadJobMedia} = useApi();
+    const {getJob, cancelJob, deleteJob, pinJob, markChatUse, retryJob, stopJobStep, resumeJob, createVideoSourceJob, downloadJobMedia} = useApi();
     const {loadSettings} = useSettings();
     const [cancellingTaskId, setCancellingTaskId] = useState('');
     const [openingTaskId, setOpeningTaskId] = useState('');
@@ -19,6 +20,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
     const [resumingTaskId, setResumingTaskId] = useState('');
     const [stoppingTaskId, setStoppingTaskId] = useState('');
     const [pinningTaskId, setPinningTaskId] = useState('');
+    const [chatUseTaskId, setChatUseTaskId] = useState('');
     // A refusal to re-run belongs on the card that was refused, not in the page
     // banner: that banner is cleared by every successful poll, and this page polls
     // while any task is live, so the reason a retry did not happen was wiped
@@ -115,6 +117,23 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
 
     // Pin or unpin; the answer is the task row, put straight into the list
     // (pinning does not move updated_at, so a poll would not bring it).
+    // Only used in the conversation, or back among the ordinary records. No
+    // confirmation: the mark moves the card and can be taken back the same way.
+    const setChatUseOf = async (job) => {
+        const taskId = taskIdForJob(job);
+        if (!taskId) return;
+        setChatUseTaskId(taskId);
+        try {
+            const updated = await markChatUse(taskId, !isChatUseJob(job));
+            if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
+            setError(null);
+        } catch (err) {
+            setError(friendlyTaskError(err.message || String(err), lang));
+        } finally {
+            setChatUseTaskId('');
+        }
+    };
+
     const togglePin = async (job) => {
         const taskId = taskIdForJob(job);
         if (!taskId) return;
@@ -250,7 +269,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             setLastResult(result);
             addToHistory(jobToHistoryEntry({...sourceJob, result}));
             const params = new URLSearchParams({task: taskId});
-            if (cutsToJudge({...sourceJob, result})) params.set('review', 'cut');
+            if (!isChatUseJob(sourceJob) && cutsToJudge({...sourceJob, result})) params.set('review', 'cut');
             navigate(`/editor?${params.toString()}`);
         };
         if (job.result) {
@@ -277,7 +296,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
     // which is what lets a card skip rendering when its row did not change.
     const handlersRef = useRef({});
     const openSteps = (job) => navigate(`/tasks/${encodeURIComponent(taskIdForJob(job))}/agent`);
-    handlersRef.current = {cancelLiveJob, deleteTerminalJob, downloadCutFile, openResult, openSteps, retryTerminalJob, resumeTerminalJob, stopJobStepOf, togglePin};
+    handlersRef.current = {cancelLiveJob, deleteTerminalJob, downloadCutFile, openResult, openSteps, retryTerminalJob, resumeTerminalJob, setChatUseOf, stopJobStepOf, togglePin};
     const cardHandlers = useMemo(() => ({
         onCancel: (job) => handlersRef.current.cancelLiveJob(job),
         onDelete: (job) => handlersRef.current.deleteTerminalJob(job),
@@ -285,11 +304,12 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
         onOpenResult: (job) => handlersRef.current.openResult(job),
         onOpenSteps: (job) => handlersRef.current.openSteps(job),
         onPin: (job) => handlersRef.current.togglePin(job),
+        onChatUse: (job) => handlersRef.current.setChatUseOf(job),
         onRetry: (job, options) => handlersRef.current.retryTerminalJob(job, options),
         onResume: (job) => handlersRef.current.resumeTerminalJob(job),
         onStop: (job) => handlersRef.current.stopJobStepOf(job),
     }), []);
 
-    const busy = {cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId};
+    const busy = {cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId};
     return {busy, retryError, cancelPendingUpload, cardHandlers};
 };

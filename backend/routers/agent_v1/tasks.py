@@ -47,6 +47,23 @@ from backend.routers.agent_v1.common import (
 
 router = APIRouter(prefix="/agent/v1", dependencies=[Depends(require_local_agent_access)])
 
+
+def _mark_chat_use(task_id: str, chat_use: bool, client_id: Optional[str]) -> None:
+    """The user only wanted this read in the conversation (``chat_use`` on the
+    submission): keep it out of 处理记录 and stop counting its cut places as
+    waiting (``task_actions.mark_chat_use``). Marked after the task exists, so
+    every submission path gets it from the same call."""
+    if not chat_use or not task_id:
+        return
+    from backend.core import task_actions
+
+    try:
+        task_actions.mark_chat_use(task_id, True, client_id=client_id)
+    except task_actions.Refused:
+        # The task was deleted between creation and this mark; nothing to keep.
+        return
+
+
 @router.post("/tasks")
 async def create_agent_task(
     request: Request,
@@ -67,6 +84,7 @@ async def create_agent_task(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     client_id = common._local_client_scope(request)
+    chat_use = _truthy_json(raw_options.get("chat_use", options.get("chat_use")))
     local_path = str(payload.get("path") or payload.get("local_path") or "").strip()
 
     try:
@@ -101,6 +119,7 @@ async def create_agent_task(
         except OSError as exc:
             raise HTTPException(status_code=400, detail=f"这个文件读不了：{exc}") from exc
         task_id_value = queued["task_id"]
+        _mark_chat_use(task_id_value, chat_use, client_id)
         return {
             "ok": True,
             "task_id": task_id_value,
@@ -143,6 +162,7 @@ async def create_agent_task(
             origin={**plan["origin"], "folder": str(source.parent)},
         )
         task_id_value = queued.get("task_id")
+        _mark_chat_use(task_id_value, chat_use, client_id)
         return {
             "ok": True,
             "task_id": task_id_value,
@@ -167,6 +187,7 @@ async def create_agent_task(
             allow_duplicate=allow_duplicate_requested(payload),
         )
         task_id_value = job["task_id"]
+        _mark_chat_use(task_id_value, chat_use, client_id)
         return {
             "ok": True,
             "task_id": task_id_value,
@@ -200,6 +221,7 @@ async def create_agent_task(
                 _write_transcript_task_in_background,
                 task_id_value, client_id, title, transcript, options, payload,
             )
+            _mark_chat_use(task_id_value, chat_use, client_id)
             return {
                 "ok": True,
                 "task_id": task_id_value,
@@ -207,6 +229,7 @@ async def create_agent_task(
                 "package_url": f"/agent/v1/tasks/{task_id_value}/package",
             }
         job = await _write_transcript_task(task_id_value, client_id, title, transcript, options, payload)
+        _mark_chat_use(task_id_value, chat_use, client_id)
         return {
             "ok": True,
             "task_id": task_id_value,

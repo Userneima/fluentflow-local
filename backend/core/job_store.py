@@ -761,6 +761,10 @@ RESTART_INTERRUPTION_KEY = "restart_interruption"
 # Metadata key for a record the user pinned to the top of the list: when it
 # was pinned (ISO time), null or absent when it is not.
 PINNED_AT_KEY = "pinned_at"
+# When the task was marked as used only in the conversation: a short clip the
+# user wanted read once while talking to an agent, not kept in 处理记录 and not
+# asked about later (ISO time; null or absent when it is an ordinary record).
+CHAT_USE_AT_KEY = "chat_use_at"
 # When the user last pinned, unpinned, marked studied or took it back (ISO time
 # in UTC). Those marks leave ``updated_at`` alone on purpose, so the page
 # compares this instead to tell a fresh mark from a reply read before it.
@@ -776,6 +780,18 @@ def pinned_at_of(job: dict[str, Any] | None) -> str:
     """
     metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
     return str(metadata.get(PINNED_AT_KEY) or "").strip()
+
+
+def chat_use_at_of(job: dict[str, Any] | None) -> str:
+    """When this task was marked as used only in the conversation, or "" when
+    it is an ordinary record (``CHAT_USE_AT_KEY``; written only by
+    ``task_actions.mark_chat_use``).
+
+    The one reading of that key, for the page (``frontend/src/lib/jobMappers.js``,
+    ``chatUseAtOf``) and for ``task_records``.
+    """
+    metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
+    return str(metadata.get(CHAT_USE_AT_KEY) or "").strip()
 
 
 def list_unacknowledged_restart_interruptions(

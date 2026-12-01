@@ -52,7 +52,7 @@ import {useContentSaves} from './editor-saves.js';
 import {useResumeWatch, useNotePolling} from './editor-note-polling.js';
 import {useNoteRegeneration} from './editor-note-regenerate.js';
 import {useRetranscribe} from './editor-retranscribe.js';
-import EditorHeader, {useTaskPin, useTaskStudied} from './editor-header.jsx';
+import EditorHeader, {useTaskPin, useTaskStudied, useTaskChatUse} from './editor-header.jsx';
 import TranscriptPane from './editor-transcript-pane.jsx';
 import NotePane from './editor-note-pane.jsx';
 
@@ -131,7 +131,9 @@ const Editor = () => {
     // as an empty player. Either the record of the file is gone, or reading it
     // failed — the effect above refuses to substitute the recording in both cases.
     const cutFileUnavailable = !!cutFlow && (!cutFlow.mediaArtifact || (!!mediaError && !mediaUrl));
-    const cutJudgeCount = cutItemsToJudge(result);
+    // A clip only used in the conversation is not asked about its cut.
+    const chatUse = useTaskChatUse({activeTaskId, tasks});
+    const cutJudgeCount = chatUse ? 0 : cutItemsToJudge(result);
     const {cutReviewOpen, setCutReviewOpen, closeCutReview} = useCutReview({result, urlWantsCutReview, urlTaskId, setSearchParams, getJob, resultJobOptions, setLastResult});
     const canShowVideoReview = isVideoResultSource(result, matchedLocalSourceFile);
     const canUseVideoReview = canShowVideoReview && mediaKind === 'video' && !!mediaUrl && segments.length > 0;

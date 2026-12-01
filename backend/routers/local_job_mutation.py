@@ -67,6 +67,26 @@ def pin_job(
     return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
 
 
+@router.post("/jobs/{task_id}/chat-use")
+def mark_chat_use(
+    request: Request,
+    task_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+) -> dict[str, Any]:
+    """Only used in the conversation (``{"chat_use": true}``), or back among
+    the ordinary records (``{"chat_use": false}``): ``task_actions.mark_chat_use``.
+    The page keeps those tasks out of 处理记录 and stops counting their cut
+    places as waiting; an agent sets it on submit when the user says so."""
+    client_id = _local_client_scope(request)
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        job = task_actions.mark_chat_use(task_id, body.get("chat_use", True), client_id=client_id)
+    except task_actions.Refused as exc:
+        raise exc.as_http() from exc
+    # The same shape as GET /jobs/{id}, so the page can drop it into its list.
+    return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
+
+
 @router.post("/jobs/{task_id}/studied")
 def mark_studied(
     request: Request,

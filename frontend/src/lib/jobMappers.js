@@ -131,7 +131,7 @@ export const writeCachedAccountJobs = (accountId, jobs) => {
 // leaves updated_at alone on purpose, so the row with the later change time
 // decides them, whichever row wins otherwise: a reply read before the click
 // and arriving after it must not put the old mark back.
-const MARK_KEYS = ['pinned_at', 'studied', 'marks_changed_at'];
+const MARK_KEYS = ['pinned_at', 'studied', 'chat_use_at', 'marks_changed_at'];
 const marksChangedAt = (job) => String(job?.metadata?.marks_changed_at || '');
 const withMarksOf = (job, from) => {
     const metadata = {...asObject(job.metadata)};
@@ -262,6 +262,13 @@ export const studiedOf = (job) => {
     return mark && typeof mark === 'object' && mark.at ? mark : null;
 };
 export const isStudiedJob = (job) => Boolean(studiedOf(job));
+
+// A task the user only wanted read in the conversation (metadata.chat_use_at,
+// set by POST /jobs/{id}/chat-use or by an agent that submitted it): the
+// records page keeps it in its own group at the bottom, and its cut places are
+// not counted as waiting. The reading lives in taskState.js, which the outcome
+// badges use too.
+export {chatUseAtOf, isChatUseJob} from './taskState.js';
 
 // Live tasks first; then the records the user pinned, the latest pinned first;
 // everything else — failed or not — by time. Ranking failures above completions

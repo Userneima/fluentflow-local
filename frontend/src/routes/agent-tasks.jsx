@@ -41,7 +41,7 @@ const AgentTasks = () => {
     const {
         queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, restStartTaskId, courseStarts,
-        queuedCount, runningCount,
+        queuedCount, runningCount, chatUseJobs, chatUseOpen, setChatUseOpen,
     } = useRecordList({currentJob, jobs, lang, location, highlightTaskId});
 
     // Shared fetch + polling (see lib/useJobPolling.js), with task-oriented wording.
@@ -126,6 +126,9 @@ const AgentTasks = () => {
                     highlightTaskId={highlightTaskId}
                     busy={busy}
                     cardHandlers={cardHandlers}
+                    chatUseJobs={chatUseJobs}
+                    chatUseOpen={chatUseOpen}
+                    setChatUseOpen={setChatUseOpen}
                 />
 
                 <LarkExportList exports={larkExports} lang={lang}/>
