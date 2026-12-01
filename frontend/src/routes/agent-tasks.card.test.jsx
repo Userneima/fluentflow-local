@@ -111,6 +111,18 @@ describe('a finished record', () => {
         expect(screen.queryByRole('alertdialog')).toBeNull();
     });
 
+    // The transcript is stored while the note (or the cut, the export) still
+    // runs: the card says 写笔记中, and the service refuses to delete that task
+    // (the running step would write it back). The menu must not offer it then.
+    it('does not offer 删除记录 while a later step is still running', () => {
+        tasks = [{...finished('n', {summary_status: 'pending'}), activity: {busy: true, current_step: 'note', label: '写笔记中'}}];
+        mount();
+        expect(screen.getByTestId('task-outcome').textContent).toBe('写笔记中');
+        fireEvent.click(screen.getByRole('button', {name: '更多'}));
+        expect(screen.queryByRole('menuitem', {name: '删除记录'})).toBeNull();
+        expect(screen.getByRole('menuitem', {name: '停下这一步'})).toBeTruthy();
+    });
+
     // Push review 2026-11-09: a failed download used to go to the page-wide
     // error bar, which the next poll clears and which sits above a long list.
     it('says a failed cut-file download on the card whose button was pressed', async () => {

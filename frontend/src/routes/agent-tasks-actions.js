@@ -65,7 +65,10 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
 
     const deleteTerminalJob = async (job) => {
         const taskId = taskIdForJob(job);
-        if (!taskId || isLiveTask(job)) return;
+        // A task whose later step still runs is refused by the service (its
+        // note, cut render or export would write it back, decision 6.13); do
+        // not ask first either.
+        if (!taskId || isLiveTask(job) || job?.activity?.busy) return;
         const ok = await confirm({
             title: t('confirm.deleteRecordTitle'),
             message: t('confirm.deleteRecordDesc'),

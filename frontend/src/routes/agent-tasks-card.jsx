@@ -101,6 +101,10 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // A finished transcript whose later steps still run: the step it is on can
     // be stopped and carried on later (a task still transcribing is cancelled).
     const stoppable = completed && taskId && Boolean(job?.activity?.busy);
+    // Deleting waits until nothing runs (decision 6.13: a note, cut render or
+    // export writing into the task would put it back after the delete, so the
+    // service refuses). The menu must not offer it beside a card saying 写笔记中.
+    const deletable = terminal && taskId && !job?.activity?.busy;
     const pinned = isPinnedJob(job);
     const pinnable = taskId && !job?.metadata?.queue_provisional;
     const menuItems = [
@@ -109,7 +113,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
         // Step-by-step state and the failure diagnosis of this one task.
         taskId ? {label: zh ? '处理过程' : 'Processing steps', onClick: () => onOpenSteps(job)} : null,
-        terminal && taskId ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
+        deletable ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
     ].filter(Boolean);
     const menuBusy = pinningTaskId === taskId || deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId;
     const cutText = `${zh ? '去气口' : 'Cut'} ${cutTile.value}${cutTile.hint ? `（${cutTile.hint}）` : ''}`;
