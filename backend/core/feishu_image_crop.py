@@ -76,18 +76,21 @@ def apply(
     images: Iterable[dict],
     wanted: dict[str, tuple[float, float, float, float] | None],
     task_id: str,
-) -> tuple[str, dict[str, list[float] | None]]:
+) -> tuple[str, dict[str, list[float] | None], dict[str, str]]:
     """The note with each picture in ``wanted`` cut to its box.
 
     A box of None puts the whole picture back, for a crop undone in Feishu.
     ``images`` is what the push recorded: each picture's file token and the
     note line it was written as. A token the note no longer has, or a picture
     that cannot be cut, is left as it is and not reported as cut.
-    """
+
+    Returns the note, what was cut, and the line each cut picture now reads as
+    (what a later undo must be matched against, the note having changed)."""
     from backend.core import note_image_crop
 
     lines = note.split("\n")
     cut: dict[str, list[float] | None] = {}
+    now: dict[str, str] = {}
     for token, box in wanted.items():
         line = _line_for(images, token)
         if line is None:
@@ -111,4 +114,5 @@ def apply(
         else:
             continue
         cut[token] = None if box is None else list(box)
-    return "\n".join(lines), cut
+        now[token] = replacement
+    return "\n".join(lines), cut, now

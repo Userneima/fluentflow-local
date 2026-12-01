@@ -38,7 +38,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from backend.core import feishu_note, job_store, note_prompt, note_versions
 
@@ -394,20 +394,30 @@ def _wanted_crops(
 def _take_crops(
     task_id: str, result: dict[str, Any], sync: dict[str, Any],
     wanted: dict[str, tuple[float, float, float, float] | None],
-) -> tuple[str, dict[str, list[float] | None]]:
+) -> tuple[str, dict[str, list[float] | None], dict[str, str]]:
     """The note with the pictures cut, saved, when nothing else changed in
-    Feishu. Returns the note as it now reads and what was cut."""
+    Feishu. Returns the note as it now reads, what was cut, and the line each
+    cut picture now reads as."""
     from backend.core import feishu_image_crop
 
     note = str(result.get("summary_markdown") or "")
-    after, cut = feishu_image_crop.apply(note, sync.get("images") or [], wanted, task_id)
+    after, cut, now = feishu_image_crop.apply(note, sync.get("images") or [], wanted, task_id)
     if not cut:
-        return note, {}
+        return note, {}, {}
     note_versions.keep(_note_md(task_id, result), note, note_versions.TASK, note_versions.FEISHU_PULL)
     saved = _with_note(task_id, result, after)
     saved["lark_pulled_at"] = datetime.now(timezone.utc).isoformat()
     job_store.save_result_changes(task_id, result, saved)
-    return after, cut
+    return after, cut, now
+
+
+def _images_after(images: Iterable[dict], now: dict[str, str]) -> list[dict]:
+    """The recorded pictures with the lines of the ones just cut."""
+    return [
+        {**image, "line": now[str(image.get("file_token"))]}
+        if str(image.get("file_token")) in now and image.get("line") else dict(image)
+        for image in images or ()
+    ]
 
 
 def _after_crops(sync: dict[str, Any], cut: dict[str, list[float] | None]) -> dict[str, Any]:
@@ -474,9 +484,9 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
         # A picture cut in Feishu changes no words, so it is the only thing
         # that can have changed here.
         if wanted:
-            cut_note, cut = _take_crops(task_id, result, sync, wanted)
+            cut_note, cut, now = _take_crops(task_id, result, sync, wanted)
             if cut:
-                settle(image_crops=_after_crops(sync, cut))
+                settle(image_crops=_after_crops(sync, cut), images=_images_after(sync.get("images") or [], now))
                 return "pulled"
         # Kept until the push that finishes the job succeeds.
         settle(**({"push_unfinished": sorted(unfinished)} if unfinished else {}))
@@ -566,10 +576,11 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
         from_note.add(cid)
     merged_note = _joined(text for _, text in merged)
     cut: dict[str, list[float] | None] = {}
+    cut_lines: dict[str, str] = {}
     if wanted:
         from backend.core import feishu_image_crop
 
-        merged_note, cut = feishu_image_crop.apply(
+        merged_note, cut, cut_lines = feishu_image_crop.apply(
             merged_note, sync.get("images") or [], wanted, task_id
         )
 
@@ -611,6 +622,7 @@ def _pull(task_id: str, *, modified_at: int | None, runner: Any) -> str | None:
         settled["push_unfinished"] = sorted(unfinished)
     if cut:
         settled["image_crops"] = _after_crops(sync, cut)
+        settled["images"] = _images_after(sync.get("images") or [], cut_lines)
     cli.save_pushed_note(_artifact_storage_dir(), task_id, from_feishu)
     after = _with_note(task_id, result, merged_note) if pulled else dict(result)
     after["lark_response"] = {**response, "sync": settled}

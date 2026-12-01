@@ -83,7 +83,8 @@ def test_the_note_points_at_the_cut_and_the_whole_picture_stays(tmp_path, monkey
     note = f"# 访谈\n\n![架构图](/jobs/{task}/artifacts/frame?file=note_0001.jpg)\n"
     images = [{"file_token": "TOK", "line": f"![架构图](/jobs/{task}/artifacts/frame?file=note_0001.jpg)"}]
 
-    after, cut = fic.apply(note, images, {"TOK": (0.5, 0.5, 1.0, 1.0)}, task)
+    after, cut, now = fic.apply(note, images, {"TOK": (0.5, 0.5, 1.0, 1.0)}, task)
+    assert now["TOK"].startswith("![架构图](/")
 
     assert cut == {"TOK": [0.5, 0.5, 1.0, 1.0]}
     assert "note_0001.jpg)" not in after
@@ -107,7 +108,7 @@ def test_undoing_the_crop_puts_the_whole_picture_back(tmp_path, monkeypatch):
     note = f"![架构图]({cut['url']})\n"
     images = [{"file_token": "TOK", "line": note.strip()}]
 
-    after, taken = fic.apply(note, images, {"TOK": None}, task)
+    after, taken, _ = fic.apply(note, images, {"TOK": None}, task)
 
     assert taken == {"TOK": None}
     assert "?file=note_0001.jpg)" in after
@@ -156,3 +157,22 @@ def test_a_crop_made_in_feishu_is_taken_into_the_note_once():
     doc.modified += 100
     assert feishu_sync.pull(task, modified_at=doc.modified, runner=doc) == "nothing"
     assert job_store.get_job(task)["result"]["summary_markdown"] == note
+
+
+def test_a_crop_undone_in_feishu_puts_the_whole_picture_back():
+    doc = FakeDoc()
+    task, frames = _task_with_picture(doc)
+    picture = next(block for block in doc.walk() if block["tag"] == "img")
+    picture["crop"] = "[0.500000,0.500000,1.000000,1.000000]"
+    doc.modified += 100
+    assert feishu_sync.pull(task, modified_at=doc.modified, runner=doc) == "pulled"
+    cut_note = job_store.get_job(task)["result"]["summary_markdown"]
+    assert "note_0001_crop_" in cut_note
+
+    picture.pop("crop")
+    doc.modified += 100
+    assert feishu_sync.pull(task, modified_at=doc.modified, runner=doc) == "pulled"
+
+    restored = job_store.get_job(task)["result"]["summary_markdown"]
+    assert "?file=note_0001.jpg)" in restored
+    assert "note_0001_crop_" not in restored
