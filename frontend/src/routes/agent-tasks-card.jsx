@@ -55,8 +55,9 @@ const OUTCOME_PILL_CLASS = {
 // One row per record (records page redesign, 2026-10-23): the title opens the
 // editor, the facts are small blocks that wrap rather than
 // truncate, the cut block opens the processing report in place, and the right
-// side holds only two icon buttons in fixed slots. A finished record with
-// nothing wrong carries no badge, the same rule as the start page's recent list.
+// side holds three icon buttons in fixed slots (pin, output folder, more). A
+// finished record with nothing wrong carries no badge, the same rule as the
+// start page's recent list.
 const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, onCancel, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onRetry, onResume, onStop}) => {
     const zh = lang === 'zh';
     const taskId = taskIdForJob(job);
@@ -107,15 +108,17 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     const deletable = terminal && taskId && !job?.activity?.busy;
     const pinned = isPinnedJob(job);
     const pinnable = taskId && !job?.metadata?.queue_provisional;
+    // 置顶 has its own button on the card's right (2026-12-01), so the menu no
+    // longer repeats it: one place per action.
+    const pinLabel = pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top');
     const menuItems = [
-        pinnable ? {label: pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top'), disabled: pinningTaskId === taskId, onClick: () => onPin(job)} : null,
         cancellableLive ? {label: zh ? '取消任务' : 'Cancel task', disabled: cancellingTaskId === taskId, onClick: () => onCancel(job)} : null,
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
         // Step-by-step state and the failure diagnosis of this one task.
         taskId ? {label: zh ? '处理过程' : 'Processing steps', onClick: () => onOpenSteps(job)} : null,
         deletable ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
     ].filter(Boolean);
-    const menuBusy = pinningTaskId === taskId || deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId;
+    const menuBusy = deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId;
     const cutText = `${zh ? '去气口' : 'Cut'} ${cutTile.value}${cutTile.hint ? `（${cutTile.hint}）` : ''}`;
     // A failed or cancelled task shows only the steps it got to: its cut and
     // note blocks otherwise read "未剪（旧任务）" and "等处理", which say it is
@@ -133,11 +136,6 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
         >
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5">
                 <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-2 max-[699px]:col-span-2">
-                    {pinned ? (
-                        <span data-testid="task-pinned" title={zh ? '已置顶' : 'Pinned'} className="mt-[3px] inline-flex shrink-0 text-[#85868c] dark:text-white/50">
-                            <Pin className="size-4" strokeWidth={2.15} aria-label={zh ? '已置顶' : 'Pinned'}/>
-                        </span>
-                    ) : null}
                     {isStudiedJob(job) ? (
                         <span data-testid="task-studied" title={zh ? '已学完' : 'Studied'} className="mt-[3px] inline-flex shrink-0 text-[#85868c] dark:text-white/50">
                             <CheckCheck className="size-4" strokeWidth={2.15} aria-label={zh ? '已学完' : 'Studied'}/>
@@ -194,7 +192,26 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                 </div>
                 <div className="col-start-2 row-start-1 row-span-2 flex items-start gap-2 self-start max-[699px]:row-start-2 max-[699px]:row-span-1">
                     {/* Fixed slots: a record without an output folder keeps the
-                        space, so the menu button lines up down the list. */}
+                        space, so the menu button lines up down the list.
+                        置顶 is its own button and carries the state too (dark
+                        and filled when pinned), so the title stays at the left
+                        edge and the point of view is one place only. */}
+                    <span className="inline-flex size-9">
+                        {pinnable ? (
+                            <button
+                                type="button"
+                                data-testid="task-pin"
+                                aria-pressed={pinned}
+                                aria-label={pinLabel}
+                                title={pinLabel}
+                                disabled={pinningTaskId === taskId}
+                                onClick={() => onPin(job)}
+                                className={iconButton()}
+                            >
+                                <Pin className="size-4" strokeWidth={2.15} fill={pinned ? 'currentColor' : 'none'}/>
+                            </button>
+                        ) : null}
+                    </span>
                     <span className="inline-flex size-9">
                         <OutputFolderLine taskId={taskId} result={job?.result} lang={lang} compact/>
                     </span>

@@ -104,11 +104,19 @@ const RecordsMockupCard = ({job, lang = 'zh', onAction}) => {
                     </button>
                 </h2>
                 <div className="col-start-2 row-start-1 flex items-center gap-1.5">
-                    {pinned ? (
-                        <span data-testid="mockup-pinned" title={zh ? '已置顶' : 'Pinned'} className="inline-flex shrink-0 text-[#85868c] dark:text-white/50">
-                            <Pin className="size-4" strokeWidth={2.15} aria-label={zh ? '已置顶' : 'Pinned'}/>
-                        </span>
-                    ) : null}
+                    {/* The pin is a button that also carries the state: dark and
+                        filled when pinned, an outline when not. */}
+                    <button
+                        type="button"
+                        data-testid="mockup-pin"
+                        aria-pressed={pinned}
+                        aria-label={pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top')}
+                        title={pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top')}
+                        onClick={() => finish('pin')}
+                        className={iconButton()}
+                    >
+                        <Pin className="size-4" strokeWidth={2.15} fill={pinned ? 'currentColor' : 'none'}/>
+                    </button>
                     {studied ? (
                         <span data-testid="mockup-studied" title={zh ? '已学完' : 'Studied'} className="inline-flex shrink-0 text-[#85868c] dark:text-white/50">
                             <CheckCheck className="size-4" strokeWidth={2.15} aria-label={zh ? '已学完' : 'Studied'}/>

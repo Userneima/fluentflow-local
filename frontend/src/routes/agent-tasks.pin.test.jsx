@@ -4,8 +4,9 @@
 // Requirements:
 // - a pinned record shows a pin and sits above the other finished records,
 //   which start under a small "其余记录" label;
-// - "置顶" / "取消置顶" is in the record's 更多 menu, sends the new state and
-//   puts the answered row straight into the list.
+// - the pin button on the record's right switches it (置顶 / 取消置顶), sends
+//   the new state and puts the answered row straight into the list; the 更多
+//   menu no longer repeats the action.
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
@@ -86,8 +87,10 @@ describe('pinned records', () => {
         mount();
         expect(cardTitles()).toEqual(['录像 course', '录像 clip']);
         const [courseCard, clipCard] = screen.getAllByRole('article');
-        expect(within(courseCard).getByTestId('task-pinned')).toBeTruthy();
-        expect(within(clipCard).queryByTestId('task-pinned')).toBeNull();
+        const coursePin = within(courseCard).getByRole('button', {name: '取消置顶'});
+        expect(coursePin.getAttribute('aria-pressed')).toBe('true');
+        const clipPin = within(clipCard).getByRole('button', {name: '置顶'});
+        expect(clipPin.getAttribute('aria-pressed')).toBe('false');
         expect(screen.getByTestId('records-after-pinned').textContent).toBe('其余记录');
     });
 
@@ -97,11 +100,10 @@ describe('pinned records', () => {
         expect(screen.queryByTestId('records-after-pinned')).toBeNull();
     });
 
-    it('pins from the 更多 menu and puts the answer into the list', async () => {
+    it('pins from the button on the record and puts the answer into the list', async () => {
         tasks = [finished('course', '2026-11-03T10:00:00Z')];
         mount();
-        fireEvent.click(screen.getByRole('button', {name: '更多'}));
-        fireEvent.click(screen.getByRole('menuitem', {name: '置顶'}));
+        fireEvent.click(screen.getByRole('button', {name: '置顶'}));
         await waitFor(() => expect(pinJob).toHaveBeenCalledWith('course', true));
         await waitFor(() => expect(ingestJobs).toHaveBeenCalledTimes(1));
         expect(ingestJobs.mock.calls[0][0][0].metadata.pinned_at).toBe('2026-11-19T06:00:00Z');
@@ -110,8 +112,15 @@ describe('pinned records', () => {
     it('offers 取消置顶 on a pinned record and sends false', async () => {
         tasks = [finished('course', '2026-11-03T10:00:00Z', '2026-11-19T06:00:00Z')];
         mount();
-        fireEvent.click(screen.getByRole('button', {name: '更多'}));
-        fireEvent.click(screen.getByRole('menuitem', {name: '取消置顶'}));
+        fireEvent.click(screen.getByRole('button', {name: '取消置顶'}));
         await waitFor(() => expect(pinJob).toHaveBeenCalledWith('course', false));
+    });
+
+    it('keeps 置顶 out of the 更多 menu, so the action has one place', () => {
+        tasks = [finished('course', '2026-11-03T10:00:00Z')];
+        mount();
+        fireEvent.click(screen.getByRole('button', {name: '更多'}));
+        expect(screen.queryByRole('menuitem', {name: '置顶'})).toBeNull();
+        expect(screen.getByRole('menuitem', {name: '处理过程'})).toBeTruthy();
     });
 });

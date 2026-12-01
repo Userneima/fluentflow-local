@@ -42,6 +42,7 @@ const ACTION_WORDS = {
     steps: {zh: '会打开处理过程', en: 'would open the processing steps'},
     settings: {zh: '会去设置里填模型 Key', en: 'would open the model key in Settings'},
     takeover: {zh: '会通知 FluentFlow 自己判断剪哪里', en: 'would ask FluentFlow to judge the cut'},
+    pin: {zh: '会置顶或取消置顶', en: 'would pin or unpin'},
     folder: {zh: '会打开产出文件夹', en: 'would open the output folder'},
     menu: {zh: '会打开「更多」', en: 'would open More'},
 };
