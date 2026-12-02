@@ -372,6 +372,10 @@ def locate(rows: list[dict[str, Any]], phrase: str, context: str) -> int | None:
             found = score(around, stretch(at))
             if found > best_hit_score:
                 best_hit, best_hit_score = at, found
+        if best_hit is None:
+            # Nothing in the note's words is in the transcript either; the
+            # first place the word is said is still the answer.
+            best_hit = hits[0]
         best_any, best_any_score = None, 0.0
         for at in range(len(index)):
             found = score(around, stretch(at))

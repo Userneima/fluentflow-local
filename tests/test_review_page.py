@@ -199,6 +199,15 @@ def test_a_word_written_differently_at_the_true_place_is_found_there():
     assert at is not None and 6661.7 <= rows[at]["start"] <= 6674.0
 
 
+def test_a_word_said_twice_with_nothing_in_common_still_plays_the_first():
+    rows = [
+        {"start": 10.0, "end": 12.0, "text": "这里出现了那个词"},
+        {"start": 20.0, "end": 22.0, "text": "那个词又出现了一次"},
+    ]
+
+    assert rp.locate(rows, "词", "完全无关的另一段话") == 0
+
+
 def test_a_word_said_twice_keeps_its_own_place_when_the_context_does_not_beat_it():
     rows = [
         {"start": 2050.0, "end": 2052.0, "text": "比较宽泛甚至有GEO的影响"},
