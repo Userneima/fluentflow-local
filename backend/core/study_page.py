@@ -170,8 +170,8 @@ def check() -> list[str]:
                 continue
             if local_at and study_record.later(local_at, site_at):
                 body = _send(page_id, local_value, _at_millis(local_at))
-                if body.get("stale"):
-                    _adopt(task_id, page_id, body)
+                if body.get("stale") and _adopt(task_id, page_id, body):
+                    changed.append(task_id)
             elif site_at:
                 # The page is later, or the two are at the same moment and the
                 # page's value is the one that stands. mark re-reads the task
@@ -186,17 +186,19 @@ def check() -> list[str]:
     return changed
 
 
-def _adopt(task_id: str, page_id: str, body: dict[str, Any]) -> None:
+def _adopt(task_id: str, page_id: str, body: dict[str, Any]) -> bool:
     """The page refused a push because its own change is later: take that one
-    here, so the two agree on the page's value."""
+    here, so the two agree on the page's value. True when this machine changed."""
     studied_at = str(body.get("studiedAt") or "")
     if not studied_at:
-        return
+        return False
     try:
-        study_record.mark(task_id, studied=bool(body.get("studied")), verdict=None,
-                          changed_at=studied_at, page_id=page_id)
+        applied = study_record.mark(task_id, studied=bool(body.get("studied")), verdict=None,
+                                    changed_at=studied_at, page_id=page_id)
+        return not applied.get("unchanged")
     except Exception as exc:  # noqa: BLE001 - the next look tries again
         _warn_once(f"{task_id}:adopt", "could not take the page's 学完了 of %s: %s", task_id, exc)
+        return False
 
 
 def push(task_id: str) -> bool:
