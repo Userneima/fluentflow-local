@@ -329,6 +329,16 @@ def test_the_page_is_published_only_after_the_feishu_link_is_on_the_task(monkeyp
     assert seen == ["https://feishu.test/doc"]
 
 
+def test_a_task_that_was_not_exported_is_never_sent_to_the_page(monkeypatch):
+    calls: list[str] = []
+    monkeypatch.setattr(rp, "schedule", lambda task_id, result=None: calls.append(task_id))
+
+    rp.schedule_after_export("not-exported", False)
+    assert calls == []
+    rp.schedule_after_export("exported", True)
+    assert calls == ["exported"]
+
+
 def test_without_a_token_nothing_goes_out(monkeypatch):
     monkeypatch.delenv("FLUENTFLOW_REVIEW_TOKEN", raising=False)
 

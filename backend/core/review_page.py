@@ -516,6 +516,14 @@ def schedule(task_id: str, result: dict[str, Any] | None = None) -> None:
     _WORKER.submit(publish, task_id, result)
 
 
+def schedule_after_export(task_id: str, exported: bool) -> None:
+    """Publish once the export is recorded, and only when it landed: the page's
+    「去飞书改」 is that document, and a task that was never exported has no
+    business being sent to the page either."""
+    if exported:
+        schedule(task_id)
+
+
 def _record(task_id: str, **fields: Any) -> None:
     job = job_store.get_job(task_id)
     if not isinstance(job, dict):
