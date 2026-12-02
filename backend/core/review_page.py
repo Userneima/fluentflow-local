@@ -119,38 +119,44 @@ def _named_word(inner: str, opened: int) -> tuple[str, int, int] | None:
     return None
 
 
-def _doubt(text: str, at: int) -> tuple[str, int, int] | None:
-    """The word a 「存疑」 is about and where it stands: its start and where
-    the sentence continues after it. An empty word means the note itself says
-    it could not make the word out; then the mark is the 「存疑」 itself, and
-    the page prints the whole sentence without highlighting anything."""
+def _doubt(text: str, at: int) -> tuple[str, int, int, bool] | None:
+    """The word a 「存疑」 is about and where it stands: its start, where the
+    sentence continues after it, and whether the note wrote the doubt inside
+    a bracket of its own (`tagged`).
+
+    An empty word means the note itself says it could not make the word out;
+    then the mark is the 「存疑」 itself, and the page prints the whole
+    sentence without highlighting anything."""
     left = text[at - 1] if at else ""
     right = text[at + len(DOUBT)] if at + len(DOUBT) < len(text) else ""
     if left in "「『\"'" and right in _QUOTE_CLOSE:
         return None  # the note explaining the convention, not a doubt
-    marker = (at, at + len(DOUBT))
+    marker = (at, at)
     opened = max(text.rfind("（", 0, at), text.rfind("(", 0, at))
     if opened != -1 and not any(ch in "）)" for ch in text[opened:at]):
         closing = next((i for i in range(at, len(text)) if text[i] in "）)"), len(text))
         inner = text[opened + 1:closing]
         named = _named_word(inner, opened)
         if named:
-            return named
+            # 「（转录稿此处作「进化大学」，存疑）」: the note's own bracket is
+            # part of the sentence; it stays whole and the site does not print
+            # a second 「（存疑）」.
+            return named[0], named[1], named[2], True
         if inner.replace(DOUBT, "").strip("，,、：: \u3000"):
             # 「（其中一位是张涛，所在机构的名字转录不清，存疑）」: nothing to
-            # mark; the whole sentence goes out with the marker where it was.
-            return "", *marker
+            # mark; the whole sentence goes out as the note wrote it.
+            return "", *marker, True
         # 「GEO（存疑）」 or 「「中海」（存疑）」: the word stands before the
         # bracket, inside its quotes when it has them.
         trimmed = text[:opened].rstrip(_QUOTE_CLOSE)
         word = _WORD_BEFORE.search(trimmed)
         if word:
-            return word.group(0), len(trimmed) - len(word.group(0)), len(trimmed)
-        return "", *marker
+            return word.group(0), len(trimmed) - len(word.group(0)), len(trimmed), False
+        return "", *marker, False
     word = _WORD_BEFORE.search(text[:at])
     if word:
-        return word.group(0), at - len(word.group(0)), at
-    return "", *marker
+        return word.group(0), at - len(word.group(0)), at, False
+    return "", *marker, False
 
 
 _MARKER_IN_PARENS = re.compile(r"[（(]\s*存疑\s*[）)]")
@@ -159,12 +165,15 @@ _MARKER_ALONE = re.compile(r"存疑\s*[，,、]?")
 _MARKDOWN_HEAD = re.compile(r"^\s*(?:#{1,6}\s+|[-*+·]\s+|\d{1,2}[.、)]\s+)")
 
 
-def _clean(part: str) -> str:
-    """What goes out is the note's sentence, not its markup and not the doubt
-    marker (the page prints 「（存疑）」 in the middle itself)."""
-    part = _MARKER_IN_PARENS.sub("", part)
-    part = _MARKER_WITH_COMMA.sub("", part)
-    part = _MARKER_ALONE.sub("", part)
+def _clean(part: str, keep_marker: bool) -> str:
+    """What goes out is the note's sentence, not its markup and — for a plain
+    「词（存疑）」 — not the doubt marker either (the page prints 「（存疑）」
+    itself there). A bracket that explains the transcript's word is kept as the
+    note wrote it, marker and all."""
+    if not keep_marker:
+        part = _MARKER_IN_PARENS.sub("", part)
+        part = _MARKER_WITH_COMMA.sub("", part)
+        part = _MARKER_ALONE.sub("", part)
     part = part.replace("**", "").replace("__", "").replace("`", "")
     part = _MARKDOWN_HEAD.sub("", part)
     return part
@@ -193,20 +202,21 @@ def _cut_after(text: str) -> str:
     return kept.rstrip("，；：、 \n") + "…"
 
 
-def marks(note: str) -> list[tuple[str, str, str]]:
-    """Every doubt in the note, with the words of its sentence on each side.
+def marks(note: str) -> list[tuple[str, str, str, bool]]:
+    """Every doubt in the note, with the words of its sentence on each side,
+    and whether the note wrote the doubt in its own bracket (`tagged`).
 
     The whole sentence is what he has to read to know what to listen for; a
     fixed window would start mid-word. A very long sentence keeps the words
     around the doubt, cut where no bracket or quote is left open.
     """
     text = note or ""
-    found: list[tuple[str, str, str]] = []
+    found: list[tuple[str, str, str, bool]] = []
     for hit in re.finditer(DOUBT, text):
         picked = _doubt(text, hit.start())
         if picked is None:
             continue
-        phrase, start, end = picked
+        phrase, start, end, tagged = picked
         left = max(text.rfind(mark, 0, hit.start()) for mark in SENTENCE_END) + 1
         ends = [at for at in (text.find(mark, hit.end()) for mark in SENTENCE_END) if at != -1]
         right = min(ends) if ends else len(text)
@@ -216,15 +226,15 @@ def marks(note: str) -> list[tuple[str, str, str]]:
         end_of_sentence = right + 1 if right < len(text) else right
         while end_of_sentence < len(text) and text[end_of_sentence] in "」』）)\"'":
             end_of_sentence += 1
-        before = _clean(text[left:start]).lstrip("。，；：、 \n")
-        after = _clean(text[end:end_of_sentence]).rstrip()
-        if not phrase:
+        before = _clean(text[left:start], tagged).lstrip("。，；：、 \n")
+        after = _clean(text[end:end_of_sentence], tagged).rstrip()
+        if not phrase and not tagged:
             # The marker sat at the end of its own words (「…转录不清，存疑」);
             # the page puts 「（存疑）」 where it stands.
             before = before.rstrip("，,、；：")
         before = _cut_before(before)
         after = _cut_after(after)
-        found.append((phrase, before, after))
+        found.append((phrase, before, after, tagged))
     return found
 
 
@@ -393,7 +403,7 @@ def items(task_id: str, result: dict[str, Any], workdir: Path) -> tuple[list[dic
         return [], "读不到这篇的录音或转录稿"
     transcript = "".join(row["text"] for row in rows)
     out: list[dict[str, Any]] = []
-    for number, (phrase, before, after) in enumerate(found, 1):
+    for number, (phrase, before, after, tagged) in enumerate(found, 1):
         full = phrase
         phrase = _refine(phrase, transcript)
         if full != phrase and full.endswith(phrase):
@@ -403,7 +413,7 @@ def items(task_id: str, result: dict[str, Any], workdir: Path) -> tuple[list[dic
             before += full[:len(full) - len(phrase)]
         at = locate(rows, phrase, before + after)
         entry: dict[str, Any] = {"n": number, "phrase": phrase, "before": before, "after": after,
-                                 "said": "", "start": 0.0,
+                                 "tagged": tagged, "said": "", "start": 0.0,
                                  "duration": 0.0, "audio": ""}
         if at is not None:
             first, last = max(0, at - 1), min(len(rows) - 1, at + 1)

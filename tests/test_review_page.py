@@ -42,49 +42,54 @@ ROWS = [
 def test_each_mark_is_shown_in_its_whole_sentence():
     note = "上一句。普通搜索来源宽泛，还受 GEO（存疑）等等影响。下一句。"
 
-    assert rp.marks(note) == [("GEO", "普通搜索来源宽泛，还受 ", "等等影响。")]
+    assert rp.marks(note) == [("GEO", "普通搜索来源宽泛，还受 ", "等等影响。", False)]
 
 
-def test_a_bracket_naming_the_transcript_word_marks_that_word_and_keeps_the_bracket():
+def test_a_bracket_naming_the_transcript_word_keeps_the_notes_own_doubt():
+    """The note's bracket stays whole; the page must not print a second
+    「（存疑）」 inside it, so this entry is `tagged`."""
     note = "毕业后继续读研，换到经济管理方向读管理学硕士（转录稿此处作「进化大学」，存疑）。"
 
     assert rp.marks(note) == [
-        ("进化大学", "毕业后继续读研，换到经济管理方向读管理学硕士（转录稿此处作「", "」）。"),
+        ("进化大学", "毕业后继续读研，换到经济管理方向读管理学硕士（转录稿此处作「", "」，存疑）。", True),
     ]
 
 
 def test_the_word_after_transcribed_is_marked():
     note = "余永波问：国家发文后 Claude Code（转录为「高的code」，存疑）不能用，落地该用什么？"
 
-    phrase, before, after = rp.marks(note)[0]
+    phrase, before, after, tagged = rp.marks(note)[0]
     assert phrase == "高的code"
+    assert tagged is True
     assert before.endswith("（转录为「")
-    assert after == "」）不能用，落地该用什么？"
+    assert after == "」，存疑）不能用，落地该用什么？"
 
 
 def test_a_doubt_about_a_name_the_note_could_not_make_out_marks_nothing():
     note = "那门课还请了其他老师（其中一位是张涛，所在机构的名字转录不清，存疑）。随后开放了一个提问名额。"
 
-    phrase, before, after = rp.marks(note)[0]
+    phrase, before, after, tagged = rp.marks(note)[0]
     assert phrase == ""
-    assert "存疑" not in before + after
-    assert before == "那门课还请了其他老师（其中一位是张涛，所在机构的名字转录不清"
-    assert after == "）。"
+    assert tagged is True
+    assert before == "那门课还请了其他老师（其中一位是张涛，所在机构的名字转录不清，"
+    assert after == "存疑）。"
+    assert (before + after).count("存疑") == 1
 
 
 def test_markdown_and_the_list_marker_are_taken_out():
     note = "- **进群**：小助手再发一次企微群（存疑，转录作「起微群」）的二维码，加群并关注公众号。"
 
     assert rp.marks(note) == [
-        ("起微群", "进群：小助手再发一次企微群（转录作「", "」）的二维码，加群并关注公众号。"),
+        ("起微群", "进群：小助手再发一次企微群（存疑，转录作「", "」）的二维码，加群并关注公众号。", True),
     ]
 
 
 def test_a_numbered_list_marker_is_taken_out():
     note = "4. 结构化 AI 访谈：问卷问了约八个方面：使命、灵魂、身份、用户画像、运营、工具、技艺（存疑）、技能自评。"
 
-    phrase, before, _ = rp.marks(note)[0]
+    phrase, before, _, tagged = rp.marks(note)[0]
     assert phrase == "技艺"
+    assert tagged is False
     assert before.startswith("结构化 AI 访谈")
     assert "4." not in before
 
@@ -92,16 +97,18 @@ def test_a_numbered_list_marker_is_taken_out():
 def test_a_quoted_word_inside_another_bracket_keeps_both_whole():
     note = "另一位组员（张和称其为「中海」（存疑））说已经实验过。"
 
-    assert rp.marks(note) == [("中海", "另一位组员（张和称其为「", "」）说已经实验过。")]
+    assert rp.marks(note) == [("中海", "另一位组员（张和称其为「", "」）说已经实验过。", False)]
 
 
 def test_a_long_sentence_keeps_the_bracket_whole():
     note = "前面" * 60 + "（转录稿此处作「进化大学」，存疑）。"
 
-    phrase, before, after = rp.marks(note)[0]
+    phrase, before, after, tagged = rp.marks(note)[0]
     assert phrase == "进化大学"
+    assert tagged is True
     assert (before + after).count("（") == (before + after).count("）")
     assert (before + after).count("「") == (before + after).count("」")
+    assert (before + after).count("存疑") == 1
 
 
 # ── where the recording says it ─────────────────────────────────────────────
@@ -188,9 +195,9 @@ class FakeAnswer:
         return None
 
 
-def ready(n: int, phrase: str = "GEO", audio: str = "AAAA") -> dict:
-    return {"n": n, "phrase": phrase, "before": "还受 ", "after": "这类", "said": "", "start": 0.0,
-            "duration": 1.0, "audio": audio}
+def ready(n: int, phrase: str = "GEO", audio: str = "AAAA", tagged: bool = False) -> dict:
+    return {"n": n, "phrase": phrase, "before": "还受 ", "after": "这类", "tagged": tagged, "said": "",
+            "start": 0.0, "duration": 1.0, "audio": audio}
 
 
 def test_publishing_keeps_the_address_it_already_had(monkeypatch):
@@ -242,6 +249,27 @@ def test_the_page_takes_the_note_title_and_the_submission_date(monkeypatch):
     assert seen[0]["title"] == "黑客级竞品调研第二次汇报：Harness 的本质"
     assert seen[0]["feishuUrl"] == "https://feishu.test/doc"
     assert seen[0]["date"] == job_store.get_job(task)["created_at"]
+
+
+def test_the_payload_says_which_entries_keep_the_notes_own_doubt(monkeypatch):
+    """`tagged` tells the page not to print 「（存疑）」 itself, because the
+    sentence already carries the note's bracket."""
+    seen: list[dict] = []
+
+    def fake_open(request, timeout=None):
+        seen.append(json.loads(request.data))
+        return FakeAnswer(json.dumps(PAGE).encode())
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: (
+        [ready(1, tagged=True), ready(2)], ""))
+    task = "review-test-tagged"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+
+    rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+
+    assert [item["tagged"] for item in seen[0]["items"]] == [True, False]
 
 
 def test_a_clip_that_could_not_be_cut_is_skipped_and_the_reason_is_kept(monkeypatch):
