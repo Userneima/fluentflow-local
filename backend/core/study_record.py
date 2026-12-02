@@ -43,6 +43,9 @@ from backend.core import (
 logger = logging.getLogger(__name__)
 
 STUDIED_KEY = "studied"
+# When the mark last changed, either direction; the phone's page keeps its own
+# time beside this one and the newer change wins (``study_page``).
+STUDIED_CHANGED_KEY = "studied_changed_at"
 VERDICTS = ("good", "wrong", "missing")
 VERDICT_LABELS = {"good": "好用", "wrong": "有错", "missing": "有漏"}
 # Tasks with no recording on this machine (a link, an upload) are grouped here.
@@ -238,18 +241,26 @@ _MARK_LOCK = threading.Lock()
 
 
 def mark(task_id: str, *, studied: bool = True, verdict: str | None = None,
-         client_id: str | None = None) -> dict[str, Any]:
+         client_id: str | None = None, changed_at: str | None = None) -> dict[str, Any]:
     """Mark the task studied (and unpin it), or take the mark back.
 
     Marking again makes the study record again under its id, so changing the
     verdict later also takes in edits made since. Taking the mark back deletes
     the record: a click by mistake must not teach the writer anything.
+
+    ``changed_at`` is the moment the change belongs to when it was made
+    elsewhere (the phone's page, ``study_page``): it is kept as the time this
+    mark last changed, and nothing is pushed back. A change made here has no
+    ``changed_at``, is stamped now, and is sent to the page.
     """
     with _MARK_LOCK:
-        return _mark(task_id, studied=studied, verdict=verdict, client_id=client_id)
+        return _mark(task_id, studied=studied, verdict=verdict, client_id=client_id,
+                     changed_at=changed_at)
 
 
-def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | None) -> dict[str, Any]:
+def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | None,
+          changed_at: str | None) -> dict[str, Any]:
+    stamp = changed_at or datetime.now(timezone.utc).isoformat(timespec="microseconds")
     job = job_store.get_job(task_id, client_id=client_id)
     if not job:
         raise StudyError("任务不存在")
@@ -260,7 +271,8 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
     if not studied:
         if previous.get("record_id"):
             note_feedback.remove_study(str(previous["record_id"]))
-        job_store.update_job_marks(task_id, {STUDIED_KEY: None})
+        job_store.update_job_marks(task_id, {STUDIED_KEY: None, STUDIED_CHANGED_KEY: stamp})
+        _tell_page(task_id, changed_at)
         return {"studied": None}
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     if not str(result.get("summary_markdown") or "").strip():
@@ -280,9 +292,21 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
         "record_id": record["id"],
         "edits": edits["total"],
     }
-    job_store.update_job_marks(task_id, {STUDIED_KEY: mark, job_store.PINNED_AT_KEY: None})
+    job_store.update_job_marks(
+        task_id, {STUDIED_KEY: mark, job_store.PINNED_AT_KEY: None, STUDIED_CHANGED_KEY: stamp})
+    _tell_page(task_id, changed_at)
     return {"studied": mark}
 
 
-__all__ = ["EDITS", "NO_FOLDER", "STUDIED_KEY", "StudyError", "VERDICTS", "VERDICT_LABELS",
-           "course_of", "edits_since_written", "mark", "studied_of"]
+def _tell_page(task_id: str, changed_at: str | None) -> None:
+    """A change made here goes to the phone's page at once, off this thread:
+    the page's answer, or the next look, is what makes it agree."""
+    if changed_at is not None:
+        return
+    from backend.core import study_page
+
+    study_page.schedule_push(task_id)
+
+
+__all__ = ["EDITS", "NO_FOLDER", "STUDIED_CHANGED_KEY", "STUDIED_KEY", "StudyError", "VERDICTS",
+           "VERDICT_LABELS", "course_of", "edits_since_written", "mark", "studied_of"]

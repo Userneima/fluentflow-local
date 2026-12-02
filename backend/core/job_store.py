@@ -1325,6 +1325,22 @@ def list_feishu_synced(db_path: Path | str = DEFAULT_DB_PATH) -> list[tuple[str,
     return [(str(t), str(d), int(m or 0), bool(s)) for t, d, m, s in rows]
 
 
+def list_review_pages(db_path: Path | str = DEFAULT_DB_PATH) -> list[tuple[str, str, str, str]]:
+    """``(task_id, page_id, studied, studied_changed_at)`` of every task whose
+    note has a page on the phone, read from the record only. ``studied`` is the
+    mark as stored (JSON text, empty when there is none)."""
+    ensure_job_db(db_path)
+    with sqlite_connection(Path(db_path), timeout=10) as conn:
+        rows = conn.execute(
+            "SELECT task_id, json_extract(result_json, '$.review_page.id'),"
+            " json_extract(metadata_json, '$.studied'),"
+            " json_extract(metadata_json, '$.studied_changed_at')"
+            " FROM jobs WHERE json_valid(result_json)"
+            " AND json_extract(result_json, '$.review_page.id') IS NOT NULL"
+        ).fetchall()
+    return [(str(t), str(p), str(s or ""), str(c or "")) for t, p, s, c in rows]
+
+
 def cancel_job_steps(
     task_id: str,
     *,

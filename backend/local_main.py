@@ -384,7 +384,7 @@ async def lifespan(app: FastAPI):
     # An md note edited in Obsidian comes back into its task; a note kept in
     # Feishu follows it there; each change of a note is written in its change
     # log; the note as written is kept for 学完了 (each import registers its listener).
-    from backend.core import feishu_sync, note_changes, output_folder, study_record  # noqa: F401
+    from backend.core import feishu_sync, note_changes, output_folder, study_page, study_record  # noqa: F401
 
     # A service started on a copy of the task database for a test run
     # (scripts/prepare_test_copy.py) leaves the user's real notes and Feishu
@@ -392,6 +392,8 @@ async def lifespan(app: FastAPI):
     watch_notes = not copy
     if watch_notes:
         feishu_sync.start_watch()
+        # 学完了 on the phone's page and here, both ways.
+        study_page.start_watch()
     else:
         logger.info("Test copy: not watching the output folders and Feishu for note edits")
 
