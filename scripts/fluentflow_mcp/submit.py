@@ -20,9 +20,9 @@ _CUT_JUDGE_SCHEMA = {
     "default": "agent",
     "description": (
         "Who decides what to cut. With intelligence=agent this is always agent. "
-        "For explicit background delegation, auto: FluentFlow's own model when it has one, otherwise the task "
-        "waits after transcription for you to judge (get_agent_cut_material, save_agent_cut). "
-        "agent: always you. fluentflow: always FluentFlow (only the loudness when it has no model)."
+        "For explicit background delegation: auto (FluentFlow's own model when it has one, else the "
+        "task waits after transcription for you to judge — get_agent_cut_material, save_agent_cut), "
+        "agent (always you), fluentflow (always FluentFlow, only the loudness when it has no model)."
     ),
 }
 
@@ -32,21 +32,18 @@ _MEDIA_NOTE_FLOW = (
     "The current agent does the judging by default, even when model keys are configured; never "
     "wait for Claude to fail first. FluentFlow transcribes the original, then YOU decide what to cut "
     "(breath gaps, waiting, sound checks, repeated talk) and write the note. Defaults are "
-    "cut_judge=agent and skip_summary=true. Returns at once; follow with wait_task, which comes back "
-    "whenever you have something to do (judge the cut, correct the transcript, write the note from "
-    "get_agent_note_material) and names the tools in next. intelligence=fluentflow hands the work to "
-    "the configured background models: only when you cannot do it, failed, or the user asked, and "
-    "tell the user whose allowance or API key it uses."
+    "cut_judge=agent and skip_summary=true. Returns at once; follow with wait_task, which names the "
+    "tools in next (get_agent_note_material for the note). intelligence=fluentflow hands the work to "
+    "the configured background models, only when you cannot do it, failed, or the user asked; tell "
+    "the user whose allowance or API key it uses."
 )
 
 _CHAT_USE_SCHEMA = {
     "type": "boolean",
     "description": (
-        "true: the user only wants this read in this conversation — a short clip they will not "
-        "revisit or check the cut of. The task goes to the records page's 「对话里用的」 group and "
-        "places its cut leaves for a judgement are not counted as waiting for the user. Set it "
-        "when the user says they just want a quick look (「快速过一下」「在对话里说就行」); leave it "
-        "out otherwise."
+        "true: only read in this conversation — a short clip not revisited, its cut not checked. "
+        "Goes to the records page's 「对话里用的」 group; its cut places stop counting as waiting. "
+        "Leave it out when unsure."
     ),
 }
 
@@ -72,7 +69,7 @@ _SPEAKER_DIARIZATION_SCHEMA = {
     ),
 }
 
-_TEXT_MODEL_ONLY = "Only used when a text model writes the note (not Claude's frame note)."
+_TEXT_MODEL_ONLY = "Only used when a text model writes the note."
 
 
 @tool(
@@ -150,12 +147,10 @@ def submit_local_media(
 @tool(
     description=("Submit a video URL or copied share text to FluentFlow. "
         + _MEDIA_NOTE_FLOW
-        + " The same link is never processed twice by accident (tracking parameters "
-        "are ignored when comparing; Bilibili ?p= still counts): if it is already queued or "
-        "running, that task comes back with duplicate_of_active=true; if it was already completed, the call fails with "
-        "HTTP 409, code duplicate_link and existing_task_id — read that task, or ask "
-        "the user and resubmit with allow_duplicate=true to process it again. A "
-        "failed or cancelled earlier task never blocks a submission."),
+        + " A link is never processed twice by accident: one already queued or running comes back as "
+        "duplicate_of_active=true; one already completed fails with 409, code duplicate_link and "
+        "existing_task_id — read that task, or ask the user and resubmit with allow_duplicate=true. "
+        "A failed or cancelled task never blocks one."),
     input_schema={
         "type": "object",
         "properties": {
