@@ -240,8 +240,28 @@ def edits_since_written(task_id: str, result: dict[str, Any]) -> dict[str, Any]:
 _MARK_LOCK = threading.Lock()
 
 
+def _moment(text: str | None) -> datetime | None:
+    value = str(text or "").strip()
+    if not value:
+        return None
+    try:
+        found = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+
+
+def later(one: str | None, other: str | None) -> bool:
+    """Whether a change's time is later than another; a missing time is the
+    oldest, and the same moment is not later. The phone's page and this
+    machine both order 学完了 by this one rule (``study_page``)."""
+    mine, theirs = _moment(one), _moment(other)
+    return mine is not None and (theirs is None or mine > theirs)
+
+
 def mark(task_id: str, *, studied: bool = True, verdict: str | None = None,
-         client_id: str | None = None, changed_at: str | None = None) -> dict[str, Any]:
+         client_id: str | None = None, changed_at: str | None = None,
+         page_id: str | None = None) -> dict[str, Any]:
     """Mark the task studied (and unpin it), or take the mark back.
 
     Marking again makes the study record again under its id, so changing the
@@ -252,14 +272,19 @@ def mark(task_id: str, *, studied: bool = True, verdict: str | None = None,
     elsewhere (the phone's page, ``study_page``): it is kept as the time this
     mark last changed, and nothing is pushed back. A change made here has no
     ``changed_at``, is stamped now, and is sent to the page.
+
+    A change from elsewhere is only taken when nothing here has changed since:
+    the stored time is read again under the same lock, and a mark made here
+    while the page was being read wins. ``page_id`` is the page the change came
+    from; a task whose note now has another page does not take it.
     """
     with _MARK_LOCK:
         return _mark(task_id, studied=studied, verdict=verdict, client_id=client_id,
-                     changed_at=changed_at)
+                     changed_at=changed_at, page_id=page_id)
 
 
 def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | None,
-          changed_at: str | None) -> dict[str, Any]:
+          changed_at: str | None, page_id: str | None) -> dict[str, Any]:
     stamp = changed_at or datetime.now(timezone.utc).isoformat(timespec="microseconds")
     job = job_store.get_job(task_id, client_id=client_id)
     if not job:
@@ -268,13 +293,25 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
         raise StudyError("verdict 只能是 good（好用）、wrong（有错）或 missing（有漏）")
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     previous = metadata.get(STUDIED_KEY) if isinstance(metadata.get(STUDIED_KEY), dict) else {}
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    if changed_at is not None:
+        # A change made here while the page was being read is the newer one.
+        # Read again under this lock, never from the snapshot that asked for it.
+        if page_id is not None:
+            page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
+            if str(page.get("id") or "") != page_id:
+                return {"studied": previous or None, "unchanged": True}
+        stored = str(metadata.get(STUDIED_CHANGED_KEY) or (previous or {}).get("at") or "")
+        if stored and not later(changed_at, stored):
+            # Later here, or at the very same moment: nothing to take.
+            return {"studied": previous or None, "unchanged": True}
+
     if not studied:
         if previous.get("record_id"):
             note_feedback.remove_study(str(previous["record_id"]))
         job_store.update_job_marks(task_id, {STUDIED_KEY: None, STUDIED_CHANGED_KEY: stamp})
         _tell_page(task_id, changed_at)
         return {"studied": None}
-    result = job.get("result") if isinstance(job.get("result"), dict) else {}
     if not str(result.get("summary_markdown") or "").strip():
         raise StudyError("这个任务还没有笔记，没有可以学完的")
     # Marked again without a verdict (the button clicked before the page knew
@@ -300,13 +337,17 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
 
 def _tell_page(task_id: str, changed_at: str | None) -> None:
     """A change made here goes to the phone's page at once, off this thread:
-    the page's answer, or the next look, is what makes it agree."""
+    the page's answer, or the next look, is what makes it agree. The mark is
+    already saved; nothing here may raise to the click that made it."""
     if changed_at is not None:
         return
-    from backend.core import study_page
+    try:
+        from backend.core import study_page
 
-    study_page.schedule_push(task_id)
+        study_page.schedule_push(task_id)
+    except Exception as exc:  # noqa: BLE001 - the next look sends it instead
+        logger.warning("could not send 学完了 of %s to the review page yet: %s", task_id, exc)
 
 
 __all__ = ["EDITS", "NO_FOLDER", "STUDIED_CHANGED_KEY", "STUDIED_KEY", "StudyError", "VERDICTS",
-           "VERDICT_LABELS", "course_of", "edits_since_written", "mark", "studied_of"]
+           "VERDICT_LABELS", "course_of", "edits_since_written", "later", "mark", "studied_of"]

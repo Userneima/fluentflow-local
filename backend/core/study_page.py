@@ -49,8 +49,9 @@ def enabled() -> bool:
     return review_page.enabled() and not test_copy.enabled()
 
 
-def _site_notes() -> dict[str, dict[str, Any]]:
-    """Every note's 学完了 on the page, by page id."""
+def _site_notes() -> tuple[dict[str, dict[str, Any]], int]:
+    """Every note's 学完了 on the page, by page id, and how many notes the page
+    could not read this time (those are left alone until a later look)."""
     request = urllib.request.Request(
         f"{review_page._base()}/api/studied",
         headers={"authorization": f"Bearer {review_page._token()}"},
@@ -62,7 +63,11 @@ def _site_notes() -> dict[str, dict[str, Any]]:
     for note in body.get("notes") or []:
         if isinstance(note, dict) and note.get("id"):
             found[str(note["id"])] = note
-    return found
+    try:
+        skipped = max(0, int(body.get("skipped") or 0))
+    except (TypeError, ValueError):
+        skipped = 0
+    return found, skipped
 
 
 def _send(page_id: str, studied: bool, at: int) -> bool:
@@ -97,12 +102,6 @@ def _moment(text: str) -> datetime | None:
     return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
 
 
-def _newer(one: str, other: str) -> bool:
-    """Whether ``one`` is later than ``other``; a missing time is the oldest."""
-    mine, theirs = _moment(one), _moment(other)
-    return mine is not None and (theirs is None or mine > theirs)
-
-
 def _at_millis(text: str) -> int:
     found = _moment(text)
     return int(found.timestamp() * 1000) if found else 0
@@ -115,35 +114,38 @@ def check() -> list[str]:
     if not enabled():
         return []
     try:
-        notes = _site_notes()
+        notes, skipped = _site_notes()
     except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError) as exc:
         logger.warning("could not read 学完了 from the review page: %s", exc)
         return []
+    if skipped:
+        logger.warning("the review page could not read %s notes this time; they are checked again later", skipped)
 
     changed: list[str] = []
     for task_id, page_id, stored, changed_at in job_store.list_review_pages():
-        note = notes.get(page_id)
-        if note is None:
-            continue
-        site_value = bool(note.get("studied"))
-        site_at = str(note.get("studiedAt") or "")
-        mark = _mark_of(stored)
-        local_value = mark is not None
-        # A mark made before this kept its own time; that is when it changed.
-        local_at = changed_at or str((mark or {}).get("at") or "")
-        if site_value == local_value:
-            continue
-        if _newer(site_at, local_at):
-            try:
-                study_record.mark(task_id, studied=site_value, verdict=None, changed_at=site_at)
-                changed.append(task_id)
-            except (study_record.StudyError, OSError) as exc:
-                logger.warning("could not take 学完了 of %s from the review page: %s", task_id, exc)
-        elif _newer(local_at, site_at):
-            try:
+        try:
+            note = notes.get(page_id)
+            if note is None:
+                continue
+            site_value = bool(note.get("studied"))
+            site_at = str(note.get("studiedAt") or "")
+            mark = _mark_of(stored)
+            local_value = mark is not None
+            # A mark made before this kept its own time; that is when it changed.
+            local_at = changed_at or str((mark or {}).get("at") or "")
+            if site_value == local_value:
+                continue
+            if study_record.later(site_at, local_at):
+                # mark re-reads the task under its own lock, so a change made
+                # here after this look was taken still wins.
+                applied = study_record.mark(task_id, studied=site_value, verdict=None,
+                                            changed_at=site_at, page_id=page_id)
+                if not applied.get("unchanged"):
+                    changed.append(task_id)
+            elif study_record.later(local_at, site_at):
                 _send(page_id, local_value, _at_millis(local_at))
-            except (urllib.error.URLError, OSError, ValueError) as exc:
-                logger.warning("could not send 学完了 of %s to the review page: %s", task_id, exc)
+        except Exception as exc:  # noqa: BLE001 - one note must not stop the rest
+            logger.warning("could not sync 学完了 of %s with the review page: %s", task_id, exc)
     return changed
 
 
@@ -168,7 +170,7 @@ def push(task_id: str) -> bool:
         return False
     try:
         return _send(page_id, studied, _at_millis(changed_at))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except Exception as exc:  # noqa: BLE001 - the mark stands; the next look retries
         logger.warning("could not send 学完了 of %s to the review page: %s", task_id, exc)
         return False
 

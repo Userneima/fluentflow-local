@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -75,18 +76,45 @@ def _task(*, studied: str | None = None, changed: str | None = None) -> tuple[st
     return task_id, page
 
 
-def _site(notes: dict[str, dict], sent: list[dict] | None = None):
+def _site(notes: dict[str, dict], sent: list[dict] | None = None, skipped: int = 0):
     """A stand-in for the page: answers GET /api/studied, records POSTs."""
     sent = sent if sent is not None else []
 
     def fake_open(request, timeout=30):
         if request.get_method() == "GET":
-            return Answer({"notes": list(notes.values())})
+            return Answer({"notes": list(notes.values()), "skipped": skipped})
         body = json.loads(request.data)
         sent.append(body)
         return Answer({"ok": True, "stale": False, "studied": body["studied"], "studiedAt": SITE})
 
     return fake_open, sent
+
+
+def _storing_site(notes: dict[str, dict], failures: int = 0):
+    """A page that keeps what was pushed, like the real one, and refuses the
+    first ``failures`` pushes."""
+    state = {"fail": failures}
+    sent: list[dict] = []
+
+    def moment(at: int) -> str:
+        return datetime.fromtimestamp(at / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    def fake_open(request, timeout=30):
+        if request.get_method() == "GET":
+            return Answer({"notes": list(notes.values()), "skipped": 0})
+        body = json.loads(request.data)
+        sent.append(dict(body))
+        if state["fail"]:
+            state["fail"] -= 1
+            raise urllib.error.URLError("down")
+        note = notes.setdefault(body["id"], {"id": body["id"], "studied": False, "studiedAt": None})
+        stored = note.get("studiedAt")
+        if stored is None or body["at"] > datetime.fromisoformat(stored.replace("Z", "+00:00")).timestamp() * 1000:
+            note["studied"] = body["studied"]
+            note["studiedAt"] = moment(body["at"])
+        return Answer({"ok": True, "stale": False, "studied": note["studied"], "studiedAt": note["studiedAt"]})
+
+    return fake_open, notes, sent
 
 
 def test_the_pages_newer_mark_is_taken_here(monkeypatch):
@@ -173,6 +201,95 @@ def test_without_a_token_nothing_is_asked(monkeypatch):
     assert sp.check() == []
     assert sp.push(task_id) is False
     assert calls == []
+
+
+def test_the_same_time_does_not_flip_even_when_the_values_differ(monkeypatch):
+    task_id, page = _task(changed=SITE)
+    opened, sent = _site({page: {"id": page, "studied": True, "studiedAt": SITE}})
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+
+    assert sp.check() == []
+    assert sent == []
+    assert study_record.studied_of(get_job(task_id)) is None
+
+
+def test_a_change_made_here_wins_over_a_page_change_already_read(monkeypatch):
+    task_id, page = _task(changed=LOCAL)
+    # What check() does with a snapshot taken before the local change landed.
+    study_record.mark(task_id, studied=True, changed_at=SITE, page_id=page)
+
+    assert study_record.studied_of(get_job(task_id)) is None
+    assert get_job(task_id)["metadata"]["studied_changed_at"] == LOCAL
+
+
+def test_a_snapshot_taken_before_a_change_here_does_not_win(monkeypatch):
+    # check() looked, then he unstudied it here: the look must not undo that.
+    task_id, page = _task(changed=LOCAL)
+    opened, sent = _site({page: {"id": page, "studied": True, "studiedAt": SITE}})
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+    monkeypatch.setattr(sp.job_store, "list_review_pages", lambda: [(task_id, page, "", EARLY)])
+
+    assert sp.check() == []
+    assert study_record.studied_of(get_job(task_id)) is None
+    assert get_job(task_id)["metadata"]["studied_changed_at"] == LOCAL
+    assert sent == []
+
+
+def test_a_change_from_another_page_is_not_taken(monkeypatch):
+    task_id, _page = _task(changed=EARLY)
+    study_record.mark(task_id, studied=True, changed_at=SITE, page_id="anotherpage")
+
+    assert study_record.studied_of(get_job(task_id)) is None
+    assert get_job(task_id)["metadata"]["studied_changed_at"] == EARLY
+
+
+def test_a_failed_push_is_sent_again_on_the_next_look(monkeypatch):
+    _task_id, page = _task(studied=LOCAL, changed=LOCAL)
+    opened, notes, sent = _storing_site({page: {"id": page, "studied": False, "studiedAt": SITE}}, failures=1)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+
+    assert sp.check() == []
+    assert notes[page]["studied"] is False
+    assert sp.check() == []
+    assert notes[page]["studied"] is True
+    assert len(sent) == 2
+    assert sp.check() == []
+    assert len(sent) == 2
+
+
+def test_a_note_the_page_could_not_read_is_left_alone(monkeypatch, caplog):
+    _task_id, page = _task(studied=LOCAL, changed=LOCAL)
+    opened, sent = _site({}, skipped=1)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+
+    sp.check()
+    assert sent == []
+    assert "could not read 1 notes" in caplog.text
+
+
+def test_a_failing_page_send_never_breaks_the_mark(monkeypatch):
+    task_id, _page = _task()
+
+    def broken(task_id: str) -> None:
+        raise RuntimeError("executor closed")
+
+    monkeypatch.setattr(sp, "schedule_push", broken)
+
+    study_record.mark(task_id, studied=True)
+    assert study_record.studied_of(get_job(task_id))["at"]
+
+
+def test_a_push_sends_what_is_stored_when_it_runs(monkeypatch):
+    task_id, page = _task()
+    opened, notes, sent = _storing_site({page: {"id": page, "studied": False, "studiedAt": None}})
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+    # Marking here would send at once; that is not what this test is about.
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+    study_record.mark(task_id, studied=True)
+    study_record.mark(task_id, studied=False)
+
+    assert sp.push(task_id) is True
+    assert [(one["id"], one["studied"]) for one in sent] == [(page, False)]
 
 
 def test_a_mark_made_here_is_sent_at_once(monkeypatch):
