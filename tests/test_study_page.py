@@ -15,20 +15,23 @@ From the requirement (owner, 2026-12-03):
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 
+import backend.core.note_feedback as nf
 import backend.core.study_page as sp
 from backend.core import study_record
 from backend.core.job_store import get_job, upsert_job
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 
-EARLY = "2026-12-03T07:00:00.000000+00:00"
+EARLY = "2026-12-03T07:00:00.000+00:00"
 SITE = "2026-12-03T08:00:00.000Z"
-LOCAL = "2026-12-03T09:00:00.000000+00:00"
+LOCAL = "2026-12-03T09:00:00.000+00:00"
+NOW = "2026-12-03T10:00:00.000Z"
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +39,8 @@ def skill_dir(monkeypatch, tmp_path):
     monkeypatch.setenv("FLUENTFLOW_NOTE_SKILL_DIR", str(tmp_path / "mine"))
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(sp.test_copy, "enabled", lambda: False)
+    monkeypatch.setattr(sp, "_since", None)
+    monkeypatch.setattr(sp, "_warned", set())
 
 
 class Answer:
@@ -76,13 +81,13 @@ def _task(*, studied: str | None = None, changed: str | None = None) -> tuple[st
     return task_id, page
 
 
-def _site(notes: dict[str, dict], sent: list[dict] | None = None, skipped: int = 0):
+def _site(notes: dict[str, dict], sent: list[dict] | None = None, skipped: int = 0, now: str = NOW):
     """A stand-in for the page: answers GET /api/studied, records POSTs."""
     sent = sent if sent is not None else []
 
     def fake_open(request, timeout=30):
         if request.get_method() == "GET":
-            return Answer({"notes": list(notes.values()), "skipped": skipped})
+            return Answer({"notes": list(notes.values()), "skipped": skipped, "now": now})
         body = json.loads(request.data)
         sent.append(body)
         return Answer({"ok": True, "stale": False, "studied": body["studied"], "studiedAt": SITE})
@@ -90,7 +95,7 @@ def _site(notes: dict[str, dict], sent: list[dict] | None = None, skipped: int =
     return fake_open, sent
 
 
-def _storing_site(notes: dict[str, dict], failures: int = 0):
+def _storing_site(notes: dict[str, dict], failures: int = 0, now: str = NOW):
     """A page that keeps what was pushed, like the real one, and refuses the
     first ``failures`` pushes."""
     state = {"fail": failures}
@@ -101,7 +106,7 @@ def _storing_site(notes: dict[str, dict], failures: int = 0):
 
     def fake_open(request, timeout=30):
         if request.get_method() == "GET":
-            return Answer({"notes": list(notes.values()), "skipped": 0})
+            return Answer({"notes": list(notes.values()), "skipped": 0, "now": now})
         body = json.loads(request.data)
         sent.append(dict(body))
         if state["fail"]:
@@ -203,16 +208,6 @@ def test_without_a_token_nothing_is_asked(monkeypatch):
     assert calls == []
 
 
-def test_the_same_time_does_not_flip_even_when_the_values_differ(monkeypatch):
-    task_id, page = _task(changed=SITE)
-    opened, sent = _site({page: {"id": page, "studied": True, "studiedAt": SITE}})
-    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
-
-    assert sp.check() == []
-    assert sent == []
-    assert study_record.studied_of(get_job(task_id)) is None
-
-
 def test_a_change_made_here_wins_over_a_page_change_already_read(monkeypatch):
     task_id, page = _task(changed=LOCAL)
     # What check() does with a snapshot taken before the local change landed.
@@ -290,6 +285,90 @@ def test_a_push_sends_what_is_stored_when_it_runs(monkeypatch):
 
     assert sp.push(task_id) is True
     assert [(one["id"], one["studied"]) for one in sent] == [(page, False)]
+
+
+def test_a_quiet_site_is_asked_only_for_what_changed_since_last_time(monkeypatch):
+    assert sp.CHECK_SECONDS == 1800.0
+    opened, _sent = _site({})
+    urls: list[str] = []
+
+    def fake_open(request, timeout=30):
+        urls.append(request.full_url)
+        return opened(request, timeout)
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", fake_open)
+
+    sp.check()
+    assert "since=" not in urls[0]
+    assert sp._since == NOW
+
+    sp.check()
+    assert "since=2026-12-03T10%3A00%3A00.000Z" in urls[1]
+
+
+def test_a_note_the_page_could_not_read_is_read_again_next_time(monkeypatch):
+    opened, _sent = _site({}, skipped=1)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+
+    sp.check()
+    assert sp._since is None
+
+
+def test_the_page_wins_a_tie_with_a_different_value(monkeypatch):
+    task_id, page = _task(changed=SITE)
+    opened, sent = _site({page: {"id": page, "studied": True, "studiedAt": SITE}})
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+
+    assert sp.check() == [task_id]
+    assert study_record.studied_of(get_job(task_id))["at"]
+    assert sent == []
+
+
+def test_an_immediate_push_refused_by_the_page_takes_its_value(monkeypatch):
+    task_id, page = _task(studied=LOCAL, changed=LOCAL)
+    later = "2026-12-03T09:30:00.000Z"
+
+    def fake_open(request, timeout=30):
+        return Answer({"ok": True, "stale": True, "studied": False, "studiedAt": later})
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", fake_open)
+
+    assert sp.push(task_id) is False
+    assert study_record.studied_of(get_job(task_id)) is None
+    assert get_job(task_id)["metadata"]["studied_changed_at"] == later
+
+
+def test_a_cancel_from_the_page_keeps_the_record_and_its_verdict(monkeypatch):
+    task_id, page = _task()
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+    study_record.mark(task_id, studied=True, verdict="good")
+    record_id = get_job(task_id)["metadata"]["studied"]["record_id"]
+
+    study_record.mark(task_id, studied=False, changed_at=SITE, page_id=page)
+    assert study_record.studied_of(get_job(task_id)) is None
+    assert any(one["id"] == record_id for one in nf.list_feedback())
+
+    study_record.mark(task_id, studied=True, changed_at=LOCAL, page_id=page)
+    assert study_record.studied_of(get_job(task_id))["verdict"] == "good"
+
+
+def test_a_cancel_here_still_deletes_the_record(monkeypatch):
+    task_id, _page = _task()
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+    study_record.mark(task_id, studied=True, verdict="good")
+    record_id = get_job(task_id)["metadata"]["studied"]["record_id"]
+
+    study_record.mark(task_id, studied=False)
+    assert not any(one["id"] == record_id for one in nf.list_feedback())
+
+
+def test_the_change_time_is_kept_at_milliseconds(monkeypatch):
+    task_id, _page = _task()
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+
+    study_record.mark(task_id, studied=True)
+    stamp = get_job(task_id)["metadata"]["studied_changed_at"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00", stamp), stamp
 
 
 def test_a_mark_made_here_is_sent_at_once(monkeypatch):

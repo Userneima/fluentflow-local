@@ -44,8 +44,12 @@ logger = logging.getLogger(__name__)
 
 STUDIED_KEY = "studied"
 # When the mark last changed, either direction; the phone's page keeps its own
-# time beside this one and the newer change wins (``study_page``).
+# time beside this one and the newer change wins (``study_page``). Kept at
+# millisecond precision, as the page keeps it, so the two compare one value.
 STUDIED_CHANGED_KEY = "studied_changed_at"
+# The mark a 取消学完 from the phone took back, kept with its study record: a
+# later 学完了 restores the verdict he gave. Only his own unmark here deletes it.
+STUDIED_PREVIOUS_KEY = "studied_previous"
 VERDICTS = ("good", "wrong", "missing")
 VERDICT_LABELS = {"good": "好用", "wrong": "有错", "missing": "有漏"}
 # Tasks with no recording on this machine (a link, an upload) are grouped here.
@@ -285,7 +289,7 @@ def mark(task_id: str, *, studied: bool = True, verdict: str | None = None,
 
 def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | None,
           changed_at: str | None, page_id: str | None) -> dict[str, Any]:
-    stamp = changed_at or datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    stamp = changed_at or datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     job = job_store.get_job(task_id, client_id=client_id)
     if not job:
         raise StudyError("任务不存在")
@@ -293,6 +297,7 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
         raise StudyError("verdict 只能是 good（好用）、wrong（有错）或 missing（有漏）")
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     previous = metadata.get(STUDIED_KEY) if isinstance(metadata.get(STUDIED_KEY), dict) else {}
+    kept = metadata.get(STUDIED_PREVIOUS_KEY) if isinstance(metadata.get(STUDIED_PREVIOUS_KEY), dict) else {}
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     if changed_at is not None:
         # A change made here while the page was being read is the newer one.
@@ -302,26 +307,44 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
             if str(page.get("id") or "") != page_id:
                 return {"studied": previous or None, "unchanged": True}
         stored = str(metadata.get(STUDIED_CHANGED_KEY) or (previous or {}).get("at") or "")
-        if stored and not later(changed_at, stored):
-            # Later here, or at the very same moment: nothing to take.
+        if stored and later(stored, changed_at):
             return {"studied": previous or None, "unchanged": True}
+        # At the very same moment the page's value is the one that stands, so
+        # both sides settle on it; a click made here just before still wins by
+        # being later.
 
     if not studied:
-        if previous.get("record_id"):
-            note_feedback.remove_study(str(previous["record_id"]))
-        job_store.update_job_marks(task_id, {STUDIED_KEY: None, STUDIED_CHANGED_KEY: stamp})
+        if changed_at is not None:
+            # The phone's 取消学完: keep the record and its verdict for a later
+            # 学完了, rather than deleting what an old answer may restore.
+            job_store.update_job_marks(task_id, {
+                STUDIED_KEY: None,
+                STUDIED_PREVIOUS_KEY: previous or kept or None,
+                STUDIED_CHANGED_KEY: stamp,
+            })
+        else:
+            record_id = str(previous.get("record_id") or kept.get("record_id") or "")
+            if record_id:
+                note_feedback.remove_study(record_id)
+            job_store.update_job_marks(task_id, {
+                STUDIED_KEY: None,
+                STUDIED_PREVIOUS_KEY: None,
+                STUDIED_CHANGED_KEY: stamp,
+            })
         _tell_page(task_id, changed_at)
         return {"studied": None}
     if not str(result.get("summary_markdown") or "").strip():
         raise StudyError("这个任务还没有笔记，没有可以学完的")
     # Marked again without a verdict (the button clicked before the page knew
-    # it was studied) keeps the one already given.
+    # it was studied) keeps the one already given — including one kept through
+    # a 取消学完 from the phone.
+    base = previous or kept
     if verdict is None:
-        verdict = previous.get("verdict") if previous.get("verdict") in VERDICTS else None
+        verdict = base.get("verdict") if base.get("verdict") in VERDICTS else None
     edits = edits_since_written(task_id, result)
     title = str(result.get("display_title") or metadata.get("display_title") or job.get("source_filename") or "")
     record = note_feedback.record_study(task_id=task_id, title=title, verdict=verdict, edits=edits,
-                                        replace_id=str(previous.get("record_id") or ""))
+                                        replace_id=str(base.get("record_id") or ""))
     mark = {
         "at": previous.get("at") or datetime.now(timezone.utc).isoformat(),
         "verdict": verdict,
@@ -329,8 +352,12 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
         "record_id": record["id"],
         "edits": edits["total"],
     }
-    job_store.update_job_marks(
-        task_id, {STUDIED_KEY: mark, job_store.PINNED_AT_KEY: None, STUDIED_CHANGED_KEY: stamp})
+    job_store.update_job_marks(task_id, {
+        STUDIED_KEY: mark,
+        STUDIED_PREVIOUS_KEY: None,
+        job_store.PINNED_AT_KEY: None,
+        STUDIED_CHANGED_KEY: stamp,
+    })
     _tell_page(task_id, changed_at)
     return {"studied": mark}
 
@@ -349,5 +376,6 @@ def _tell_page(task_id: str, changed_at: str | None) -> None:
         logger.warning("could not send 学完了 of %s to the review page yet: %s", task_id, exc)
 
 
-__all__ = ["EDITS", "NO_FOLDER", "STUDIED_CHANGED_KEY", "STUDIED_KEY", "StudyError", "VERDICTS",
-           "VERDICT_LABELS", "course_of", "edits_since_written", "later", "mark", "studied_of"]
+__all__ = ["EDITS", "NO_FOLDER", "STUDIED_CHANGED_KEY", "STUDIED_KEY", "STUDIED_PREVIOUS_KEY",
+           "StudyError", "VERDICTS", "VERDICT_LABELS", "course_of", "edits_since_written", "later", "mark",
+           "studied_of"]
