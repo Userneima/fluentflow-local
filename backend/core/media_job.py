@@ -1866,6 +1866,11 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             result=result,
             summary_status=summary_status,
         )
+        from backend.core import review_page
+
+        # After the row is saved, so the page carries the Feishu link the
+        # export just wrote (2026-12-02; it used to publish too early).
+        review_page.schedule(task_id_value)
         _enforce_history_retention(ctx)
         yield _sse({"stage": "done", "progress": 100, "result": result})
 

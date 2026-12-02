@@ -75,9 +75,8 @@ def _auto_export_local_lark(**values: object) -> dict:
         if app_secret := resolve_secret(values.get("lark_app_secret"), "lark_app_secret"): kwargs["app_secret"] = app_secret
         if values.get("folder_token"): kwargs["folder_token"] = values["folder_token"]
         response = export_markdown_to_lark(title, str(values["summary_markdown"]), task_id=str(values["task_id"]), artifact_root=_artifact_storage_dir(), **kwargs)
-    from backend.core import review_page
-
-    review_page.schedule(str(values["task_id"]))
+    # The review page is published once this export is recorded, so it carries
+    # the Feishu link instead of racing ahead of it (2026-12-02).
     return {"doc_title": title, "export_target": target, "response": response}
 
 
@@ -1016,6 +1015,11 @@ def export_written_note(task_id: str, client_id: str | None, *, source_type: Any
         "lark_response": response,
         "lark_error": None,
     }, client_id=client_id)
+    from backend.core import review_page
+
+    # After the link is on the task, never before: the page's 「去飞书改」 is
+    # that link (2026-12-02, the export used to publish it too early).
+    review_page.schedule(task_id)
     log_event(
         event_name="lark_export_completed",
         duration_seconds=round(time.perf_counter() - started, 3),

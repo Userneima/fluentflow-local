@@ -54,14 +54,20 @@ PAD_SECONDS = 1.5
 MAX_CLIP_SECONDS = 40.0
 
 # The note writes its doubts in more than one shape: 「词（存疑）」, but also
-# 「（转录稿作「进化大学」，存疑）」 and 「（存疑，转录作高的code）」. All of them
-# are found by where 「存疑」 itself stands; what it is about is the word just
-# before it, or the quoted word beside it.
+# 「（转录稿此处作「进化大学」，存疑）」 and 「（存疑，转录作高的code）」. All of
+# them are found by where 「存疑」 itself stands; what it is about is the word
+# the bracket names as the transcript's, or the word just before it. When the
+# note only says it could not make the word out (「所在机构的名字转录不清」
+# （存疑）) there is no word to mark, and the whole sentence is shown instead.
 DOUBT = "存疑"
 # A sentence runs to one of these; the page shows the whole of it, so the
 # doubtful word is read in its own words rather than a cut-off window.
 SENTENCE_END = "。！？；\n"
 KEEP_AROUND = 80
+# What the page prints as 「转录稿这一段」: the line with the word, with one
+# line on each side while the three stay this short. A longer stretch is a
+# paragraph and the word gets lost in it, so only its own line is shown.
+SAY_SPAN_SECONDS = 12.0
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
 LATIN = re.compile(r"[a-z0-9][a-z0-9+#._-]*")
 _SRT_TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
@@ -89,32 +95,102 @@ def enabled() -> bool:
 _WORD_CHARS = "\u4e00-\u9fffA-Za-z0-9+#._-"
 _WORD_BEFORE = re.compile(f"[{_WORD_CHARS}]{{1,8}}$")
 _QUOTED = re.compile(r"[「『\"\']([^」』\"\']{1,24})[」』\"\']")
+# 「转录作「起微群」」, 「转录稿此处作「进化大学」」, 「转录为「高的code」」, and
+# the same word without quotes: 「（存疑，转录作高的code）」.
+_TRANSCRIBED = re.compile(r"转录[^「」（）()，。；]{0,8}?(?:作|为)\s*[「『\"\']?([^」』\"\'）)，。；\s]{1,24})")
+_QUOTE_CLOSE = "」』\"'"
+_BRACKETS = (("（", "）"), ("(", ")"), ("「", "」"), ("『", "』"))
 
 
-def _doubt(text: str, at: int) -> tuple[str, int] | None:
-    """The words a 「存疑」 is about, and where they start."""
+def _named_word(inner: str, opened: int) -> tuple[str, int, int] | None:
+    """The word the bracket says the transcript has, with where it stands."""
+    quoted = _QUOTED.search(inner)
+    said = _TRANSCRIBED.search(inner)
+    if quoted or said:
+        hit = quoted or said
+        word = hit.group(1)
+        start = opened + 1 + hit.start(1)
+        return word, start, start + len(word)
+    # 「（会上称 C-Lens，存疑）」: the word is named without quotes.
+    latin = re.search(r"[A-Za-z0-9][A-Za-z0-9+#._-]{1,23}", inner)
+    if latin:
+        start = opened + 1 + latin.start()
+        return latin.group(0), start, start + len(latin.group(0))
+    return None
+
+
+def _doubt(text: str, at: int) -> tuple[str, int, int] | None:
+    """The word a 「存疑」 is about and where it stands: its start and where
+    the sentence continues after it. An empty word means the note itself says
+    it could not make the word out; then the mark is the 「存疑」 itself, and
+    the page prints the whole sentence without highlighting anything."""
     left = text[at - 1] if at else ""
-    right = text[at + 2] if at + 2 < len(text) else ""
-    if left in "「『\"'" and right in "」』\"'":
+    right = text[at + len(DOUBT)] if at + len(DOUBT) < len(text) else ""
+    if left in "「『\"'" and right in _QUOTE_CLOSE:
         return None  # the note explaining the convention, not a doubt
+    marker = (at, at + len(DOUBT))
     opened = max(text.rfind("（", 0, at), text.rfind("(", 0, at))
-    if opened != -1 and "）" not in text[opened:at] and ")" not in text[opened:at]:
-        inner = text[opened + 1:at]
-        quoted = _QUOTED.search(inner)
-        if quoted:
-            return quoted.group(1), opened + 1 + quoted.start(1)
-        word = _WORD_BEFORE.search(inner.rstrip("，,、 \u3000"))
-        if word:
-            end = opened + 1 + len(inner.rstrip("，,、 \u3000"))
-            return word.group(0), end - len(word.group(0))
-        # 「中海」（存疑）: the word is inside the quotes, the bracket follows them.
-        trimmed = text[:opened].rstrip("」』\"'")
+    if opened != -1 and not any(ch in "）)" for ch in text[opened:at]):
+        closing = next((i for i in range(at, len(text)) if text[i] in "）)"), len(text))
+        inner = text[opened + 1:closing]
+        named = _named_word(inner, opened)
+        if named:
+            return named
+        if inner.replace(DOUBT, "").strip("，,、：: \u3000"):
+            # 「（其中一位是张涛，所在机构的名字转录不清，存疑）」: nothing to
+            # mark; the whole sentence goes out with the marker where it was.
+            return "", *marker
+        # 「GEO（存疑）」 or 「「中海」（存疑）」: the word stands before the
+        # bracket, inside its quotes when it has them.
+        trimmed = text[:opened].rstrip(_QUOTE_CLOSE)
         word = _WORD_BEFORE.search(trimmed)
         if word:
-            return word.group(0), len(trimmed) - len(word.group(0))
-        return None
+            return word.group(0), len(trimmed) - len(word.group(0)), len(trimmed)
+        return "", *marker
     word = _WORD_BEFORE.search(text[:at])
-    return (word.group(0), at - len(word.group(0))) if word else None
+    if word:
+        return word.group(0), at - len(word.group(0)), at
+    return "", *marker
+
+
+_MARKER_IN_PARENS = re.compile(r"[（(]\s*存疑\s*[）)]")
+_MARKER_WITH_COMMA = re.compile(r"[，,、]\s*存疑\s*[，,、]?")
+_MARKER_ALONE = re.compile(r"存疑\s*[，,、]?")
+_MARKDOWN_HEAD = re.compile(r"^\s*(?:#{1,6}\s+|[-*+·]\s+|\d{1,2}[.、)]\s+)")
+
+
+def _clean(part: str) -> str:
+    """What goes out is the note's sentence, not its markup and not the doubt
+    marker (the page prints 「（存疑）」 in the middle itself)."""
+    part = _MARKER_IN_PARENS.sub("", part)
+    part = _MARKER_WITH_COMMA.sub("", part)
+    part = _MARKER_ALONE.sub("", part)
+    part = part.replace("**", "").replace("__", "").replace("`", "")
+    part = _MARKDOWN_HEAD.sub("", part)
+    return part
+
+
+def _cut_before(text: str) -> str:
+    """The tail of a long sentence, kept whole when a bracket spans the cut,
+    so the page never shows half of one."""
+    if len(text) <= KEEP_AROUND:
+        return text
+    kept, dropped = text[-KEEP_AROUND:], text[:-KEEP_AROUND]
+    for open_ch, close_ch in _BRACKETS:
+        if dropped.count(open_ch) > dropped.count(close_ch) and kept.count(close_ch):
+            return text
+    return "…" + kept.lstrip("，；：、 \n")
+
+
+def _cut_after(text: str) -> str:
+    """The head of a long sentence, kept whole when a bracket spans the cut."""
+    if len(text) <= KEEP_AROUND:
+        return text
+    kept, dropped = text[:KEEP_AROUND], text[KEEP_AROUND:]
+    for open_ch, close_ch in _BRACKETS:
+        if kept.count(open_ch) > kept.count(close_ch) and dropped.count(close_ch):
+            return text
+    return kept.rstrip("，；：、 \n") + "…"
 
 
 def marks(note: str) -> list[tuple[str, str, str]]:
@@ -122,7 +198,7 @@ def marks(note: str) -> list[tuple[str, str, str]]:
 
     The whole sentence is what he has to read to know what to listen for; a
     fixed window would start mid-word. A very long sentence keeps the words
-    around the doubt.
+    around the doubt, cut where no bracket or quote is left open.
     """
     text = note or ""
     found: list[tuple[str, str, str]] = []
@@ -130,18 +206,25 @@ def marks(note: str) -> list[tuple[str, str, str]]:
         picked = _doubt(text, hit.start())
         if picked is None:
             continue
-        phrase, start = picked
-        # Past the closing bracket: the page prints 「（存疑）」 itself.
-        mark_end = hit.end() + 1 if text[hit.end():hit.end() + 1] in ("）", ")") else hit.end()
-        left = max(text.rfind(mark, 0, start) for mark in SENTENCE_END) + 1
-        ends = [at for at in (text.find(mark, mark_end) for mark in SENTENCE_END) if at != -1]
+        phrase, start, end = picked
+        left = max(text.rfind(mark, 0, hit.start()) for mark in SENTENCE_END) + 1
+        ends = [at for at in (text.find(mark, hit.end()) for mark in SENTENCE_END) if at != -1]
         right = min(ends) if ends else len(text)
-        before, after = text[left:start], text[mark_end:right]
-        if len(before) > KEEP_AROUND:
-            before = "…" + before[-KEEP_AROUND:]
-        if len(after) > KEEP_AROUND:
-            after = after[:KEEP_AROUND] + "…"
-        found.append((phrase, before.lstrip("。，；：、 \n"), after.rstrip()))
+        # 「。」 often stands inside the bracket or quote that closes the
+        # sentence (「…吧。」); carry it and the closing marks along so none is
+        # left open.
+        end_of_sentence = right + 1 if right < len(text) else right
+        while end_of_sentence < len(text) and text[end_of_sentence] in "」』）)\"'":
+            end_of_sentence += 1
+        before = _clean(text[left:start]).lstrip("。，；：、 \n")
+        after = _clean(text[end:end_of_sentence]).rstrip()
+        if not phrase:
+            # The marker sat at the end of its own words (「…转录不清，存疑」);
+            # the page puts 「（存疑）」 where it stands.
+            before = before.rstrip("，,、；：")
+        before = _cut_before(before)
+        after = _cut_after(after)
+        found.append((phrase, before, after))
     return found
 
 
@@ -275,18 +358,49 @@ def _clip(media: Path, start: float, length: float, target: Path) -> bool:
     return target.is_file()
 
 
-def items(task_id: str, result: dict[str, Any], workdir: Path) -> list[dict[str, Any]]:
-    """One entry per doubtful word, each with its clip, ready to publish."""
+def _said_rows(rows: list[dict[str, Any]], at: int) -> tuple[int, int]:
+    """The lines the page prints as 「转录稿这一段」: the one carrying the word,
+    with one on each side while the three stay short. A long stretch is a
+    paragraph, and the word gets lost in it."""
+    first, last = max(0, at - 1), min(len(rows) - 1, at + 1)
+    if rows[last]["end"] - rows[first]["start"] <= SAY_SPAN_SECONDS:
+        return first, last
+    if len(rows[at]["text"].strip()) >= 10:
+        return at, at
+    # The word's own line is one word (「中海」): the line after it is that
+    # sentence, not more of the stretch.
+    if at + 1 < len(rows):
+        return at, at + 1
+    if at > 0:
+        return at - 1, at
+    return at, at
+
+
+def items(task_id: str, result: dict[str, Any], workdir: Path) -> tuple[list[dict[str, Any]], str]:
+    """One entry per doubtful word, each with its clip, ready to publish; and
+    why there are none when the note has doubts but its recording cannot be
+    read (an empty string when all is well).
+
+    A place whose clip cannot be cut is still returned, with an empty `audio`:
+    the page leaves it out, and the caller says why."""
     note = str(result.get("summary_markdown") or "")
     found = marks(note)
+    if not found:
+        return [], ""
     rows = _rows(task_id, result)
     media = _media(task_id, result)
-    if not found or not rows or media is None:
-        return []
+    if not rows or media is None:
+        return [], "读不到这篇的录音或转录稿"
     transcript = "".join(row["text"] for row in rows)
     out: list[dict[str, Any]] = []
     for number, (phrase, before, after) in enumerate(found, 1):
+        full = phrase
         phrase = _refine(phrase, transcript)
+        if full != phrase and full.endswith(phrase):
+            # The transcript has the tail of the run the note wrote
+            # (「及三叶提到的李迪」): the words the word loses stay in the
+            # sentence, only the word itself is marked.
+            before += full[:len(full) - len(phrase)]
         at = locate(rows, phrase, before + after)
         entry: dict[str, Any] = {"n": number, "phrase": phrase, "before": before, "after": after,
                                  "said": "", "start": 0.0,
@@ -295,14 +409,27 @@ def items(task_id: str, result: dict[str, Any], workdir: Path) -> list[dict[str,
             first, last = max(0, at - 1), min(len(rows) - 1, at + 1)
             start = max(0.0, rows[first]["start"] - PAD_SECONDS)
             end = min(rows[last]["end"] + PAD_SECONDS, start + MAX_CLIP_SECONDS)
+            said_first, said_last = _said_rows(rows, at)
             entry["start"] = rows[first]["start"]
             entry["duration"] = end - start
-            entry["said"] = "".join(row["text"] for row in rows[first:last + 1])
+            entry["said"] = "".join(row["text"] for row in rows[said_first:said_last + 1])
             target = workdir / f"{number:02d}.mp3"
             if entry["duration"] > 0 and _clip(media, start, entry["duration"], target):
                 entry["audio"] = base64.b64encode(target.read_bytes()).decode()
         out.append(entry)
-    return out
+    return out, ""
+
+
+def _note_title(result: dict[str, Any]) -> str:
+    """The note's own title, the one Feishu has, not the recording's file name."""
+    lark = result.get("lark_response") if isinstance(result.get("lark_response"), dict) else {}
+    for candidate in (lark.get("doc_title"), result.get("lark_doc_title")):
+        if str(candidate or "").strip():
+            return str(candidate).strip()
+    for line in str(result.get("summary_markdown") or "").splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return str(result.get("display_title") or result.get("raw_title") or "一篇笔记").strip()
 
 
 # ── the page ────────────────────────────────────────────────────────────────
@@ -311,20 +438,39 @@ def items(task_id: str, result: dict[str, Any], workdir: Path) -> list[dict[str,
 def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[str, Any] | None:
     if not enabled():
         return None
+    note = str(result.get("summary_markdown") or "")
+    doubts = len(marks(note))
     with tempfile.TemporaryDirectory() as folder:
-        built = items(task_id, result, Path(folder))
+        built, missing = items(task_id, result, Path(folder))
         known = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-        if not built and not known.get("id"):
-            _record(task_id, review_page_error="这篇没有可核对的录音或存疑（需要剪过的录音或播放音频）")
+        if missing:
+            # Publishing nothing would wipe the page he already has; leave it
+            # as it was and try again when the note is exported or changed.
+            _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
             return None
+        ready = [entry for entry in built if entry.get("audio")]
+        if doubts and not ready:
+            # Every clip failed: the page would come out empty (or, worse,
+            # clear a page that still has something to hear).
+            _record(task_id, review_page_error=f"这篇有 {doubts} 处存疑，但一处片段也没切出来，这次没发。下次会再试。")
+            return None
+        if not ready and not known.get("id") and not doubts:
+            _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
+            return None
+        skipped = [entry["n"] for entry in built if not entry.get("audio")]
+        notice = None
+        if skipped:
+            places = "、".join(f"第 {number} 处" for number in skipped)
+            notice = f"存疑核对页已发，但{places}的片段没切出来，这次跳过了；下次会再试。"
         body: dict[str, Any] = {
-            "title": str(result.get("display_title") or result.get("raw_title") or "一篇笔记"),
+            "title": _note_title(result),
             "source": str(result.get("filename") or ""),
             # What he edits after hearing it: the note's own copy in Feishu.
             "feishuUrl": str((result.get("lark_response") or {}).get("url") or ""),
-            # The day the recording was made, not the day this page was sent.
+            # The day he submitted the recording (the task's `created_at`);
+            # this machine does not record the day the recording was made.
             "date": str((job_store.get_job(task_id) or {}).get("created_at") or ""),
-            "items": built,
+            "items": ready,
         }
         if known.get("id") and known.get("key"):
             # The note dropped its last doubt: the page it already has says so
@@ -339,7 +485,7 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
         with urllib.request.urlopen(request, timeout=180) as answer:
             answered = json.loads(answer.read())
     page = {"url": answered["url"], "id": answered["id"], "key": answered["key"]}
-    _record(task_id, review_page=page, review_page_error=None)
+    _record(task_id, review_page=page, review_page_error=notice)
     return page
 
 
