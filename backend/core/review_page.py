@@ -14,10 +14,11 @@ found in the transcript by that very word — the note copied it — and cut fro
 the recording `playback` refers to: the cut media when the recording was cut,
 the playback audio otherwise.
 
-What the page is: `https://fluentflow-review.vercel.app/r/<id>?k=<key>` (the
-site lives in its own repository, `fluentflow-review`). A note published once
-keeps its address: publishing it again replaces that page's clips, so the note
-being edited does not leave a page pointing at sentences it no longer carries.
+What the page is: `https://fluentflow-review.vercel.app/n/<id>`, the key
+entered once at `/enter` (the site lives in its own repository,
+`fluentflow-review`). A note published once keeps its address: publishing it
+again replaces that page's clips, so the note being edited does not leave a
+page pointing at sentences it no longer carries.
 The address is kept on the task (`review_page`), the way its Feishu document
 is, and the editor shows it.
 
@@ -52,6 +53,21 @@ PAD_SECONDS = 1.5
 # One clip is short by nature; this keeps a mislocated row from pulling in a
 # minute of the meeting.
 MAX_CLIP_SECONDS = 40.0
+# A word's own rows can all be another sentence (「晶晶」 written down as 「金金」
+# where the note means it). The best three-row stretch by the note's words
+# alone wins when it scores at least this much above the best stretch carrying
+# the word. On the two real notes (22 places) the two misplacements score
+# 12.1× and 6.4× higher, by 6.0 and 4.9; the closest correct place with several
+# hits is 2.5× and would not move, and the ratio alone could tip on a single
+# shared rare word, so the margin is required too.
+CONTEXT_OVER_WORD_RATIO = 3.0
+CONTEXT_OVER_WORD_MARGIN = 2.0
+# Vercel cuts a function's request body at 4.5 MB. All clips travel inside one
+# JSON body (base64), so a long note with many clips could not be published at
+# all; keep a little room and shorten the clips instead (see `_publish`).
+MAX_BODY_BYTES = 4_200_000
+# The shortest a clip may be shortened to before giving up.
+MIN_CLIP_SECONDS = 5.0
 
 # The note writes its doubts in more than one shape: 「词（存疑）」, but also
 # 「（转录稿此处作「进化大学」，存疑）」 and 「（存疑，转录作高的code）」. All of
@@ -163,6 +179,7 @@ _MARKER_IN_PARENS = re.compile(r"[（(]\s*存疑\s*[）)]")
 _MARKER_WITH_COMMA = re.compile(r"[，,、]\s*存疑\s*[，,、]?")
 _MARKER_ALONE = re.compile(r"存疑\s*[，,、]?")
 _MARKDOWN_HEAD = re.compile(r"^\s*(?:#{1,6}\s+|[-*+·]\s+|\d{1,2}[.、)]\s+)")
+_INLINE_LINK = re.compile(r"\[([^\]\n]+)\]\([^)\n]*\)")
 
 
 def _clean(part: str, keep_marker: bool) -> str:
@@ -174,6 +191,7 @@ def _clean(part: str, keep_marker: bool) -> str:
         part = _MARKER_IN_PARENS.sub("", part)
         part = _MARKER_WITH_COMMA.sub("", part)
         part = _MARKER_ALONE.sub("", part)
+    part = _INLINE_LINK.sub(r"\1", part)
     part = part.replace("**", "").replace("__", "").replace("`", "")
     part = _MARKDOWN_HEAD.sub("", part)
     return part
@@ -325,33 +343,55 @@ def locate(rows: list[dict[str, Any]], phrase: str, context: str) -> int | None:
 
     A word said several times is told apart by the words around it in the
     note, so a name mentioned once in passing is not taken for the place the
-    note doubts."""
+    note doubts. And when the word is said several times, one of those rows
+    can be a different sentence altogether — the note's word heard as
+    another (「晶晶」 written down as 「金金」, 「GPG5.6」 as 「gbt5.6」). When
+    the best row by the note's own words alone scores far above every row
+    carrying the word, that row is where the sentence was actually said."""
     wanted_word = phrase.lower().strip("「」『』\"'")
     hits = [at for at, row in enumerate(rows) if wanted_word and wanted_word in row["text"].lower()]
-    if len(hits) == 1:
-        return hits[0]
-    if len(hits) > 1:
-        around = _terms(context)
-        best = max(hits, key=lambda at: len(around & _terms(rows[max(0, at - 1)]["text"] + rows[at]["text"])))
-        return best
     index = [_terms(row["text"]) for row in rows]
     weight: dict[str, int] = {}
     for row in index:
         for term in row:
             weight[term] = weight.get(term, 0) + 1
+
+    def score(wanted: set[str], terms: set[str]) -> float:
+        return sum(1.0 / math.log(2 + weight.get(term, 1)) for term in (wanted & terms))
+
+    around = _terms(context)
+
+    def stretch(at: int) -> set[str]:
+        return index[max(0, at - 1)] | index[at] | index[min(len(index) - 1, at + 1)]
+
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        best_hit, best_hit_score = None, 0.0
+        for at in hits:
+            found = score(around, stretch(at))
+            if found > best_hit_score:
+                best_hit, best_hit_score = at, found
+        best_any, best_any_score = None, 0.0
+        for at in range(len(index)):
+            found = score(around, stretch(at))
+            if found > best_any_score:
+                best_any, best_any_score = at, found
+        if (best_any is not None
+                and best_any_score >= best_hit_score * CONTEXT_OVER_WORD_RATIO
+                and best_any_score - best_hit_score >= CONTEXT_OVER_WORD_MARGIN):
+            return best_any
+        return best_hit
     wanted = _terms(phrase)
     if len(phrase) < 4:
-        wanted |= _terms(context)
+        wanted |= around
     if not wanted:
         return None
     best, best_at = 0.0, None
     for at, row in enumerate(index):
-        shared = wanted & row
-        if not shared:
-            continue
-        score = sum(1.0 / math.log(2 + weight.get(term, 1)) for term in shared)
-        if score > best:
-            best, best_at = score, at
+        found = score(wanted, row)
+        if found > best:
+            best, best_at = found, at
     return best_at
 
 
@@ -386,13 +426,18 @@ def _said_rows(rows: list[dict[str, Any]], at: int) -> tuple[int, int]:
     return at, at
 
 
-def items(task_id: str, result: dict[str, Any], workdir: Path) -> tuple[list[dict[str, Any]], str]:
+def items(task_id: str, result: dict[str, Any], workdir: Path,
+          clip_seconds: float = MAX_CLIP_SECONDS) -> tuple[list[dict[str, Any]], str]:
     """One entry per doubtful word, each with its clip, ready to publish; and
     why there are none when the note has doubts but its recording cannot be
     read (an empty string when all is well).
 
-    A place whose clip cannot be cut is still returned, with an empty `audio`:
-    the page leaves it out, and the caller says why."""
+    A place that cannot be located or cut is still returned, with an empty
+    `audio`: the page shows the sentence and says the stretch was not found,
+    so no doubt silently disappears from the list.
+
+    `clip_seconds` caps each clip; `_publish` lowers it when the whole body
+    would be over the site's request limit."""
     note = str(result.get("summary_markdown") or "")
     found = marks(note)
     if not found:
@@ -416,9 +461,15 @@ def items(task_id: str, result: dict[str, Any], workdir: Path) -> tuple[list[dic
                                  "tagged": tagged, "said": "", "start": 0.0,
                                  "duration": 0.0, "audio": ""}
         if at is not None:
-            first, last = max(0, at - 1), min(len(rows) - 1, at + 1)
+            span = 1
+            if not phrase or phrase.lower() not in rows[at]["text"].lower():
+                # The note's words found the place, not the word itself: the
+                # sentence there runs over several short rows, and the word
+                # was heard as another.
+                span = 2
+            first, last = max(0, at - span), min(len(rows) - 1, at + span)
             start = max(0.0, rows[first]["start"] - PAD_SECONDS)
-            end = min(rows[last]["end"] + PAD_SECONDS, start + MAX_CLIP_SECONDS)
+            end = min(rows[last]["end"] + PAD_SECONDS, start + clip_seconds)
             said_first, said_last = _said_rows(rows, at)
             entry["start"] = rows[first]["start"]
             entry["duration"] = end - start
@@ -451,44 +502,59 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     note = str(result.get("summary_markdown") or "")
     doubts = len(marks(note))
     with tempfile.TemporaryDirectory() as folder:
-        built, missing = items(task_id, result, Path(folder))
         known = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-        if missing:
-            # Publishing nothing would wipe the page he already has; leave it
-            # as it was and try again when the note is exported or changed.
-            _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
+        # All clips travel in one JSON body (base64), and Vercel cuts a request
+        # at 4.5 MB. A long note with many clips is shortened step by step
+        # (halving the cap) rather than failing whole; if even the shortest
+        # clips do not fit, say so instead of sending a doomed request.
+        clip_seconds = MAX_CLIP_SECONDS
+        while True:
+            built, missing = items(task_id, result, Path(folder), clip_seconds)
+            if missing:
+                # Publishing nothing would wipe the page he already has; leave
+                # it as it was and try again when the note is exported or
+                # changed.
+                _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
+                return None
+            if not built and not known.get("id") and not doubts:
+                _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
+                return None
+            if doubts and not any(entry.get("audio") for entry in built) and known.get("id"):
+                # Every clip failed while a page with clips is already up: that
+                # looks like the machine, not the note — keep the old page.
+                _record(task_id, review_page_error="这篇的存疑片段这次一段也没切出来，已有的核对页保持原样。下次会再试。")
+                return None
+            without_audio = [entry["n"] for entry in built if not entry.get("audio")]
+            notice = None
+            if without_audio:
+                places = "、".join(f"第 {number} 处" for number in without_audio)
+                notice = f"存疑核对页已发，但{places}没找到对应的话（页面上这几处没有音频）；下次会再试。"
+            body: dict[str, Any] = {
+                "title": _note_title(result),
+                "source": str(result.get("filename") or ""),
+                # What he edits after hearing it: the note's own copy in Feishu.
+                "feishuUrl": str((result.get("lark_response") or {}).get("url") or ""),
+                # The day he submitted the recording (the task's `created_at`);
+                # this machine does not record the day the recording was made.
+                "date": str((job_store.get_job(task_id) or {}).get("created_at") or ""),
+                "items": built,
+            }
+            if known.get("id") and known.get("key"):
+                # The note dropped its last doubt: the page it already has says
+                # so instead of keeping clips of sentences no longer in the note.
+                body["id"], body["key"] = known["id"], known["key"]
+            payload = json.dumps(body).encode()
+            if len(payload) <= MAX_BODY_BYTES or clip_seconds <= MIN_CLIP_SECONDS:
+                break
+            clip_seconds = max(MIN_CLIP_SECONDS, clip_seconds / 2)
+        if len(payload) > MAX_BODY_BYTES:
+            _record(task_id, review_page_error=(
+                f"这篇的存疑片段太多，压到最短还有约 {len(payload) / 1_000_000:.1f} MB，"
+                "超过一次能发的 4.5 MB，这次没发。下次会再试。"))
             return None
-        ready = [entry for entry in built if entry.get("audio")]
-        if doubts and not ready:
-            # Every clip failed: the page would come out empty (or, worse,
-            # clear a page that still has something to hear).
-            _record(task_id, review_page_error=f"这篇有 {doubts} 处存疑，但一处片段也没切出来，这次没发。下次会再试。")
-            return None
-        if not ready and not known.get("id") and not doubts:
-            _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
-            return None
-        skipped = [entry["n"] for entry in built if not entry.get("audio")]
-        notice = None
-        if skipped:
-            places = "、".join(f"第 {number} 处" for number in skipped)
-            notice = f"存疑核对页已发，但{places}的片段没切出来，这次跳过了；下次会再试。"
-        body: dict[str, Any] = {
-            "title": _note_title(result),
-            "source": str(result.get("filename") or ""),
-            # What he edits after hearing it: the note's own copy in Feishu.
-            "feishuUrl": str((result.get("lark_response") or {}).get("url") or ""),
-            # The day he submitted the recording (the task's `created_at`);
-            # this machine does not record the day the recording was made.
-            "date": str((job_store.get_job(task_id) or {}).get("created_at") or ""),
-            "items": ready,
-        }
-        if known.get("id") and known.get("key"):
-            # The note dropped its last doubt: the page it already has says so
-            # instead of keeping clips of sentences no longer in the note.
-            body["id"], body["key"] = known["id"], known["key"]
         request = urllib.request.Request(
             f"{_base()}/api/publish",
-            data=json.dumps(body).encode(),
+            data=payload,
             headers={"content-type": "application/json", "authorization": f"Bearer {_token()}"},
             method="POST",
         )

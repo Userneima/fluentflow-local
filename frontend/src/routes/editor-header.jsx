@@ -135,6 +135,9 @@ const EditorHeader = ({
     const larkDocTitle = result?.lark_doc_title || resultTitle || '';
     // The page holding only this note's doubtful bits (backend/core/review_page.py).
     const reviewUrl = result?.review_page?.url || '';
+    // Why the page is not whole (a place without audio, the last publish
+    // failing); the sentence comes from the backend ready to read.
+    const reviewError = result?.review_page_error ? String(result.review_page_error) : '';
     const autoExportError = !larkDocUrl && result?.lark_error ? String(result.lark_error) : '';
     // Two different things shared one pill. A note that failed is 笔记没生成; a
     // note the task was never asked to write (skipped, or no model key) is not
@@ -210,7 +213,10 @@ const EditorHeader = ({
                         rel="noopener noreferrer"
                         data-testid="review-page-link"
                         aria-label={lang === 'zh' ? '打开存疑核对' : 'Open the review page'}
-                        title={lang === 'zh' ? '存疑核对：只有需要你听的那几段' : 'Review page: only the parts you need to hear'}
+                        title={[
+                            lang === 'zh' ? '存疑核对：只有需要你听的那几段' : 'Review page: only the parts you need to hear',
+                            reviewError,
+                        ].filter(Boolean).join('\n')}
                         className={iconButton('secondary', 'sm')}
                     >
                         <SvgIcon name="graphic_eq" className="text-base"/>

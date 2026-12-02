@@ -100,6 +100,16 @@ def test_a_quoted_word_inside_another_bracket_keeps_both_whole():
     assert rp.marks(note) == [("中海", "另一位组员（张和称其为「", "」）说已经实验过。", False)]
 
 
+def test_an_inline_link_keeps_only_its_words():
+    note = "参考[这篇文章](https://example.com/a?b=1)里的说法，GEO（存疑）这类东西影响。"
+
+    phrase, before, after, _ = rp.marks(note)[0]
+    assert phrase == "GEO"
+    assert before == "参考这篇文章里的说法，"
+    assert after == "这类东西影响。"
+    assert "http" not in before + after and "[" not in before + after
+
+
 def test_a_long_sentence_keeps_the_bracket_whole():
     note = "前面" * 60 + "（转录稿此处作「进化大学」，存疑）。"
 
@@ -143,6 +153,61 @@ def test_a_sentence_with_no_word_is_found_by_the_words_around_it():
     clip = "".join(row["text"] for row in rows[max(0, at - 1):at + 2])
     assert "张涛" in clip or "创业课" in clip
     assert "前司" not in clip
+
+
+def test_a_word_heard_as_another_is_found_by_the_sentence_around_it():
+    """ABF place 5: the note's 「晶晶」 is 「金金」 at the place the sentence
+    was actually said; every row carrying 「晶晶」 is another sentence."""
+    rows = [
+        {"start": 9537.1, "end": 9540.0, "text": "谢谢晶晶你终于来了"},
+        {"start": 9540.0, "end": 9542.0, "text": "我们大家都在等"},
+        {"start": 9542.0, "end": 9544.0, "text": "网络好像还是有点卡"},
+        {"start": 9544.0, "end": 9546.0, "text": "好的那我们继续"},
+        {"start": 9554.0, "end": 9556.0, "text": "晶晶你先说一下"},
+        {"start": 9556.0, "end": 9558.0, "text": "我们听着"},
+        {"start": 9560.0, "end": 9562.0, "text": "嗯嗯"},
+        {"start": 9586.0, "end": 9588.0, "text": "金金要不然我们今天先这样"},
+        {"start": 9588.0, "end": 9589.7, "text": "然后由我这边来接"},
+        {"start": 9591.2, "end": 9594.2, "text": "对 你后续的需求"},
+        {"start": 9594.2, "end": 9595.6, "text": "在这个需求访谈里面"},
+        {"start": 9595.6, "end": 9596.6, "text": "回答大家吧"},
+    ]
+    context = "主持人接手：「晶晶今天先这样，由我这边来接，你后续的需求在需求访谈里面回答大家吧。」"
+
+    at = rp.locate(rows, "晶晶", context)
+    assert at is not None and 9586.0 <= rows[at]["start"] <= 9595.6
+
+
+def test_a_word_written_differently_at_the_true_place_is_found_there():
+    """Hacker place 13: 「GPG5.6」 is heard as 「gbt5.6」 in the sentence the
+    note means; the two rows with the written word are place 12's sentence."""
+    rows = [
+        {"start": 6563.3, "end": 6565.9, "text": "GPG5.6"},
+        {"start": 6565.9, "end": 6568.6, "text": "从GPG5.6时代到Fable这个时代之后"},
+        {"start": 6568.6, "end": 6571.0, "text": "Superpowers过时了"},
+        {"start": 6656.8, "end": 6658.3, "text": "我们再做一个test driven"},
+        {"start": 6661.7, "end": 6664.7, "text": "只不过今天都被大模型厂商给劝进去了"},
+        {"start": 6664.7, "end": 6667.2, "text": "但是只有gbt5.6和"},
+        {"start": 6667.2, "end": 6669.4, "text": "卡尔的Fibo这种级别的"},
+        {"start": 6669.4, "end": 6672.1, "text": "就最顶尖的这几个超级聪明的哥们"},
+        {"start": 6672.1, "end": 6674.0, "text": "他们才不需要提示"},
+    ]
+    context = ("这些方法论被厂商训练进模型了，但只有 GPG5.6 和 Claude 的 Fable "
+               "这种最顶尖的模型才不需要提示，其他模型还是提示一下比较好。")
+
+    at = rp.locate(rows, "GPG5.6", context)
+    assert at is not None and 6661.7 <= rows[at]["start"] <= 6674.0
+
+
+def test_a_word_said_twice_keeps_its_own_place_when_the_context_does_not_beat_it():
+    rows = [
+        {"start": 2050.0, "end": 2052.0, "text": "比较宽泛甚至有GEO的影响"},
+        {"start": 2100.0, "end": 2102.0, "text": "这段讲别的事情"},
+        {"start": 2200.0, "end": 2202.0, "text": "还有GEO这件事"},
+    ]
+    context = "普通搜索来源宽泛还受 GEO 这类东西影响，普通搜索的来源宽泛。"
+
+    assert rp.locate(rows, "GEO", context) in (0, 2)
 
 
 def test_a_long_stretch_shows_only_the_line_with_the_word():
@@ -212,7 +277,7 @@ def test_publishing_keeps_the_address_it_already_had(monkeypatch):
 
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: ([ready(1)], ""))
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
     task = "review-test-task"
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
 
@@ -234,7 +299,7 @@ def test_the_page_takes_the_note_title_and_the_submission_date(monkeypatch):
 
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: ([ready(1)], ""))
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
     task = "review-test-title"
     task_result = {
         "summary_markdown": "# 黑客级竞品调研第二次汇报：Harness 的本质\n\n…\n",
@@ -262,7 +327,7 @@ def test_the_payload_says_which_entries_keep_the_notes_own_doubt(monkeypatch):
 
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: (
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: (
         [ready(1, tagged=True), ready(2)], ""))
     task = "review-test-tagged"
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
@@ -272,7 +337,9 @@ def test_the_payload_says_which_entries_keep_the_notes_own_doubt(monkeypatch):
     assert [item["tagged"] for item in seen[0]["items"]] == [True, False]
 
 
-def test_a_clip_that_could_not_be_cut_is_skipped_and_the_reason_is_kept(monkeypatch):
+def test_a_place_whose_clip_could_not_be_cut_still_goes_out(monkeypatch):
+    """He asked that every doubt be on the page; one the transcript does not
+    give away goes out with no audio, and the page says so."""
     seen: list[dict] = []
 
     def fake_open(request, timeout=None):
@@ -281,15 +348,73 @@ def test_a_clip_that_could_not_be_cut_is_skipped_and_the_reason_is_kept(monkeypa
 
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: ([ready(1), ready(2, "打不开", audio="")], ""))
-    task = "review-test-skipped-clip"
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1), ready(2, "打不开", audio="")], ""))
+    task = "review-test-no-clip"
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
 
     assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
 
-    assert [item["n"] for item in seen[0]["items"]] == [1], "no empty player goes out"
+    assert [item["n"] for item in seen[0]["items"]] == [1, 2], "no doubt silently disappears"
+    assert seen[0]["items"][1]["audio"] == ""
     result = job_store.get_job(task)["result"]
     assert "第 2 处" in result["review_page_error"]
+    assert "没有音频" in result["review_page_error"]
+
+
+def test_a_body_over_the_request_limit_shortens_the_clips(monkeypatch):
+    seen: list[dict] = []
+    caps: list[float] = []
+
+    def fake_open(request, timeout=None):
+        seen.append(json.loads(request.data))
+        return FakeAnswer(json.dumps(PAGE).encode())
+
+    def fake_items(task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS):
+        caps.append(clip_seconds)
+        size = int(1_400_000 * clip_seconds / rp.MAX_CLIP_SECONDS)
+        return [ready(n, audio="A" * size) for n in (1, 2, 3, 4)], ""
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(rp, "items", fake_items)
+    task = "review-test-big-body"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+
+    assert len(caps) > 1 and caps[0] == rp.MAX_CLIP_SECONDS and caps[-1] < rp.MAX_CLIP_SECONDS
+    assert len(json.dumps(seen[0]).encode()) <= rp.MAX_BODY_BYTES
+
+
+def test_a_body_that_cannot_fit_even_shortened_is_not_sent(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+
+    def never(*args, **kwargs):
+        raise AssertionError("a request over the limit may not be sent")
+
+    monkeypatch.setattr(rp.urllib.request, "urlopen", never)
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: (
+        [ready(1, audio="A" * 5_000_000)], ""))
+    task = "review-test-huge-body"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"}) is None
+    assert "4.5 MB" in job_store.get_job(task)["result"]["review_page_error"]
+
+
+def test_the_clip_cap_shortens_the_cut(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "_rows", lambda *args: [{"start": 10.0, "end": 40.0, "text": "还受GEO的影响"}])
+    monkeypatch.setattr(rp, "_media", lambda *args: tmp_path / "media.mp4")
+    cuts: list[float] = []
+
+    def fake_clip(media, start, length, target):
+        cuts.append(length)
+        return False
+
+    monkeypatch.setattr(rp, "_clip", fake_clip)
+    rp.items("t", {"summary_markdown": "# x\n\n还受 GEO（存疑）这类影响。"}, tmp_path, clip_seconds=5.0)
+
+    assert cuts == [5.0]
 
 
 def test_material_that_cannot_be_read_does_not_clear_the_page(monkeypatch):
@@ -299,7 +424,7 @@ def test_material_that_cannot_be_read_does_not_clear_the_page(monkeypatch):
         raise AssertionError("nothing may be sent: the page it has must stay as it is")
 
     monkeypatch.setattr(rp.urllib.request, "urlopen", never)
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: ([], "读不到这篇的录音或转录稿"))
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([], "读不到这篇的录音或转录稿"))
     task = "review-test-no-material"
     job_store.upsert_job(task_id=task, status="completed", result={
         "summary_markdown": "# 一篇\n\n这里有一处（存疑）。\n",
@@ -315,7 +440,7 @@ def test_material_that_cannot_be_read_does_not_clear_the_page(monkeypatch):
 
 def test_a_failure_is_kept_on_the_task_and_changes_nothing_else(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
-    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir: ([ready(1)], ""))
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
 
     def boom(*args, **kwargs):
         raise OSError("no route to host")

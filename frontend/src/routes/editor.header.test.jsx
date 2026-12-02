@@ -303,6 +303,16 @@ describe('the slim header', () => {
         expect(link.getAttribute('title')).toContain('课程 t1 笔记');
     });
 
+    it('says why the review page is not whole when hovering its link', async () => {
+        const reason = '存疑核对页已发，但第 2 处没找到对应的话（页面上这几处没有音频）；下次会再试。';
+        const result = withFolder({review_page: {url: 'https://review.example/n/abc'}, review_page_error: reason});
+        jobs.t1 = {task_id: 't1', result};
+        mount('/editor', result);
+        const link = await screen.findByTestId('review-page-link');
+        expect(link.getAttribute('href')).toBe('https://review.example/n/abc');
+        expect(link.getAttribute('title')).toContain(reason);
+    });
+
     it('offers 写笔记 for a note skipped on request too', async () => {
         const result = withFolder({summary_markdown: '', summary_status: 'skipped', summary_skipped: true});
         jobs.t1 = {task_id: 't1', result};
