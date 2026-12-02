@@ -75,6 +75,9 @@ def _auto_export_local_lark(**values: object) -> dict:
         if app_secret := resolve_secret(values.get("lark_app_secret"), "lark_app_secret"): kwargs["app_secret"] = app_secret
         if values.get("folder_token"): kwargs["folder_token"] = values["folder_token"]
         response = export_markdown_to_lark(title, str(values["summary_markdown"]), task_id=str(values["task_id"]), artifact_root=_artifact_storage_dir(), **kwargs)
+    from backend.core import review_page
+
+    review_page.schedule(str(values["task_id"]))
     return {"doc_title": title, "export_target": target, "response": response}
 
 

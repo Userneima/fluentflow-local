@@ -133,6 +133,8 @@ const EditorHeader = ({
     // where clicking it takes them.
     const larkDocUrl = result?.lark_response?.url || '';
     const larkDocTitle = result?.lark_doc_title || resultTitle || '';
+    // The page holding only this note's doubtful bits (backend/core/review_page.py).
+    const reviewUrl = result?.review_page?.url || '';
     const autoExportError = !larkDocUrl && result?.lark_error ? String(result.lark_error) : '';
     // Two different things shared one pill. A note that failed is 笔记没生成; a
     // note the task was never asked to write (skipped, or no model key) is not
@@ -199,6 +201,19 @@ const EditorHeader = ({
                         className={iconButton('secondary', 'sm')}
                     >
                         <SvgIcon name="open_in_new" className="text-base"/>
+                    </a>
+                )}
+                {reviewUrl && (
+                    <a
+                        href={reviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="review-page-link"
+                        aria-label={lang === 'zh' ? '打开存疑核对' : 'Open the review page'}
+                        title={lang === 'zh' ? '存疑核对：只有需要你听的那几段' : 'Review page: only the parts you need to hear'}
+                        className={iconButton('secondary', 'sm')}
+                    >
+                        <SvgIcon name="graphic_eq" className="text-base"/>
                     </a>
                 )}
                 {activeTaskId && hasEditableSummary && study ? <StudiedControl lang={lang} study={study}/> : null}

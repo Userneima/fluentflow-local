@@ -258,6 +258,9 @@ def _push(task_id: str, *, previous: dict[str, Any] | None, runner: Any) -> Any:
         unread = "飞书那份已更新，但没读到它的章节目录。下次改动时会重读，不影响同步。"
     _record(task_id, lark_response={**response_before, **response}, lark_sync_error=unread,
             lark_synced_at=datetime.now(timezone.utc).isoformat())
+    from backend.core import review_page
+
+    review_page.schedule(task_id)
     return response
 
 
