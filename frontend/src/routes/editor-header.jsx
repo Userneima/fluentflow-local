@@ -177,11 +177,11 @@ const EditorHeader = ({
     const copyReviewLink = async () => {
         const copied = await copyToClipboard(reviewUrl);
         setReviewCopy(copied ? 'copied' : 'failed');
-        // Neither copy route worked: hand the link over in a box it can be
-        // selected from, rather than a tooltip nobody can copy.
-        if (!copied) window.prompt(lang === 'zh' ? '没复制上，手动复制这个链接：' : 'Copy failed. Copy this link by hand:', reviewUrl);
         window.clearTimeout(reviewCopyTimer.current);
-        reviewCopyTimer.current = window.setTimeout(() => setReviewCopy(''), 2000);
+        // Neither copy route worked: the link stays on screen, selected, in a
+        // field beside the button (a tooltip cannot be selected), until the
+        // field loses focus.
+        if (copied) reviewCopyTimer.current = window.setTimeout(() => setReviewCopy(''), 2000);
     };
     // Why the page is not whole (a place without audio, the last publish
     // failing); the sentence comes from the backend ready to read.
@@ -279,6 +279,18 @@ const EditorHeader = ({
                                     : (lang === 'zh' ? '存疑核对' : 'Review page')}
                         </span>
                     </button>
+                )}
+                {reviewUrl && reviewCopy === 'failed' && (
+                    <input
+                        readOnly
+                        autoFocus
+                        data-testid="review-page-link-field"
+                        aria-label={lang === 'zh' ? '存疑核对页的链接，手动复制' : 'Review page link, copy it by hand'}
+                        value={reviewUrl}
+                        onFocus={(event) => event.target.select()}
+                        onBlur={() => setReviewCopy('')}
+                        className="h-7 w-56 rounded-[10px] border border-[#e5e5e5] bg-white px-2 text-[12px] text-[#111111] dark:border-white/15 dark:bg-white/5 dark:text-white"
+                    />
                 )}
                 {activeTaskId && hasEditableSummary && study ? <StudiedControl lang={lang} study={study}/> : null}
                 {activeTaskId ? (
