@@ -45,6 +45,17 @@ export const parseCrop = (src) => {
     return {src: base, crop: {x0, y0, x1, y1}};
 };
 
+// Every screenshot a note cites, in the order it appears: what the enlarged
+// view's previous / next walk through (decision 5.67).
+export const noteImages = (text, context = {}) => {
+    const out = [];
+    for (const match of String(text || '').matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+        const {src} = parseCrop(match[2]);
+        out.push({rawSrc: match[2], src: resolveImageSrc(src, context), alt: match[1], from: match.index});
+    }
+    return out;
+};
+
 export const resolveImageSrc = (src, {apiBase = '', taskId = ''} = {}) => {
     const value = String(src || '').trim();
     if (/^(https?:|data:image\/|blob:)/i.test(value)) return value;
@@ -106,6 +117,13 @@ class ImageWidget extends WidgetType {
         } else {
             figure.appendChild(img);
         }
+        // Pressing the picture opens it enlarged (decision 5.67); the crop
+        // button over it handles its own click first.
+        img.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.context.onViewImage?.({src: this.rawSrc, alt: this.alt, node: figure});
+        });
         if (this.alt) {
             const caption = document.createElement('span');
             caption.className = 'cm-ob-caption';

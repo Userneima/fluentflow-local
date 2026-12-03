@@ -448,3 +448,95 @@ describe('cropping a screenshot from the note', () => {
         expect(view.state.doc.toString().match(new RegExp(IMAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))).toHaveLength(1);
     });
 });
+
+describe('enlarging a screenshot from the note', () => {
+    const IMAGES = [
+        '![第一张](/jobs/t1/artifacts/frame?file=note_0001.jpg)',
+        '![第二张](/jobs/t1/artifacts/frame?file=note_0002.jpg#crop=0.1,0.2,0.5,0.4)',
+        '![第三张](/jobs/t1/artifacts/frame?file=note_0003.jpg)',
+    ].join('\n\n');
+    const NOTE_WITH_THREE = ['# 笔记', '', '开头。', '', IMAGES, '', '结尾。'].join('\n');
+    const pictures = (container) => [...container.querySelectorAll('.cm-ob-image img')];
+    const shown = () => screen.getByTestId('note-image-viewer-image');
+
+    beforeEach(() => {
+        apiFetch.mockReset();
+        apiFetch.mockImplementation(() => Promise.resolve({ok: true, status: 200, json: async () => ({})}));
+    });
+
+    it('opens the picture that was pressed, keeping the note’s crop', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+        fireEvent.click(pictures(container)[1]);
+        expect(shown().getAttribute('src')).toBe('/jobs/t1/artifacts/frame?file=note_0002.jpg');
+        // The region the note shows is what is enlarged: 0.4 of the width at 250%.
+        expect(shown().style.width).toBe('250%');
+        expect(screen.getByTestId('note-image-viewer').textContent).toContain('第二张');
+    });
+
+    it('closes on Esc, on the × and on a press outside the picture, giving the note its focus back', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        const view = viewOf(container);
+        fireEvent.click(pictures(container)[0]);
+        fireEvent.keyDown(document, {key: 'Escape'});
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+        expect(document.activeElement).toBe(view.contentDOM);
+
+        fireEvent.click(pictures(container)[0]);
+        fireEvent.click(screen.getByRole('button', {name: '关闭'}));
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+
+        fireEvent.click(pictures(container)[0]);
+        fireEvent.mouseDown(screen.getByTestId('note-image-viewer'));
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+
+        fireEvent.click(pictures(container)[0]);
+        fireEvent.mouseDown(screen.getByTestId('note-image-viewer-stage'));
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+    });
+
+    it('walks the note’s other screenshots with the arrow keys and the arrow buttons', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        fireEvent.click(pictures(container)[0]);
+        expect(screen.getByText('1 / 3')).toBeTruthy();
+        expect(screen.queryByRole('button', {name: '上一张'})).toBeNull();
+
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'ArrowRight'});
+        expect(shown().getAttribute('src')).toBe('/jobs/t1/artifacts/frame?file=note_0002.jpg');
+        expect(screen.getByText('2 / 3')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', {name: '下一张'}));
+        expect(shown().getAttribute('src')).toBe('/jobs/t1/artifacts/frame?file=note_0003.jpg');
+        expect(screen.queryByRole('button', {name: '下一张'})).toBeNull();
+
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'ArrowLeft'});
+        fireEvent.click(screen.getByRole('button', {name: '上一张'}));
+        expect(screen.getByText('1 / 3')).toBeTruthy();
+    });
+
+    it('shows the whole frame of a cropped picture on 「看原图」', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        fireEvent.click(pictures(container)[1]);
+        fireEvent.click(screen.getByRole('button', {name: '看原图'}));
+        expect(shown().style.width).toBe('100%');
+        expect(shown().style.left).toBe('0%');
+        fireEvent.click(screen.getByRole('button', {name: '看裁剪后的'}));
+        expect(shown().style.width).toBe('250%');
+    });
+
+    it('does not open when the 裁剪 button is pressed', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        fireEvent.click(container.querySelectorAll('.cm-ob-image-crop')[0]);
+        expect(screen.queryByTestId('note-image-viewer')).toBeNull();
+        expect(screen.getByRole('button', {name: '完成'})).toBeTruthy();
+    });
+
+    it('leaves the note’s text and the caret where they were', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        const view = viewOf(container);
+        const head = view.state.selection.main.head;
+        fireEvent.click(pictures(container)[0]);
+        expect(view.state.doc.toString()).toBe(NOTE_WITH_THREE);
+        expect(view.state.selection.main.head).toBe(head);
+    });
+});

@@ -5,8 +5,9 @@ import {defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, u
 import {markdown, markdownKeymap} from '@codemirror/lang-markdown';
 import SvgIcon from './SvgIcon.jsx';
 import NoteImageCropDialog from './NoteImageCropDialog.jsx';
+import NoteImageViewer from './NoteImageViewer.jsx';
 import SelectField from './SelectField.jsx';
-import {noteLivePreview, syncFocus} from '../lib/noteLivePreview.js';
+import {noteImages, noteLivePreview, syncFocus} from '../lib/noteLivePreview.js';
 import {lineStyleOf, setLineStyle, toggleInline, toggleList} from '../lib/noteEditorCommands.js';
 import {followSection, noteFollow, setNoteFollow} from '../lib/noteFollowEditor.js';
 import {findImageRange} from '../lib/noteImageCrop.js';
@@ -120,7 +121,7 @@ const editorTheme = EditorView.theme({
     },
     '.cm-ob-table-src': {fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.82em'},
     '.cm-ob-image': {display: 'block', position: 'relative', margin: '8px 0', textIndent: '0'},
-    '.cm-ob-image img': {display: 'block', maxWidth: '100%', borderRadius: '8px'},
+    '.cm-ob-image img': {display: 'block', maxWidth: '100%', borderRadius: '8px', cursor: 'zoom-in'},
     '.cm-ob-image-crop': {
         position: 'absolute', top: '6px', right: '6px', zIndex: '2',
         opacity: '0', pointerEvents: 'none', transition: 'opacity 0.15s',
@@ -188,6 +189,24 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     const [toolbar, setToolbar] = useState({style: 'p', canUndo: false, canRedo: false});
     const [cellOpen, setCellOpen] = useState(false);
     const [crop, setCrop] = useState(null);
+    // The enlarged picture (decision 5.67): every screenshot of the note in
+    // order, and the one whose picture was pressed.
+    const [viewer, setViewer] = useState(null);
+    const viewRequestRef = useRef(null);
+    viewRequestRef.current = (request) => {
+        const view = viewRef.current;
+        if (!view || !request) return;
+        const text = view.state.doc.toString();
+        const images = noteImages(text, {apiBase, taskId});
+        let pos;
+        try { pos = request.node ? view.posAtDOM(request.node) : undefined; } catch (_) { pos = undefined; }
+        // The citation's own range says which copy was pressed when the same
+        // picture appears in the note more than once.
+        const range = findImageRange(text, request.src, request.alt, pos);
+        const index = range ? images.findIndex((image) => image.from === range.from) : -1;
+        if (index < 0) return;
+        setViewer({images, index});
+    };
     // The picture whose 「裁剪」 button was pressed: its src and alt as the note
     // writes them, and where it sits now (the widget's node is read while the
     // editor still holds it).
@@ -212,6 +231,7 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         apiBase,
         lang,
         onCropImage: (request) => cropRequestRef.current?.(request),
+        onViewImage: (request) => viewRequestRef.current?.(request),
         onCellEditing: (open) => {
             cellOpenRef.current = open;
             setCellOpen(open);
@@ -419,6 +439,11 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         viewRef.current?.focus();
     };
 
+    const closeViewer = () => {
+        setViewer(null);
+        viewRef.current?.focus();
+    };
+
     // Swap only the citation that was pressed, in one step the history can
     // undo. The picture is gone from the note already: nothing to change.
     const applyCrop = (nextSrc) => {
@@ -480,6 +505,14 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
                     alt={crop.alt}
                     onApply={applyCrop}
                     onClose={closeCrop}
+                />
+            ) : null}
+            {viewer ? (
+                <NoteImageViewer
+                    lang={lang}
+                    images={viewer.images}
+                    index={viewer.index}
+                    onClose={closeViewer}
                 />
             ) : null}
         </div>
