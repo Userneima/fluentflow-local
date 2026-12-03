@@ -330,14 +330,18 @@ describe('the slim header', () => {
     it('says so when the link could not be copied', async () => {
         const writeText = vi.fn(async () => { throw new Error('denied'); });
         Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true});
+        document.execCommand = vi.fn(() => false);
+        const prompt = vi.spyOn(window, 'prompt').mockImplementation(() => null);
         const result = withFolder({review_page: {url: 'https://review.example/n/abc'}});
         jobs.t1 = {task_id: 't1', result};
         mount('/editor', result);
         const button = await screen.findByTestId('review-page-link');
         fireEvent.click(button);
         await waitFor(() => expect(button.textContent).toContain('没复制上'));
-        // The link is still reachable by hand from the hover title.
-        expect(button.getAttribute('title')).toContain('复制存疑核对页的链接');
+        // The link is handed over in a box it can be selected from.
+        expect(prompt).toHaveBeenCalledWith(expect.stringContaining('没复制上'), 'https://review.example/n/abc');
+        expect(button.getAttribute('title')).toContain('https://review.example/n/abc');
+        prompt.mockRestore();
     });
 
     it('says why the review page is not whole when hovering it', async () => {

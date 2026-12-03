@@ -177,6 +177,9 @@ const EditorHeader = ({
     const copyReviewLink = async () => {
         const copied = await copyToClipboard(reviewUrl);
         setReviewCopy(copied ? 'copied' : 'failed');
+        // Neither copy route worked: hand the link over in a box it can be
+        // selected from, rather than a tooltip nobody can copy.
+        if (!copied) window.prompt(lang === 'zh' ? '没复制上，手动复制这个链接：' : 'Copy failed. Copy this link by hand:', reviewUrl);
         window.clearTimeout(reviewCopyTimer.current);
         reviewCopyTimer.current = window.setTimeout(() => setReviewCopy(''), 2000);
     };
@@ -262,12 +265,13 @@ const EditorHeader = ({
                             lang === 'zh'
                                 ? '复制存疑核对页的链接，到手机上打开'
                                 : 'Copy the review page link and open it on the phone',
+                            reviewUrl,
                             reviewError,
                         ].filter(Boolean).join('\n')}
                         className={button('secondary', 'sm')}
                     >
                         <SvgIcon name="graphic_eq" className="text-base"/>
-                        <span className={reviewCopy ? '' : labelWidth}>
+                        <span aria-live="polite" className={reviewCopy ? '' : labelWidth}>
                             {reviewCopy === 'copied'
                                 ? (lang === 'zh' ? '已复制，手机上打开' : 'Copied: open on the phone')
                                 : reviewCopy === 'failed'
