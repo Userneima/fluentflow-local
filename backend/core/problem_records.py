@@ -237,6 +237,10 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
         chat_use = bool(job_store.chat_use_at_of(job))
         report[task_id] = {
             "kind": outcome,
+            # A problem by its own outcome, before the dismissal, the later run
+            # or the conversation-only mark: the page combines those itself, so
+            # a poll sent before a click cannot undo it (see ``isOpenProblemRecord``).
+            "base": outcome in PROBLEM_KINDS,
             "open": outcome in PROBLEM_KINDS and not resolved_by and not dismissed and not chat_use,
             "reason": reason(job, entry["activity"], outcome) if outcome in PROBLEM_KINDS else "",
             "dismissed_at": dismissed,

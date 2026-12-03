@@ -51,6 +51,29 @@ def test_pinning_twice_keeps_the_first_pin_time():
     assert again["metadata"]["pinned_at"] == first["metadata"]["pinned_at"]
 
 
+def test_carrying_on_then_pinning_keeps_the_pin():
+    """The reopen writes marks_changed_at too (to drop 不管了); a pin made
+    after it must be the newer mark. It was written in local time while every
+    other mark is UTC, so as text it won for hours and the pin looked like it
+    did nothing (review of f5958d5b, N1)."""
+    from datetime import datetime, timezone
+
+    from backend.core import job_store
+
+    task_id = _task()
+    assert job_store.reopen_job(task_id)
+
+    reopened = datetime.fromisoformat(job_store.get_job(task_id)["metadata"]["marks_changed_at"])
+    # A time, not a local-time string: within a minute of now in UTC.
+    assert abs((datetime.now(timezone.utc) - reopened).total_seconds()) < 60
+
+    pinned = _client().post(f"/jobs/{task_id}/pin", json={"pinned": True}, headers=_HEADERS)
+    assert pinned.status_code == 200
+    metadata = pinned.json()["metadata"]
+    assert metadata["pinned_at"]
+    assert datetime.fromisoformat(metadata["marks_changed_at"]) > reopened
+
+
 def test_pin_missing_task_is_404():
     assert _client().post("/jobs/nope/pin", json={"pinned": True}, headers=_HEADERS).status_code == 404
 

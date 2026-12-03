@@ -32,7 +32,7 @@ def _task_row(job: dict[str, Any], client_id: Optional[str]) -> dict[str, Any]:
         "task_snapshot": build_task_snapshot(job),
         "activity": task_activity.activity(job).as_dict(),
         "problem": problems.get(str(job.get("task_id") or ""), {
-            "kind": "", "open": False, "reason": "", "dismissed_at": "", "resolved_by": "",
+            "kind": "", "base": False, "open": False, "reason": "", "dismissed_at": "", "resolved_by": "",
         }),
     }
 

@@ -24,7 +24,7 @@ const markProblemDismissed = vi.fn(async (taskId, dismissed) => ({
     metadata: {problem_dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : null},
     // The answer carries the whole answer, as GET /jobs does, so the row the
     // page drops into its list says the same thing.
-    problem: {kind: 'failed', open: !dismissed, reason: '这段录音里没检测到人声', dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : '', resolved_by: ''},
+    problem: {kind: 'failed', base: true, open: !dismissed, reason: '这段录音里没检测到人声', dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : '', resolved_by: ''},
 }));
 
 vi.mock('../app/AppContext.jsx', () => ({
@@ -85,9 +85,9 @@ const record = (id, problem, extra = {}) => ({
     ...extra,
 });
 
-const open = {kind: 'failed', open: true, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: ''};
-const solved = {kind: 'failed', open: false, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: 'newer'};
-const dismissed = {kind: 'failed', open: false, reason: '这段录音里没检测到人声', dismissed_at: '2026-12-03T06:00:00Z', resolved_by: ''};
+const open = {kind: 'failed', base: true, open: true, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: ''};
+const solved = {kind: 'failed', base: true, open: false, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: 'newer'};
+const dismissed = {kind: 'failed', base: true, open: false, reason: '这段录音里没检测到人声', dismissed_at: '2026-12-03T06:00:00Z', resolved_by: ''};
 
 const mount = () => render(<MemoryRouter initialEntries={['/agent']}><AgentTasks/></MemoryRouter>);
 

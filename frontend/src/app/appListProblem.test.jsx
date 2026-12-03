@@ -33,12 +33,14 @@ const {isOpenProblemRecord} = await import('../lib/taskState.js');
 const UPDATED = '2026-12-03T10:00:00+08:00';
 const DISMISSED = '2026-12-03T10:05:00.000000+00:00';
 
-const row = (metadata = {}) => ({
+// A row as GET /jobs answers it; ``problem`` is what the service said at that
+// moment (``base`` is the record's own outcome, before marks and later runs).
+const row = (metadata = {}, problem = {}) => ({
     task_id: 'p1', status: 'failed', created_at: UPDATED, updated_at: UPDATED,
     source_filename: '旧的.mp4', error_reason: '没人说话',
     metadata: {display_title: '旧的录像', ...metadata},
     result: {task_id: 'p1', summary_error: '没人说话'},
-    problem: {kind: 'failed', open: true, reason: '没人说话', dismissed_at: '', resolved_by: ''},
+    problem: {kind: 'failed', base: true, open: true, reason: '没人说话', dismissed_at: '', resolved_by: '', ...problem},
 });
 
 // The row POST /jobs/p1/problem-dismissed answers with (``_task_row``: the
@@ -47,7 +49,7 @@ const row = (metadata = {}) => ({
 const answer = (dismissed, at = DISMISSED) => taskStateRow({
     ...row({problem_dismissed_at: dismissed ? at : null, marks_changed_at: at}),
     problem: {
-        kind: 'failed', open: !dismissed, reason: '没人说话',
+        kind: 'failed', base: true, open: !dismissed, reason: '没人说话',
         dismissed_at: dismissed ? at : '', resolved_by: '',
     },
 });
@@ -80,7 +82,7 @@ describe('the 有问题 count after 不管了', () => {
         expect(openCount()).toBe('0');
     });
 
-    it('comes back at once when put back', async () => {
+    it('comes back at once when put back, and a poll from while it was set aside does not hide it', async () => {
         localStorage.clear();
         render(<LocalAppProvider><Probe/></LocalAppProvider>);
         await act(async () => { ingest([row({problem_dismissed_at: DISMISSED, marks_changed_at: DISMISSED})]); });
@@ -89,7 +91,11 @@ describe('the 有问题 count after 不管了', () => {
         await act(async () => { ingest([answer(false, '2026-12-03T10:09:00.000000+00:00')]); });
         expect(openCount()).toBe('1');
 
-        await act(async () => { ingest([row()]); });
+        // A poll sent while it was still set aside: it says open=false. It
+        // must not hide the record the user just put back (review m1).
+        await act(async () => {
+            ingest([row({problem_dismissed_at: DISMISSED, marks_changed_at: DISMISSED}, {open: false, dismissed_at: DISMISSED})]);
+        });
         expect(openCount()).toBe('1');
     });
 });

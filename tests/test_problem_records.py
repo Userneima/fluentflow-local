@@ -91,7 +91,10 @@ def test_a_later_success_of_the_same_link_solves_the_problem():
 
     report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
     assert _entry(report, old)["open"] is False
+    # Still a problem by its own outcome; only the later run takes it out.
+    assert _entry(report, old)["base"] is True
     assert _entry(report, old)["resolved_by"] == retried
+    assert _entry(report, retried)["base"] is False
     assert _entry(report, retried)["open"] is False
 
 

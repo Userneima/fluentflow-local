@@ -130,9 +130,11 @@ export const writeCachedAccountJobs = (accountId, jobs) => {
 // (metadata.marks_changed_at, written with them by the service). Marking
 // leaves updated_at alone on purpose, so the row with the later change time
 // decides them, whichever row wins otherwise: a reply read before the click
-// and arriving after it must not put the old mark back.
+// and arriving after it must not put the old mark back. The stamp is a time,
+// so it is compared as one: older rows carry it in other timezones (+08:00
+// beside UTC), and text order puts those hours ahead.
 const MARK_KEYS = ['pinned_at', 'studied', 'chat_use_at', 'problem_dismissed_at', 'marks_changed_at'];
-const marksChangedAt = (job) => String(job?.metadata?.marks_changed_at || '');
+const marksChangedAt = (job) => Date.parse(String(job?.metadata?.marks_changed_at || '')) || 0;
 const withMarksOf = (job, from) => {
     const metadata = {...asObject(job.metadata)};
     const source = asObject(from.metadata);

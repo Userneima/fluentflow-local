@@ -50,4 +50,28 @@ describe('the first read of the whole list', () => {
         await act(async () => { answerJobs([row()]); });
         expect(screen.getByTestId('pin').textContent).toBe('true');
     });
+
+    it('keeps a pin made after carrying the task on, and one after a full read', async () => {
+        // 接着做 writes marks_changed_at too (to drop 不管了). Before the fix it
+        // was the local time (+08:00) beside UTC stamps, and compared as text
+        // it won for eight hours: the pin showed no effect (review N1).
+        localStorage.clear();
+        render(<LocalAppProvider><Probe/></LocalAppProvider>);
+        await act(async () => {
+            ingest([row({marks_changed_at: '2026-11-26T09:00:00+08:00'})]);
+        });
+        expect(screen.getByTestId('pin').textContent).toBe('false');
+
+        // A minute later, in UTC: the pin is the newer mark.
+        await act(async () => {
+            ingest([row({pinned_at: '2026-11-26T01:01:00+00:00', marks_changed_at: '2026-11-26T01:01:00.000000+00:00'})]);
+        });
+        expect(screen.getByTestId('pin').textContent).toBe('true');
+
+        // A full read made before the click: same updated_at, no pin, the old stamp.
+        await act(async () => {
+            ingest([row({marks_changed_at: '2026-11-26T09:00:00+08:00'})]);
+        });
+        expect(screen.getByTestId('pin').textContent).toBe('true');
+    });
 });

@@ -991,12 +991,21 @@ def update_job_metadata(
     return True
 
 
+def marks_changed_stamp() -> str:
+    """When a mark moved, in UTC: the one spelling of ``MARKS_CHANGED_AT_KEY``.
+
+    Read as a time, not as text (``jobMappers.js`` parses it with
+    ``Date.parse``): a stamp written in another timezone (this used to be the
+    local ``+08:00`` in ``reopen_job``) compared as text wins over UTC stamps
+    for hours, and a click made after it looked like it did nothing."""
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
 def update_job_marks(task_id: str, fields: dict[str, Any], db_path: Path | str = DEFAULT_DB_PATH) -> bool:
     """Write the user's marks (pinned, studied, used in the conversation,
     problem dismissed) with the time they changed, ``MARKS_CHANGED_AT_KEY``,
     the only way those keys are written."""
-    stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    return update_job_metadata(task_id, {**fields, MARKS_CHANGED_AT_KEY: stamp}, db_path)
+    return update_job_metadata(task_id, {**fields, MARKS_CHANGED_AT_KEY: marks_changed_stamp()}, db_path)
 
 
 def reopen_job(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> bool:
@@ -1024,7 +1033,7 @@ def reopen_job(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> bool:
         metadata = _merged_metadata_for_upsert(conn, task_id, None, "queued", now)
         if isinstance(metadata, dict):
             metadata.pop(PROBLEM_DISMISSED_AT_KEY, None)
-            metadata[MARKS_CHANGED_AT_KEY] = now
+            metadata[MARKS_CHANGED_AT_KEY] = marks_changed_stamp()
         cursor = conn.execute(
             "UPDATE jobs SET status = 'queued', stage = 'queued', progress = 0, error_reason = NULL,"
             " metadata_json = COALESCE(?, metadata_json), updated_at = ? WHERE task_id = ?",

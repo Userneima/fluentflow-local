@@ -74,7 +74,7 @@ def get_jobs(
     all_jobs = jobs if limit_value is None and not updated_since else list_job_summaries(limit=None, client_id=client_id)
     all_steps = steps if all_jobs is jobs else task_steps.steps_of(str(job.get("task_id") or "") for job in all_jobs)
     problems = problem_records.report(all_jobs, all_steps)
-    no_problem = {"kind": "", "open": False, "reason": "", "dismissed_at": "", "resolved_by": ""}
+    no_problem = {"kind": "", "base": False, "open": False, "reason": "", "dismissed_at": "", "resolved_by": ""}
     return {"jobs": [
         {
             **(job if include_result else _list_row(job)),

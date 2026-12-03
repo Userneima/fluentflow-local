@@ -260,14 +260,21 @@ export const taskOutcome = (job = {}, lang = 'zh') => {
 // bring the record back (``mergeCachedJobs``).
 export const problemDismissedAtOf = (job) => String(job?.metadata?.problem_dismissed_at || '').trim();
 
-// 有问题: judged by the service (``problem_records``) and carried on each list
-// row, so an agent's ``list_tasks`` counts the same records: one whose same
-// recording was done again later, or that the user said 不管了 about, is not
-// counted. A row with no answer (a task just submitted here, a list cached
-// from an older service) falls back to its outcome's own rule.
+// 有问题: judged by the service (``problem_records``: ``problem.base`` is the
+// record's own outcome, ``resolved_by`` a later run of the same recording),
+// and the user's marks come from metadata, which the list's merge settles —
+// so both 不管了 and 放回有问题 show at once, whichever answer arrives last.
+// A row with no answer (a task just submitted here, a list cached from an
+// older service) falls back to its outcome's own rule.
 export const isOpenProblemRecord = (job) => {
-    if (job?.problem) return Boolean(job.problem.open) && !problemDismissedAtOf(job);
-    return !problemDismissedAtOf(job) && !['live', 'judge', 'done', 'downloaded'].includes(taskOutcome(job).kind);
+    const dismissed = Boolean(problemDismissedAtOf(job)) || isChatUseJob(job);
+    const problem = job?.problem;
+    if (!problem) {
+        return !dismissed && !['live', 'judge', 'done', 'downloaded'].includes(taskOutcome(job).kind);
+    }
+    // A row written before ``base`` existed still answers with ``open`` alone.
+    const base = problem.base !== undefined ? Boolean(problem.base) : Boolean(problem.open || problem.dismissed_at);
+    return base && !problem.resolved_by && !dismissed;
 };
 
 export const isLiveTask = (job={}) => [TASK_STATE_UPLOADING, TASK_STATE_QUEUED, TASK_STATE_RUNNING].includes(normalizeTaskState(job));
