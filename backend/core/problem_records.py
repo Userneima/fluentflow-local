@@ -29,9 +29,8 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from typing import Any, Iterable, Optional
-from urllib.parse import parse_qsl, urlsplit
 
-from backend.core import job_store, task_activity, task_records, task_steps
+from backend.core import job_store, task_activity, task_records, task_steps, video_source
 
 # Kinds that count as 有问题 (the page's outcome kinds, read from the stored
 # fields). ``live``, ``downloaded`` and ``done`` do not; neither does a record
@@ -48,11 +47,6 @@ _LABELS = {
     "transcript_only": "只有转录稿",
     "cut_failed": "没去成气口",
 }
-
-# Query parameters that name which video is meant, kept in the source key;
-# every other parameter (tracking, share source, page position of a share
-# sheet) differs between two submissions of the same video.
-_URL_IDENTITY_PARAMS = ("v", "p", "id")
 
 _LOCAL_STATUSES = {"queued", "running", "processing", "uploading"}
 
@@ -114,26 +108,26 @@ def reason(job: dict[str, Any], activity: task_activity.Activity, outcome: str =
 
 
 def link_key(url: Any) -> str:
-    """A link's source key: scheme, ``www.`` and tracking parameters dropped;
-    the parameters naming the video (YouTube's ``v``, bilibili's ``p``) kept."""
+    """A link's source key: the address as the duplicate-submission check
+    spells it (``video_source.normalize_source_link``: sharing parameters
+    dropped, the ones that name a video kept — Douyin's ``modal_id``,
+    Bilibili's ``p`` and ``bvid``, everything a site keeps). One rule for
+    "the same link" in both places."""
     text = str(url or "").strip()
     if not text:
         return ""
-    parts = urlsplit(text if "://" in text else f"https://{text}")
-    host = (parts.hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    if not host:
-        return ""
-    path = parts.path.rstrip("/") or "/"
-    query = dict(parse_qsl(parts.query, keep_blank_values=True))
-    named = [f"{key}={query[key]}" for key in _URL_IDENTITY_PARAMS if key in query]
-    return f"url:{host}{path}" + (f"?{'&'.join(named)}" if named else "")
+    normalized = video_source.normalize_source_link(text)
+    return f"url:{normalized or text.lower()}"
+
+
+def _fingerprint(job: dict[str, Any]) -> str:
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    return str(metadata.get("original_fingerprint") or "").strip()
 
 
 def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
     """Every identity this record's recording can be recognised by; two
-    records of the same recording share at least one."""
+    records of the same recording share at least one (see ``compatible``)."""
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     keys: list[str] = []
@@ -148,7 +142,7 @@ def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
         text = str(path or "").strip()
         if text:
             keys.append("path:" + os.path.normpath(text))
-    fingerprint = str(metadata.get("original_fingerprint") or "").strip()
+    fingerprint = _fingerprint(job)
     if fingerprint:
         keys.append("fp:" + fingerprint)
     if not keys:
@@ -158,7 +152,28 @@ def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
         size = job.get("source_file_size_mb")
         if name and size is not None:
             keys.append(f"file:{name}:{size}")
+    task_id = str(job.get("task_id") or "").strip()
+    if task_id:
+        keys.append("self:" + task_id)
+    # A task the user retried says which task it came from: the strongest sign
+    # of one recording, even when no path was kept.
+    origin = str(metadata.get("retry_source_task_id") or "").strip()
+    if origin:
+        keys.append("self:" + origin)
     return tuple(dict.fromkeys(keys))
+
+
+def compatible(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    """Whether two records are of the same recording.
+
+    When both carry a content fingerprint, only the fingerprint decides: the
+    file at one path can be a different recording after it was overwritten
+    (and two files of one recording can live at different paths). Without
+    both, any shared identity counts."""
+    left, right = _fingerprint(first), _fingerprint(second)
+    if left and right:
+        return left == right
+    return bool(set(source_keys(first)) & set(source_keys(second)))
 
 
 def _when(value: Any) -> Optional[datetime]:
@@ -188,8 +203,10 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
             "activity": activity,
             "job": job,
         }
-    # The latest successful record of each source, by when it was submitted.
-    latest_success: dict[str, tuple[datetime, str]] = {}
+    # Successful records by source key, so a problem can look for a later one
+    # of its own recording (``compatible`` decides; the fingerprint wins when
+    # both sides have one).
+    successes: dict[str, list[tuple[datetime, str, dict[str, Any]]]] = {}
     for entry in outcomes.values():
         if entry["kind"] not in SUCCESS_KINDS:
             continue
@@ -197,9 +214,7 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
         if when is None:
             continue
         for key in source_keys(entry["job"]):
-            current = latest_success.get(key)
-            if current is None or when > current[0]:
-                latest_success[key] = (when, entry["task_id"])
+            successes.setdefault(key, []).append((when, entry["task_id"], entry["job"]))
     report: dict[str, dict[str, Any]] = {}
     for task_id, entry in outcomes.items():
         job = entry["job"]
@@ -207,17 +222,22 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
         resolved_by = ""
         if outcome in PROBLEM_KINDS:
             submitted = _when(job.get("created_at"))
+            found_when: Optional[datetime] = None
             for key in source_keys(job):
-                found = latest_success.get(key)
-                if not found or found[1] == task_id:
-                    continue
-                if submitted is None or found[0] > submitted:
-                    resolved_by = found[1]
-                    break
+                for when, other_id, other in successes.get(key, []):
+                    if other_id == task_id or not compatible(job, other):
+                        continue
+                    if submitted is not None and when <= submitted:
+                        continue
+                    if found_when is None or when > found_when:
+                        found_when, resolved_by = when, other_id
         dismissed = dismissed_at(job)
+        # A record only used in the conversation is never counted, as the page
+        # never counts it (it sits in its own group, decision 6.116).
+        chat_use = bool(job_store.chat_use_at_of(job))
         report[task_id] = {
             "kind": outcome,
-            "open": outcome in PROBLEM_KINDS and not resolved_by and not dismissed,
+            "open": outcome in PROBLEM_KINDS and not resolved_by and not dismissed and not chat_use,
             "reason": reason(job, entry["activity"], outcome) if outcome in PROBLEM_KINDS else "",
             "dismissed_at": dismissed,
             "resolved_by": resolved_by,
@@ -225,4 +245,4 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
     return report
 
 
-__all__ = ["PROBLEM_KINDS", "SUCCESS_KINDS", "dismissed_at", "kind", "link_key", "reason", "report", "source_keys"]
+__all__ = ["PROBLEM_KINDS", "SUCCESS_KINDS", "compatible", "dismissed_at", "kind", "link_key", "reason", "report", "source_keys"]

@@ -291,8 +291,8 @@ def list_agent_tasks(
     questions are answered for agents). A problem row carries why it counts
     (``problem_reason``: the failure's own reason, or the badge) and, when a
     later run of the same recording came out done, its id
-    (``problem_auto_solved_by``), so you need not read the whole list again.
-
+    (``problem_auto_solved_by``), so you need not read the whole list again;
+    ``problem_dismissed`` says the user set it aside with 不管了.
     Read from each record's list part (``include_result=False``), as the page's
     own list is: a result's segments (several MB on some tasks) are never
     decoded to sort, filter or title a row.
@@ -337,6 +337,8 @@ def list_agent_tasks(
             "problem": bool(entry.get("open")),
             "problem_reason": str(entry.get("reason") or ""),
             "problem_auto_solved_by": entry.get("resolved_by") or None,
+            # So an agent can tell 「他说不管了」 from 「本来就没问题」.
+            "problem_dismissed": bool(entry.get("dismissed_at")),
         })
     return {"ok": True, "tasks": rows[:cap], "has_more": len(rows) > cap}
 

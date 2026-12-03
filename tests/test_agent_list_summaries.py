@@ -33,7 +33,7 @@ _HEADERS = {"x-fluentflow-client-id": "desktop-a", "x-fluentflow-access-token": 
 
 # The row ``list_tasks`` answers with, in the order it builds it.
 _FIELDS = ["task_id", "title", "note_title", "created_at", "status", "has_note", "note_chars",
-           "studied", "pinned", "problem", "problem_reason", "problem_auto_solved_by"]
+           "studied", "pinned", "problem", "problem_reason", "problem_auto_solved_by", "problem_dismissed"]
 
 
 @pytest.fixture(autouse=True)

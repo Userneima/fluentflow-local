@@ -95,6 +95,31 @@ def test_a_later_success_of_the_same_link_solves_the_problem():
     assert _entry(report, retried)["open"] is False
 
 
+def test_two_douyin_videos_behind_modal_id_are_not_one_source():
+    """The share shape Douyin uses on feed pages: the video is only in
+    ``modal_id``, so dropping query parameters merged different videos (review
+    of a24361d6, B2)."""
+    first = _task(created="2026-11-01T10:00:00+08:00",
+                  metadata=_link("https://www.douyin.com/discover?modal_id=7411111111111111111"))
+    _task(status="completed", created="2026-11-02T10:00:00+08:00",
+          metadata=_link("https://www.douyin.com/discover?modal_id=7422222222222222222"), result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, first)["open"] is True
+    assert _entry(report, first)["resolved_by"] == ""
+
+
+def test_two_tencent_videos_behind_vid_are_not_one_source():
+    first = _task(created="2026-11-01T10:00:00+08:00",
+                  metadata=_link("https://v.qq.com/x/cover/abc.html?vid=one"))
+    second = _task(status="completed", created="2026-11-02T10:00:00+08:00",
+                   metadata=_link("https://v.qq.com/x/cover/abc.html?vid=two"), result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, first)["open"] is True
+    assert _entry(report, second)["kind"] == "done"
+
+
 def test_a_later_success_of_the_same_file_solves_the_problem():
     path = "/Users/me/Movies/课程/第三讲.mov"
     old = _task(created="2026-11-01T10:00:00+08:00", metadata=_path(path))
@@ -127,6 +152,42 @@ def test_a_success_of_the_same_source_from_before_does_not_solve_it():
     report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
     assert _entry(report, earlier)["open"] is False
     assert _entry(report, later)["open"] is True
+
+
+def test_a_different_fingerprint_at_the_same_path_is_not_the_same_recording():
+    """The file at one path was replaced between the runs: the path is the
+    same, the recording is not (review of a24361d6, M3)."""
+    path = "/Users/me/Movies/课程/第五讲.mov"
+    old = _task(created="2026-11-01T10:00:00+08:00",
+                metadata={**_path(path), "original_fingerprint": "100:aaa"})
+    replaced = _task(status="completed", created="2026-11-02T10:00:00+08:00",
+                     metadata={**_path(path), "original_fingerprint": "100:bbb"}, result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, old)["open"] is True
+    assert _entry(report, old)["resolved_by"] == ""
+    assert _entry(report, replaced)["open"] is False
+
+
+def test_a_retry_says_which_task_it_came_from():
+    """An old upload without a path or fingerprint still names its source."""
+    old = _task(created="2026-11-01T10:00:00+08:00", title="老视频")
+    retried = _task(status="completed", created="2026-11-02T10:00:00+08:00", title="老视频",
+                    metadata={"retry_source_task_id": old}, result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, old)["resolved_by"] == retried
+    assert _entry(report, old)["open"] is False
+
+
+def test_a_clip_kept_only_for_the_conversation_is_not_a_problem():
+    """The page never counts those (they sit in their own group, 6.116), so
+    the agent's count must not either (review of a24361d6, M5)."""
+    clip = _task(metadata={"chat_use_at": "2026-12-01T06:00:00Z"})
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, clip)["kind"] == "failed"
+    assert _entry(report, clip)["open"] is False
 
 
 def test_the_report_says_why_in_the_words_the_card_shows():
@@ -169,6 +230,18 @@ def test_saying_buguanle_takes_it_out_until_put_back():
     listed = _client().get("/jobs", headers=_HEADERS).json()["jobs"]
     row = next(item for item in listed if item["task_id"] == task_id)
     assert row["problem"]["open"] is True
+
+
+def test_carrying_on_takes_the_buguanle_mark_away():
+    """He set it aside, then asked it to run again: what happens next is his
+    to see again (review of a24361d6, M4)."""
+    task_id = _task(status="failed", metadata={**_path("/h/三讲.mov"),
+                                                "problem_dismissed_at": "2026-12-03T06:00:00Z"})
+    assert job_store.problem_dismissed_at_of(job_store.get_job(task_id))
+
+    assert job_store.reopen_job(task_id)
+
+    assert job_store.problem_dismissed_at_of(job_store.get_job(task_id)) == ""
 
 
 def test_the_mark_must_be_a_boolean():

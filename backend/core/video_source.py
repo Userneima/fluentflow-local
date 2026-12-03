@@ -494,9 +494,11 @@ _TRACKING_QUERY_PARAMS = frozenset({
     "is_story_h5", "timestamp", "ts",
 })
 _TRACKING_QUERY_PREFIXES = ("utm_", "share_")
-# On Bilibili only the part number names a different video on the same page;
-# on Douyin the video is in the path, or in ``modal_id`` on a feed page.
-_BILIBILI_KEPT_PARAMS = frozenset({"p"})
+# On Bilibili only the part number and the video id name a different video;
+# ``player.bilibili.com/player.html`` and the list pages carry the id in the
+# query, so those are kept too. On Douyin the video is in the path, or in
+# ``modal_id`` on a feed page.
+_BILIBILI_KEPT_PARAMS = frozenset({"p", "bvid", "aid"})
 _DOUYIN_KEPT_PARAMS = frozenset({"modal_id"})
 
 

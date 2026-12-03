@@ -77,7 +77,9 @@ const record = (id, problem, extra = {}) => ({
     error_reason: '这段录音里没检测到人声',
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
-    metadata: {display_title: `录像 ${id}`},
+    // The mark lives in metadata (what the list's marks merge keeps), and the
+    // card reads it from there.
+    metadata: {display_title: `录像 ${id}`, ...(problem?.dismissed_at ? {problem_dismissed_at: problem.dismissed_at} : {})},
     result: {task_id: id, summary_error: '这段录音里没检测到人声'},
     problem,
     ...extra,

@@ -150,7 +150,7 @@ const withMarksOf = (job, from) => {
 // at once. updated_at moves too; the records page's poll keeps its own cursor
 // from the rows it fetched, so a row stamped here is still sent to it and
 // replaces this one at the same time (``>=``).
-const STATE_KEYS = ['status', 'task_state', 'stage', 'summary_status', 'updated_at', 'activity', 'task_snapshot'];
+const STATE_KEYS = ['status', 'task_state', 'stage', 'summary_status', 'updated_at', 'activity', 'task_snapshot', 'problem'];
 const withStateOf = (job, from) => {
     const next = {...job, metadata: {...asObject(job.metadata), ...asObject(from.metadata)}};
     STATE_KEYS.forEach((key) => { if (key in from) next[key] = from[key]; });

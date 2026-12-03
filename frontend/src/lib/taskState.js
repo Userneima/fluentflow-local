@@ -253,14 +253,22 @@ export const taskOutcome = (job = {}, lang = 'zh') => {
     return {kind: 'done', tone: 'done', label: zh ? '已完成' : 'Completed'};
 };
 
+// 不管了: when the user set this record's problem aside (metadata
+// .problem_dismissed_at, written by POST /jobs/{id}/problem-dismissed). Read
+// from metadata rather than the row's `problem` answer, because metadata is
+// what the list's marks merge keeps: a poll sent before the click cannot
+// bring the record back (``mergeCachedJobs``).
+export const problemDismissedAtOf = (job) => String(job?.metadata?.problem_dismissed_at || '').trim();
+
 // 有问题: judged by the service (``problem_records``) and carried on each list
 // row, so an agent's ``list_tasks`` counts the same records: one whose same
 // recording was done again later, or that the user said 不管了 about, is not
 // counted. A row with no answer (a task just submitted here, a list cached
 // from an older service) falls back to its outcome's own rule.
-export const isOpenProblemRecord = (job) => (
-    job?.problem ? Boolean(job.problem.open) : !['live', 'judge', 'done', 'downloaded'].includes(taskOutcome(job).kind)
-);
+export const isOpenProblemRecord = (job) => {
+    if (job?.problem) return Boolean(job.problem.open) && !problemDismissedAtOf(job);
+    return !problemDismissedAtOf(job) && !['live', 'judge', 'done', 'downloaded'].includes(taskOutcome(job).kind);
+};
 
 export const isLiveTask = (job={}) => [TASK_STATE_UPLOADING, TASK_STATE_QUEUED, TASK_STATE_RUNNING].includes(normalizeTaskState(job));
 

@@ -24,6 +24,7 @@ import {
     isLiveTask,
     isChatUseJob,
     isOpenProblemRecord,
+    problemDismissedAtOf,
     normalizeTaskState,
     TASK_STATE_QUEUED,
     TASK_STATE_COMPLETED,
@@ -117,7 +118,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // said 不管了 about offers putting it back. A problem a later run already
     // solved is not counted, so it offers neither.
     const problemOpen = isOpenProblemRecord(job);
-    const problemDismissed = Boolean(job?.problem?.dismissed_at) && !job?.problem?.resolved_by;
+    const problemDismissed = Boolean(problemDismissedAtOf(job)) && !job?.problem?.resolved_by;
     const menuItems = [
         cancellableLive ? {label: zh ? '取消任务' : 'Cancel task', disabled: cancellingTaskId === taskId, onClick: () => onCancel(job)} : null,
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,

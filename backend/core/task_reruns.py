@@ -13,7 +13,7 @@ from typing import Any, Optional
 from fastapi import BackgroundTasks, HTTPException, Request
 
 from backend.core import debreath_job, silence_cuts, task_activity, task_steps, visual_note_job
-from backend.core.job_store import get_job
+from backend.core.job_store import PROBLEM_DISMISSED_AT_KEY, get_job, update_job_marks
 from backend.core.local_config import resolve_secret
 from backend.core.local_keyframe_provider import extract_keyframes
 from backend.core.request_scope import local_client_scope
@@ -26,6 +26,14 @@ logger = logging.getLogger(__name__)
 # the outputs on. A queued or running task is still writing the file this would
 # read; a failed or cancelled one may hold a partial download.
 DEBREATH_ELIGIBLE_STATUSES = frozenset({"completed"})
+
+
+def _running_again(task_id: str) -> None:
+    """The user set this record aside with 不管了 and now asked a step to run
+    again; that makes it theirs to worry about again, so the mark goes before
+    the step starts (``problem_records``, decision 6.118)."""
+    update_job_marks(task_id, {PROBLEM_DISMISSED_AT_KEY: None})
+
 
 _SETTING_RANGES = {
     "noise_db": (-90.0, 0.0, silence_cuts.DEFAULT_NOISE_DB),
@@ -160,6 +168,7 @@ def start_local_debreath(
             # never got to start, so the slot cannot leak.
             debreath_job.release(task_id)
 
+    _running_again(task_id)
     background_tasks.add_task(_run)
     return {
         "ok": True,
@@ -262,6 +271,7 @@ def start_local_visual_note(
             # it never got to start, so the slot cannot leak.
             visual_note_job.release(task_id)
 
+    _running_again(task_id)
     background_tasks.add_task(_run)
     return {
         "ok": True,

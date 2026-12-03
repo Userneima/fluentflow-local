@@ -1005,6 +1005,10 @@ def reopen_job(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> bool:
 
     The one write that turns a cancelled task back: ``upsert_job`` refuses to,
     so a late write from a stopped worker cannot revive it by accident.
+
+    The user asking for this task again takes its 「不管了」 mark away: a
+    problem they set aside and then carried on is one they care about again
+    (``problem_records``; decision 6.118).
     """
     if not task_id:
         return False
@@ -1018,6 +1022,9 @@ def reopen_job(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> bool:
         # read and the write was lost (review, 2026-11-26).
         conn.execute("BEGIN IMMEDIATE")
         metadata = _merged_metadata_for_upsert(conn, task_id, None, "queued", now)
+        if isinstance(metadata, dict):
+            metadata.pop(PROBLEM_DISMISSED_AT_KEY, None)
+            metadata[MARKS_CHANGED_AT_KEY] = now
         cursor = conn.execute(
             "UPDATE jobs SET status = 'queued', stage = 'queued', progress = 0, error_reason = NULL,"
             " metadata_json = COALESCE(?, metadata_json), updated_at = ? WHERE task_id = ?",

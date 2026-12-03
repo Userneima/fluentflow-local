@@ -93,6 +93,19 @@ def test_bilibili_part_two_is_a_different_video_from_part_one():
     assert normalize_source_link(f"{VIDEO}?p=2") != normalize_source_link(VIDEO)
 
 
+def test_a_bilibili_video_in_the_query_is_not_merged_with_another():
+    """The list and player pages carry the video in ``bvid``, not in the
+    path; without keeping it, every one of them was the same link."""
+    for page in (
+        "https://www.bilibili.com/list/watchlater?bvid=BV1aaa",
+        "https://player.bilibili.com/player.html?bvid=BV1aaa",
+        "https://www.bilibili.com/festival/2026?bvid=BV1aaa",
+    ):
+        other = page.replace("BV1aaa", "BV1bbb")
+        assert normalize_source_link(page) != normalize_source_link(other), page
+        assert normalize_source_link(page) == normalize_source_link(f"{page}&vd_source=share"), page
+
+
 def test_a_youtube_video_keeps_its_id_and_loses_the_share_tag():
     assert (
         normalize_source_link("https://www.youtube.com/watch?v=abc123&si=XYZ&utm_medium=x")
