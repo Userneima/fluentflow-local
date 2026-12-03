@@ -1,0 +1,228 @@
+"""Which records the records page's 有问题 filter counts.
+
+The page badges a record from its outcome (``taskOutcome`` in
+``frontend/src/lib/taskState.js``): failed, cancelled, stopped, a missing
+note, a missing cut, a step that failed. The 有问题 filter used to keep
+every one of those for good, so a recording processed again later — or a
+dead end from months ago — stayed in the list beside the few that still
+need the user (owner, 2026-12-03: 87 entries).
+
+Two rules decide a problem here, for the page and for an agent alike
+(``GET /jobs`` puts the answer on each row; an agent's ``list_tasks`` filters
+and reads the same one):
+
+- A problem whose same source was processed again later and came out done
+  (or waiting for the user only on cut places) is not a problem any more.
+- A problem the user said 不管了 about (``metadata.problem_dismissed_at``)
+  is not a problem, until they put it back.
+
+The source is the recording, not the title: a link by its address (the query
+parameters that name a video, nothing else), a local file by its path, then
+by its content fingerprint, and only when neither is stored by its file name
+and size. This is the stored-field reading of the page's outcome, as
+``task_records`` reads the page's other questions; the page's badges are
+still ``taskOutcome``'s.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from typing import Any, Iterable, Optional
+from urllib.parse import parse_qsl, urlsplit
+
+from backend.core import job_store, task_activity, task_records, task_steps
+
+# Kinds that count as 有问题 (the page's outcome kinds, read from the stored
+# fields). ``live``, ``downloaded`` and ``done`` do not; neither does a record
+# only waiting for the user's cut judgement, which ``taskOutcome`` calls judge
+# (both done and judge are a source processed successfully).
+PROBLEM_KINDS = frozenset({"failed", "cancelled", "stopped", "no_note", "transcript_only", "cut_failed", "step_failed"})
+SUCCESS_KINDS = frozenset({"done", "judge"})
+
+_LABELS = {
+    "failed": "失败",
+    "cancelled": "已取消",
+    "stopped": "已停下",
+    "no_note": "笔记没生成",
+    "transcript_only": "只有转录稿",
+    "cut_failed": "没去成气口",
+}
+
+# Query parameters that name which video is meant, kept in the source key;
+# every other parameter (tracking, share source, page position of a share
+# sheet) differs between two submissions of the same video.
+_URL_IDENTITY_PARAMS = ("v", "p", "id")
+
+_LOCAL_STATUSES = {"queued", "running", "processing", "uploading"}
+
+
+def dismissed_at(job: Optional[dict[str, Any]]) -> str:
+    """When the user said 不管了 about this record's problem, or ""."""
+    return job_store.problem_dismissed_at_of(job)
+
+
+def _state(job: dict[str, Any]) -> str:
+    status = str(job.get("status") or "").strip()
+    return {"processing": "running", "done": "completed", "canceled": "cancelled"}.get(status, status)
+
+
+def kind(job: dict[str, Any], activity: task_activity.Activity) -> str:
+    """The page's outcome kind, read from the stored fields."""
+    state = _state(job)
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    if state == "failed":
+        return "failed"
+    if state == "cancelled":
+        return "cancelled"
+    if state in _LOCAL_STATUSES or activity.busy:
+        return "live"
+    if activity.stopped_steps:
+        return "stopped"
+    cut_status = str((result.get("debreath") or {}).get("status") or "").strip().lower()
+    if cut_status == "running":
+        return "live"
+    if result.get("download_only"):
+        return "downloaded"
+    if not task_records.note_chars(job) and (
+        str(result.get("summary_status") or "").strip().lower() == "failed" or result.get("summary_error")
+    ):
+        return "no_note"
+    if not task_records.note_chars(job) and result.get("summary_skipped_reason") == "no_model_key":
+        return "transcript_only"
+    if cut_status == "failed":
+        return "cut_failed"
+    if activity.failed_steps and activity.resume_from:
+        return "step_failed"
+    return "done"
+
+
+def reason(job: dict[str, Any], activity: task_activity.Activity, outcome: str = "") -> str:
+    """One line for an agent: why this record is a problem, in the words its
+    card shows (the failure's own reason when there is one, else the badge)."""
+    outcome = outcome or kind(job, activity)
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    detail = ""
+    if outcome in {"failed", "no_note"}:
+        detail = str(job.get("error_reason") or result.get("summary_error") or "").strip()
+    if detail:
+        return detail
+    if outcome == "step_failed":
+        step = str(activity.resume_from or "")
+        return f"完成，但{task_steps.LABELS.get(step, step)}失败"
+    return _LABELS.get(outcome, "")
+
+
+def link_key(url: Any) -> str:
+    """A link's source key: scheme, ``www.`` and tracking parameters dropped;
+    the parameters naming the video (YouTube's ``v``, bilibili's ``p``) kept."""
+    text = str(url or "").strip()
+    if not text:
+        return ""
+    parts = urlsplit(text if "://" in text else f"https://{text}")
+    host = (parts.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return ""
+    path = parts.path.rstrip("/") or "/"
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    named = [f"{key}={query[key]}" for key in _URL_IDENTITY_PARAMS if key in query]
+    return f"url:{host}{path}" + (f"?{'&'.join(named)}" if named else "")
+
+
+def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
+    """Every identity this record's recording can be recognised by; two
+    records of the same recording share at least one."""
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    keys: list[str] = []
+    url_key = link_key(metadata.get("video_source_url"))
+    if url_key:
+        keys.append(url_key)
+    paths = [
+        (metadata.get("folder_intake") or {}).get("original_path") if isinstance(metadata.get("folder_intake"), dict) else None,
+        metadata.get("kept_original_path"),
+    ]
+    for path in paths:
+        text = str(path or "").strip()
+        if text:
+            keys.append("path:" + os.path.normpath(text))
+    fingerprint = str(metadata.get("original_fingerprint") or "").strip()
+    if fingerprint:
+        keys.append("fp:" + fingerprint)
+    if not keys:
+        # Neither the path nor the content is stored (old records): the file's
+        # name and size, which is the best the record carries.
+        name = str(job.get("source_filename") or result.get("filename") or "").strip()
+        size = job.get("source_file_size_mb")
+        if name and size is not None:
+            keys.append(f"file:{name}:{size}")
+    return tuple(dict.fromkeys(keys))
+
+
+def _when(value: Any) -> Optional[datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[str, Any]]]] = None) -> dict[str, dict[str, Any]]:
+    """One entry per task id: whether it counts as 有问题 now, why, and what
+    changed that (the later task of the same source, or the 不管了 mark)."""
+    rows = [job for job in jobs if isinstance(job, dict) and job.get("task_id")]
+    if steps is None:
+        steps = task_steps.steps_of(str(job.get("task_id")) for job in rows)
+    outcomes: dict[str, dict[str, Any]] = {}
+    for job in rows:
+        task_id = str(job.get("task_id"))
+        activity = task_activity.activity(job, steps.get(task_id, []))
+        outcome = kind(job, activity)
+        outcomes[task_id] = {
+            "task_id": task_id,
+            "kind": outcome,
+            "activity": activity,
+            "job": job,
+        }
+    # The latest successful record of each source, by when it was submitted.
+    latest_success: dict[str, tuple[datetime, str]] = {}
+    for entry in outcomes.values():
+        if entry["kind"] not in SUCCESS_KINDS:
+            continue
+        when = _when(entry["job"].get("created_at"))
+        if when is None:
+            continue
+        for key in source_keys(entry["job"]):
+            current = latest_success.get(key)
+            if current is None or when > current[0]:
+                latest_success[key] = (when, entry["task_id"])
+    report: dict[str, dict[str, Any]] = {}
+    for task_id, entry in outcomes.items():
+        job = entry["job"]
+        outcome = entry["kind"]
+        resolved_by = ""
+        if outcome in PROBLEM_KINDS:
+            submitted = _when(job.get("created_at"))
+            for key in source_keys(job):
+                found = latest_success.get(key)
+                if not found or found[1] == task_id:
+                    continue
+                if submitted is None or found[0] > submitted:
+                    resolved_by = found[1]
+                    break
+        dismissed = dismissed_at(job)
+        report[task_id] = {
+            "kind": outcome,
+            "open": outcome in PROBLEM_KINDS and not resolved_by and not dismissed,
+            "reason": reason(job, entry["activity"], outcome) if outcome in PROBLEM_KINDS else "",
+            "dismissed_at": dismissed,
+            "resolved_by": resolved_by,
+        }
+    return report
+
+
+__all__ = ["PROBLEM_KINDS", "SUCCESS_KINDS", "dismissed_at", "kind", "link_key", "reason", "report", "source_keys"]

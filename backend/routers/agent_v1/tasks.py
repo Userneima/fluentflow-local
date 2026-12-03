@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Re
 
 from backend.core.event_context import event_metadata
 from backend.core.job_store import list_jobs
-from backend.core import agent_correction, job_store, note_section_times, task_intelligence, task_records, task_submission
+from backend.core import agent_correction, job_store, note_section_times, problem_records, task_intelligence, task_records, task_submission
 from backend.core.local_entry_guards import claim_task_id
 from backend.core import model_usage, task_activity
 from backend.core import agent_cut, agent_note, local_folder_intake, transcript_note
@@ -276,6 +276,7 @@ def list_agent_tasks(
     has_note: Optional[bool] = None,
     studied: Optional[bool] = None,
     pinned: Optional[bool] = None,
+    problem: Optional[bool] = None,
 ) -> dict[str, Any]:
     """Recent tasks, or the ones whose title, note title or file name contains ``query``.
 
@@ -283,10 +284,14 @@ def list_agent_tasks(
     shows the note's own title, which is often not the file's name, so both are
     searched and both are returned for the agent to judge.
 
-    ``has_note`` (有笔记), ``studied`` (学完了) and ``pinned`` (置顶) keep only
-    the records the page's list keeps under those filters; the order is the
-    page's too — live tasks first, then the pinned ones, then by time
-    (``task_records``, the one place those questions are answered for agents).
+    ``has_note`` (有笔记), ``studied`` (学完了), ``pinned`` (置顶) and ``problem``
+    (有问题) keep only the records the page's list keeps under those filters;
+    the order is the page's too — live tasks first, then the pinned ones, then
+    by time (``task_records`` and ``problem_records``, the one places those
+    questions are answered for agents). A problem row carries why it counts
+    (``problem_reason``: the failure's own reason, or the badge) and, when a
+    later run of the same recording came out done, its id
+    (``problem_auto_solved_by``), so you need not read the whole list again.
 
     Read from each record's list part (``include_result=False``), as the page's
     own list is: a result's segments (several MB on some tasks) are never
@@ -296,9 +301,14 @@ def list_agent_tasks(
     # At most 100 a call; has_more says a narrower query would find the rest.
     cap = max(1, min(int(limit or 20), 100))
     filters = {"has_note": has_note, "studied": studied, "pinned": pinned}
+    records = list_jobs(limit=None, client_id=common._local_client_scope(request), include_result=False)
+    problems = problem_records.report(records)
     matched = []
-    for job in list_jobs(limit=None, client_id=common._local_client_scope(request), include_result=False):
+    for job in records:
         if not task_records.matches(job, filters):
+            continue
+        entry = problems.get(str(job.get("task_id")), {})
+        if problem is not None and bool(entry.get("open")) != bool(problem):
             continue
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
         title = str(result.get("display_title") or result.get("filename") or job.get("source_filename") or "")
@@ -311,7 +321,9 @@ def list_agent_tasks(
     titles = {str(job.get("task_id")): (title, note_title) for job, title, note_title in matched}
     rows = []
     for job in ordered:
-        title, note_title = titles[str(job.get("task_id"))]
+        task_id = str(job.get("task_id"))
+        title, note_title = titles[task_id]
+        entry = problems.get(task_id, {})
         rows.append({
             "task_id": job.get("task_id"),
             "title": title,
@@ -322,6 +334,9 @@ def list_agent_tasks(
             "note_chars": task_records.note_chars(job),
             "studied": task_records.is_studied(job),
             "pinned": task_records.is_pinned(job),
+            "problem": bool(entry.get("open")),
+            "problem_reason": str(entry.get("reason") or ""),
+            "problem_auto_solved_by": entry.get("resolved_by") or None,
         })
     return {"ok": True, "tasks": rows[:cap], "has_more": len(rows) > cap}
 

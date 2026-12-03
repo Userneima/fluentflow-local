@@ -765,6 +765,11 @@ PINNED_AT_KEY = "pinned_at"
 # user wanted read once while talking to an agent, not kept in 处理记录 and not
 # asked about later (ISO time; null or absent when it is an ordinary record).
 CHAT_USE_AT_KEY = "chat_use_at"
+# When the user said 不管了 about a record that counts as 有问题 (ISO time; null
+# or absent while it is still counted). Problem records, decision 6.117's
+# follow-up: ``problem_records`` reads it, ``task_actions.mark_problem_dismissed``
+# writes it.
+PROBLEM_DISMISSED_AT_KEY = "problem_dismissed_at"
 # When the user last pinned, unpinned, marked studied or took it back (ISO time
 # in UTC). Those marks leave ``updated_at`` alone on purpose, so the page
 # compares this instead to tell a fresh mark from a reply read before it.
@@ -792,6 +797,14 @@ def chat_use_at_of(job: dict[str, Any] | None) -> str:
     """
     metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
     return str(metadata.get(CHAT_USE_AT_KEY) or "").strip()
+
+
+def problem_dismissed_at_of(job: dict[str, Any] | None) -> str:
+    """When the user said 不管了 about this record's problem, or "" when it is
+    still counted (``PROBLEM_DISMISSED_AT_KEY``; read by ``problem_records``,
+    written only by ``task_actions.mark_problem_dismissed``)."""
+    metadata = (job or {}).get("metadata") if isinstance((job or {}).get("metadata"), dict) else {}
+    return str(metadata.get(PROBLEM_DISMISSED_AT_KEY) or "").strip()
 
 
 def list_unacknowledged_restart_interruptions(
@@ -979,8 +992,9 @@ def update_job_metadata(
 
 
 def update_job_marks(task_id: str, fields: dict[str, Any], db_path: Path | str = DEFAULT_DB_PATH) -> bool:
-    """Write the user's marks (pinned, studied) with the time they changed,
-    ``MARKS_CHANGED_AT_KEY``, the only way those keys are written."""
+    """Write the user's marks (pinned, studied, used in the conversation,
+    problem dismissed) with the time they changed, ``MARKS_CHANGED_AT_KEY``,
+    the only way those keys are written."""
     stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
     return update_job_metadata(task_id, {**fields, MARKS_CHANGED_AT_KEY: stamp}, db_path)
 

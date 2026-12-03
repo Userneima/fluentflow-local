@@ -40,12 +40,14 @@ from backend.core.event_logger import log_event
 from backend.core.job_store import (
     CHAT_USE_AT_KEY,
     PINNED_AT_KEY,
+    PROBLEM_DISMISSED_AT_KEY,
     RESTART_INTERRUPTION_KEY,
     cancel_job_steps,
     delete_jobs,
     get_job,
     chat_use_at_of,
     pinned_at_of,
+    problem_dismissed_at_of,
     reopen_job,
     update_job_marks,
     update_job_metadata,
@@ -322,6 +324,26 @@ def mark_chat_use(task_id: str, value: Any, client_id: Optional[str] = None) -> 
     if value != already:
         stamp = datetime.now(timezone.utc).isoformat() if value else None
         update_job_marks(task_id, {CHAT_USE_AT_KEY: stamp})
+        job = get_job(task_id, client_id=client_id) or job
+    return job
+
+
+def mark_problem_dismissed(task_id: str, dismissed: Any, client_id: Optional[str] = None) -> dict[str, Any]:
+    """Say 不管了 about a record that counts as 有问题, or put it back.
+
+    Stored as ``metadata.problem_dismissed_at`` and nothing else: the record
+    leaves the 有问题 filter and its count but stays in 全部 (the page and
+    ``problem_records``), and nothing about the task itself changes. Like a
+    pin it leaves ``updated_at`` alone, and ``update_job_marks`` says when the
+    mark moved.
+    """
+    job = _job(task_id, client_id, "任务不存在")
+    if not isinstance(dismissed, bool):
+        raise Refused("dismissed 要传 true 或 false。", "bad_dismissed", status=422)
+    already = bool(problem_dismissed_at_of(job))
+    if dismissed != already:
+        stamp = datetime.now(timezone.utc).isoformat() if dismissed else None
+        update_job_marks(task_id, {PROBLEM_DISMISSED_AT_KEY: stamp})
         job = get_job(task_id, client_id=client_id) or job
     return job
 

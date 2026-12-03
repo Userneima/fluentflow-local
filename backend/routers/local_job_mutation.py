@@ -7,15 +7,34 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.core import study_record, task_actions, task_activity
-from backend.core.job_store import get_job
+from backend.core.job_store import get_job, list_job_summaries
 from backend.core.local_request_scope import request_client_id
 from backend.core.local_task_detail import build_task_snapshot
+from backend.core import problem_records
 
 router = APIRouter()
 
 
 def _local_client_scope(request: Request) -> Optional[str]:
     return request_client_id(request) or "anonymous"
+
+
+def _task_row(job: dict[str, Any], client_id: Optional[str]) -> dict[str, Any]:
+    """The task as ``GET /jobs`` answers it, so the page can drop it into its
+    list: its snapshot, its activity and whether it still counts as 有问题.
+
+    The problem answer needs the other records (a later run of the same
+    recording solves it, ``problem_records``), so it is read from the list,
+    not from this task alone."""
+    problems = problem_records.report(list_job_summaries(limit=None, client_id=client_id))
+    return {
+        **job,
+        "task_snapshot": build_task_snapshot(job),
+        "activity": task_activity.activity(job).as_dict(),
+        "problem": problems.get(str(job.get("task_id") or ""), {
+            "kind": "", "open": False, "reason": "", "dismissed_at": "", "resolved_by": "",
+        }),
+    }
 
 
 @router.post("/jobs/{task_id}/cancel")
@@ -64,7 +83,7 @@ def pin_job(
     except task_actions.Refused as exc:
         raise exc.as_http() from exc
     # The same shape as GET /jobs/{id}, so the page can drop it into its list.
-    return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
+    return _task_row(job, client_id)
 
 
 @router.post("/jobs/{task_id}/chat-use")
@@ -84,7 +103,27 @@ def mark_chat_use(
     except task_actions.Refused as exc:
         raise exc.as_http() from exc
     # The same shape as GET /jobs/{id}, so the page can drop it into its list.
-    return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
+    return _task_row(job, client_id)
+
+
+@router.post("/jobs/{task_id}/problem-dismissed")
+def mark_problem_dismissed(
+    request: Request,
+    task_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+) -> dict[str, Any]:
+    """不管了 (``{"dismissed": true}``), or back to 有问题 (``false``):
+    ``task_actions.mark_problem_dismissed``. The record leaves the 有问题
+    filter and its count but stays in 全部; what counts as a problem, and
+    which ones a later run already solved, is ``problem_records``."""
+    client_id = _local_client_scope(request)
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        job = task_actions.mark_problem_dismissed(task_id, body.get("dismissed", True), client_id=client_id)
+    except task_actions.Refused as exc:
+        raise exc.as_http() from exc
+    # The same shape as GET /jobs/{id}, so the page can drop it into its list.
+    return _task_row(job, client_id)
 
 
 @router.post("/jobs/{task_id}/studied")
@@ -105,7 +144,7 @@ def mark_studied(
     except study_record.StudyError as exc:
         raise HTTPException(status_code=404 if "不存在" in str(exc) else 409, detail=str(exc)) from exc
     job = get_job(task_id, client_id=client_id) or {}
-    return {**job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict()}
+    return _task_row(job, client_id)
 
 
 def _delete_job_for_request(request: Request, task_id: str) -> dict[str, Any]:

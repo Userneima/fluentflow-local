@@ -23,6 +23,7 @@ import {
 import {
     isLiveTask,
     isChatUseJob,
+    isOpenProblemRecord,
     normalizeTaskState,
     TASK_STATE_QUEUED,
     TASK_STATE_COMPLETED,
@@ -59,7 +60,7 @@ const OUTCOME_PILL_CLASS = {
 // side holds three icon buttons in fixed slots (pin, output folder, more). A
 // finished record with nothing wrong carries no badge, the same rule as the
 // start page's recent list.
-const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, onCancel, onChatUse, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onRetry, onResume, onStop}) => {
+const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, problemTaskId, onCancel, onChatUse, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onProblemDismiss, onRetry, onResume, onStop}) => {
     const zh = lang === 'zh';
     const taskId = taskIdForJob(job);
     const highlightRef = useRef(null);
@@ -112,6 +113,11 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // 置顶 has its own button on the card's right (2026-12-01), so the menu no
     // longer repeats it: one place per action.
     const pinLabel = pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top');
+    // 有问题 (2026-12-03): only a card that counts offers 不管了; one the user
+    // said 不管了 about offers putting it back. A problem a later run already
+    // solved is not counted, so it offers neither.
+    const problemOpen = isOpenProblemRecord(job);
+    const problemDismissed = Boolean(job?.problem?.dismissed_at) && !job?.problem?.resolved_by;
     const menuItems = [
         cancellableLive ? {label: zh ? '取消任务' : 'Cancel task', disabled: cancellingTaskId === taskId, onClick: () => onCancel(job)} : null,
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
@@ -125,9 +131,19 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
             disabled: chatUseTaskId === taskId,
             onClick: () => onChatUse(job),
         } : null,
+        problemOpen ? {
+            label: zh ? '不管了' : 'Not a problem',
+            disabled: problemTaskId === taskId,
+            onClick: () => onProblemDismiss(job, true),
+        } : null,
+        problemDismissed ? {
+            label: zh ? '放回有问题' : 'Count it again',
+            disabled: problemTaskId === taskId,
+            onClick: () => onProblemDismiss(job, false),
+        } : null,
         deletable ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
     ].filter(Boolean);
-    const menuBusy = deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId;
+    const menuBusy = deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId || problemTaskId === taskId;
     const cutText = `${zh ? '去气口' : 'Cut'} ${cutTile.value}${cutTile.hint ? `（${cutTile.hint}）` : ''}`;
     // A failed or cancelled task shows only the steps it got to: its cut and
     // note blocks otherwise read "未剪（旧任务）" and "等处理", which say it is
@@ -338,7 +354,7 @@ const cardRenderKey = (job) => {
         debreath.status, debreath.delivered, debreath.delivery_error, debreath.used_for_transcription,
         debreath.already_cut, debreath.not_worth_rendering, debreath.render_verified, debreath.rendered,
         debreath.plan?.cut_count, debreath.plan?.removed_seconds,
-        meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
+        meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.problem_dismissed_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
         meta.queue_wait?.waiting_for, meta.queue_wait?.since,
         meta.video_source_progress?.message, meta.video_source_progress?.loaded_bytes,
         meta.video_source_progress?.total_bytes, meta.video_source_progress?.percent,
@@ -349,10 +365,13 @@ const cardRenderKey = (job) => {
         job?.activity?.busy, job?.activity?.label, job?.activity?.stopped, job?.activity?.resume_from?.step,
         (job?.activity?.failed_steps || []).map((step) => step?.step).join(','),
         job?.sttStatus, job?.stt_status, meta.stt_status,
+        // Whether it counts as 有问题, and why: the service decides it from the
+        // whole list, so the card must redraw when its answer changes.
+        job?.problem?.open, job?.problem?.dismissed_at, job?.problem?.resolved_by, job?.problem?.reason,
     ].join('\u0001');
 };
 // The busy ids are page-wide; a card only cares whether they name it.
-const BUSY_KEYS = ['pinningTaskId', 'chatUseTaskId', 'cancellingTaskId', 'deletingTaskId', 'openingTaskId', 'retryingTaskId', 'downloadingTaskId', 'resumingTaskId', 'stoppingTaskId'];
+const BUSY_KEYS = ['pinningTaskId', 'chatUseTaskId', 'cancellingTaskId', 'deletingTaskId', 'openingTaskId', 'retryingTaskId', 'downloadingTaskId', 'resumingTaskId', 'stoppingTaskId', 'problemTaskId'];
 const areCardPropsEqual = (prev, next) => {
     if (prev.lang !== next.lang || prev.aheadName !== next.aheadName || prev.retryError !== next.retryError || prev.highlighted !== next.highlighted) return false;
     const taskId = taskIdForJob(next.job);

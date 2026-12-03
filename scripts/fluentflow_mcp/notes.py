@@ -221,9 +221,13 @@ def apply_note_rule(
         "or file name contains query. Use it to find which task a screenshot of a note came from: "
         "search a few characters of the title in the screenshot. The filters are the records page's own: "
         "has_note=true is 有笔记 (FluentFlow holds a note for it), studied=true is 学完了, pinned=true is "
-        "the ones 置顶 (the page calls them 正在学). Pinned ones come before the rest after the live "
-        "tasks, as on the page. Returns task_id, title, note_title, created_at, status, has_note, "
-        "note_chars, studied, pinned; at most 100 a call, and has_more=true when more match (narrow the "
+        "the ones 置顶 (the page calls them 正在学), problem=true is 有问题 (needs the user: failed, "
+        "cancelled, stopped, no note or no cut). A problem later solved by another run of the same "
+        "recording does not count, and neither does one the user said 不管了 about. Pinned ones come "
+        "before the rest after the live tasks, as on the page. Returns task_id, title, note_title, "
+        "created_at, status, has_note, note_chars, studied, pinned, problem (counts now), "
+        "problem_reason (why, in the words its card shows), problem_auto_solved_by (the later task that "
+        "came out done, or null); at most 100 a call, and has_more=true when more match (narrow the "
         "query or add a filter)."),
     input_schema={
         "type": "object",
@@ -233,6 +237,7 @@ def apply_note_rule(
             "has_note": {"type": "boolean", "description": "true: only 有笔记; false: only the ones without a note."},
             "studied": {"type": "boolean", "description": "true: only the notes marked 学完了; false: only those not marked."},
             "pinned": {"type": "boolean", "description": "true: only the records 置顶; false: only those not pinned."},
+            "problem": {"type": "boolean", "description": "true: only 有问题; false: only those that are not."},
             "api_base": {"type": "string"},
         },
     },
@@ -243,13 +248,14 @@ def list_tasks(
     has_note: bool | None = None,
     studied: bool | None = None,
     pinned: bool | None = None,
+    problem: bool | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
     from urllib.parse import urlencode
 
     params: dict[str, Any] = {"query": query, "limit": int(limit or 20)}
-    for name, value in (("has_note", has_note), ("studied", studied), ("pinned", pinned)):
+    for name, value in (("has_note", has_note), ("studied", studied), ("pinned", pinned), ("problem", problem)):
         if value is not None:
             params[name] = "true" if value else "false"
     return core._agent_request(

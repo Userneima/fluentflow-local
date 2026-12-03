@@ -1,0 +1,214 @@
+"""有问题 counts a record only while it still needs the user.
+
+Requirements (owner, 2026-12-03): the 有问题 filter held 87 records, mostly
+dead ends, burying the few that need action. Two rules shrink it, answered
+once in ``problem_records`` for the page (``GET /jobs``'s ``problem``) and an
+agent (``list_tasks``'s ``problem`` filter and ``problem_reason``):
+
+- a problem whose same recording was processed again later and came out done
+  (or only waiting on cut places) no longer counts;
+- a problem the user said 不管了 about (``POST /jobs/{id}/problem-dismissed``)
+  no longer counts, and stays in 全部.
+
+The recording is the identity, not the title: a link by its address, a local
+file by its path.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import pytest
+
+from backend.core import job_store, problem_records
+from backend.core.local_request_scope import LOCAL_OWNER_ID
+from backend.routers.local_agent import router as agent_router
+from backend.routers.local_job_mutation import router as mutation_router
+from backend.routers.local_jobs import router as jobs_router
+
+_HEADERS = {"x-fluentflow-client-id": "desktop-a"}
+_TOKEN = "local-secret-token"
+_AGENT_HEADERS = {**_HEADERS, "x-fluentflow-access-token": _TOKEN}
+
+NOTE = {"summary_status": "completed", "summary_markdown": "# 笔记\n\n正文", "summary_chars": 8}
+
+
+def _client() -> TestClient:
+    app = FastAPI()
+    app.include_router(mutation_router)
+    app.include_router(jobs_router)
+    return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def remove_the_rows_this_file_seeds():
+    """The rows are written into the session's job database; later tests that
+    start the whole app must not find them."""
+    before = {job["task_id"] for job in job_store.list_jobs(limit=None, include_result=False)}
+    yield
+    after = {job["task_id"] for job in job_store.list_jobs(limit=None, include_result=False)}
+    job_store.delete_jobs(sorted(after - before))
+
+
+def _task(*, status: str = "failed", title: str = "录像", created: str = "", result=None, metadata=None) -> str:
+    task_id = f"prob-{uuid.uuid4().hex[:10]}"
+    job_store.upsert_job(
+        task_id=task_id, status=status, client_id=LOCAL_OWNER_ID,
+        source_filename=f"{title}.mp4", result=result or {"summary_error": "broke"},
+        metadata={"display_title": title, **(metadata or {})},
+    )
+    if created:
+        with sqlite3.connect(job_store.DEFAULT_DB_PATH) as conn:
+            conn.execute("UPDATE jobs SET created_at = ? WHERE task_id = ?", (created, task_id))
+    return task_id
+
+
+def _link(url: str) -> dict:
+    return {"video_source_url": url}
+
+
+def _path(path: str) -> dict:
+    return {"folder_intake": {"original_path": path}}
+
+
+def _report(jobs) -> dict:
+    return problem_records.report(jobs)
+
+
+def _entry(report: dict, task_id: str) -> dict:
+    return report[task_id]
+
+
+def test_a_later_success_of_the_same_link_solves_the_problem():
+    url = "https://v.douyin.com/AbCdEf123/?share_source=copy_link&previous_page=app_code_link"
+    old = _task(created="2026-11-01T10:00:00+08:00", metadata=_link(url), result={"summary_error": "下载失败"})
+    retried = _task(status="completed", created="2026-11-02T10:00:00+08:00",
+                    metadata=_link("https://v.douyin.com/AbCdEf123/"), result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, old)["open"] is False
+    assert _entry(report, old)["resolved_by"] == retried
+    assert _entry(report, retried)["open"] is False
+
+
+def test_a_later_success_of_the_same_file_solves_the_problem():
+    path = "/Users/me/Movies/课程/第三讲.mov"
+    old = _task(created="2026-11-01T10:00:00+08:00", metadata=_path(path))
+    retried = _task(status="completed", created="2026-11-01T12:00:00+08:00",
+                    metadata=_path(path), result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, old)["resolved_by"] == retried
+    assert _entry(report, old)["open"] is False
+
+
+def test_a_success_of_the_same_title_from_another_source_does_not_solve_it():
+    old = _task(created="2026-11-01T10:00:00+08:00", title="周会", metadata=_path("/a/周会.mov"))
+    other = _task(status="completed", created="2026-11-02T10:00:00+08:00", title="周会",
+                  metadata=_path("/b/周会.mov"), result=dict(NOTE))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, old)["open"] is True
+    assert _entry(report, old)["resolved_by"] == ""
+    assert _entry(report, other)["open"] is False
+
+
+def test_a_success_of_the_same_source_from_before_does_not_solve_it():
+    """Only a later run counts: an earlier good take does not excuse the one
+    that failed after it."""
+    path = "/Users/me/Movies/课程/第四讲.mov"
+    earlier = _task(status="completed", created="2026-11-01T08:00:00+08:00", metadata=_path(path), result=dict(NOTE))
+    later = _task(created="2026-11-02T10:00:00+08:00", metadata=_path(path))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, earlier)["open"] is False
+    assert _entry(report, later)["open"] is True
+
+
+def test_the_report_says_why_in_the_words_the_card_shows():
+    failed = _task(result={"summary_error": "这段录音里没检测到人声"})
+    no_note = _task(status="completed", result={"summary_status": "failed", "summary_error": "模型没有回答"})
+    cut_failed = _task(status="completed", result=dict(NOTE, debreath={"status": "failed"}))
+    fine = _task(status="completed", result=dict(NOTE), metadata=_path("/ok/fine.mov"))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, failed)["reason"] == "这段录音里没检测到人声"
+    assert _entry(report, no_note)["reason"] == "模型没有回答"
+    assert _entry(report, cut_failed)["reason"] == "没去成气口"
+    assert _entry(report, fine)["open"] is False and _entry(report, fine)["reason"] == ""
+
+
+def test_saying_buguanle_takes_it_out_until_put_back():
+    task_id = _task(metadata=_path("/d/一讲.mov"))
+    before = job_store.get_job(task_id)["updated_at"]
+
+    dismissed = _client().post(f"/jobs/{task_id}/problem-dismissed", json={"dismissed": True}, headers=_HEADERS)
+    assert dismissed.status_code == 200
+    body = dismissed.json()
+    assert body["metadata"]["problem_dismissed_at"]
+    assert body["updated_at"] == before
+    assert "task_snapshot" in body and "activity" in body
+    # The page drops this answer straight into its list: it must already say
+    # the record no longer counts, not bring the count back.
+    assert body["problem"]["open"] is False
+    assert body["problem"]["dismissed_at"]
+
+    listed = _client().get("/jobs", headers=_HEADERS).json()["jobs"]
+    row = next(item for item in listed if item["task_id"] == task_id)
+    assert row["problem"]["open"] is False
+    assert row["problem"]["dismissed_at"]
+
+    back = _client().post(f"/jobs/{task_id}/problem-dismissed", json={"dismissed": False}, headers=_HEADERS)
+    assert back.status_code == 200
+    assert not back.json()["metadata"].get("problem_dismissed_at")
+    assert back.json()["problem"]["open"] is True
+    listed = _client().get("/jobs", headers=_HEADERS).json()["jobs"]
+    row = next(item for item in listed if item["task_id"] == task_id)
+    assert row["problem"]["open"] is True
+
+
+def test_the_mark_must_be_a_boolean():
+    task_id = _task()
+    refused = _client().post(f"/jobs/{task_id}/problem-dismissed", json={"dismissed": "yes"}, headers=_HEADERS)
+    assert refused.status_code == 422
+
+
+def test_a_dismissed_problem_stays_in_the_whole_list():
+    task_id = _task(metadata=_path("/e/二讲.mov"))
+    assert _client().post(f"/jobs/{task_id}/problem-dismissed", json={"dismissed": True}, headers=_HEADERS).status_code == 200
+    ids = [row["task_id"] for row in _client().get("/jobs", headers=_HEADERS).json()["jobs"]]
+    assert task_id in ids
+
+
+def test_an_agent_finds_the_open_problems_with_the_reason(monkeypatch):
+    marker = uuid.uuid4().hex[:6]
+    path = f"/f/{marker}.mov"
+    old = _task(created="2026-11-01T10:00:00+08:00", title=f"问题{marker} 旧的", metadata=_path(path),
+                result={"summary_error": "这段录音里没检测到人声"})
+    retried = _task(status="completed", created="2026-11-02T10:00:00+08:00", title=f"问题{marker} 重做",
+                    metadata=_path(path), result=dict(NOTE))
+    lonely = _task(title=f"问题{marker} 没人重做", metadata=_path(f"/g/{marker}.mov"),
+                   result={"summary_error": "这个视频的下载地址打不开"})
+
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", _TOKEN)
+    app = FastAPI()
+    app.include_router(agent_router)
+    client = TestClient(app)
+
+    body = client.get("/agent/v1/tasks", headers=_AGENT_HEADERS,
+                      params={"query": marker, "problem": True}).json()
+    rows = {row["task_id"]: row for row in body["tasks"]}
+    assert set(rows) == {lonely}
+    assert rows[lonely]["problem"] is True
+    assert rows[lonely]["problem_reason"] == "这个视频的下载地址打不开"
+    assert rows[lonely]["problem_auto_solved_by"] is None
+
+    everything = client.get("/agent/v1/tasks", headers=_AGENT_HEADERS, params={"query": marker}).json()["tasks"]
+    by_id = {row["task_id"]: row for row in everything}
+    assert by_id[old]["problem"] is False
+    assert by_id[old]["problem_auto_solved_by"] == retried
+    assert by_id[retried]["problem"] is False

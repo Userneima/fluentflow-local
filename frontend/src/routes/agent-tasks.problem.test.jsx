@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+
+// 有问题 after 2026-12-03: the page counts only the records that still need the
+// user. The service answers per row (``problem``: open / dismissed_at /
+// resolved_by, from backend/core/problem_records.py), so an agent's list_tasks
+// counts the same records.
+// Requirements:
+// - the chip's count and the filter keep only rows whose problem is open: a
+//   problem later solved by another run of the same recording, and one the
+//   user said 不管了 about, are out;
+// - 不管了 is offered on a card that counts as a problem, and only there;
+//   a dismissed card offers 放回有问题 instead;
+// - a card a later run solved offers neither;
+// - a row from an older service (no ``problem``) still counts by its outcome.
+
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+
+let tasks = [];
+const ingestJobs = vi.fn();
+const markProblemDismissed = vi.fn(async (taskId, dismissed) => ({
+    task_id: taskId, status: 'completed', updated_at: '2026-12-03T10:00:00Z',
+    metadata: {problem_dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : null},
+    // The answer carries the whole answer, as GET /jobs does, so the row the
+    // page drops into its list says the same thing.
+    problem: {kind: 'failed', open: !dismissed, reason: '这段录音里没检测到人声', dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : '', resolved_by: ''},
+}));
+
+vi.mock('../app/AppContext.jsx', () => ({
+    useApp: () => ({
+        tasks,
+        currentJob: null,
+        setCurrentJob: () => {},
+        setLastResult: () => {},
+        addToHistory: () => {},
+        removeFromHistory: () => {},
+        restoreTask: () => {},
+        ingestJobs,
+        markCancelled: () => {},
+        revertCancelled: () => {},
+        abortPendingUpload: () => {},
+        runtimeConfig: {},
+    }),
+}));
+
+vi.mock('../app/shared.jsx', async () => {
+    const actual = await vi.importActual('../app/shared.jsx');
+    return {
+        ...actual,
+        useI18n: () => ({t: (key) => key, lang: 'zh'}),
+        useApi: () => ({
+            getJob: async () => ({}),
+            getJobs: async () => [],
+            cancelJob: async () => ({}),
+            deleteJob: async () => ({}),
+            pinJob: async () => ({}),
+            markChatUse: async () => ({}),
+            markProblemDismissed,
+            retryJob: async () => ({}),
+            stopJobStep: async () => ({}),
+            resumeJob: async () => ({}),
+            createVideoSourceJob: async () => ({}),
+            downloadJobMedia: async () => ({}),
+            openOutputFolder: async () => ({}),
+        }),
+    };
+});
+
+const {default: AgentTasks} = await import('./agent-tasks.jsx');
+
+const record = (id, problem, extra = {}) => ({
+    task_id: id,
+    status: 'failed',
+    source_type: 'video',
+    source_filename: `${id}.mp4`,
+    error_reason: '这段录音里没检测到人声',
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    metadata: {display_title: `录像 ${id}`},
+    result: {task_id: id, summary_error: '这段录音里没检测到人声'},
+    problem,
+    ...extra,
+});
+
+const open = {kind: 'failed', open: true, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: ''};
+const solved = {kind: 'failed', open: false, reason: '这段录音里没检测到人声', dismissed_at: '', resolved_by: 'newer'};
+const dismissed = {kind: 'failed', open: false, reason: '这段录音里没检测到人声', dismissed_at: '2026-12-03T06:00:00Z', resolved_by: ''};
+
+const mount = () => render(<MemoryRouter initialEntries={['/agent']}><AgentTasks/></MemoryRouter>);
+
+const cardTitles = () => screen.getAllByRole('article').map((card) => within(card).getByRole('heading').textContent);
+
+afterEach(() => {
+    cleanup();
+    ingestJobs.mockClear();
+    markProblemDismissed.mockClear();
+});
+
+describe('有问题 counts only what still needs the user', () => {
+    it('counts the open ones, not the solved or dismissed ones', () => {
+        tasks = [record('open', open), record('solved', solved), record('dismissed', dismissed)];
+        mount();
+        expect(screen.getByRole('button', {name: /有问题/}).textContent).toBe('有问题1');
+        expect(screen.getByRole('button', {name: /全部/}).textContent).toContain('3');
+    });
+
+    it('shows only the open ones under 有问题', () => {
+        tasks = [record('open', open), record('solved', solved), record('dismissed', dismissed)];
+        mount();
+        fireEvent.click(screen.getByRole('button', {name: /有问题/}));
+        expect(cardTitles()).toEqual(['录像 open']);
+    });
+
+    // The service decides; a page served by an older one has no answer per row
+    // and keeps counting by the outcome, as it did.
+    it('still counts a failed record from an older service, which sends no problem', () => {
+        const {problem: _problem, ...older} = record('older', open);
+        tasks = [older];
+        mount();
+        expect(screen.getByRole('button', {name: /有问题/}).textContent).toBe('有问题1');
+    });
+});
+
+describe('不管了 on a problem card', () => {
+    it('is offered on a problem card only', () => {
+        tasks = [record('open', open), record('solved', solved)];
+        mount();
+        const cards = screen.getAllByRole('article');
+        fireEvent.click(within(cards[0]).getByRole('button', {name: '更多'}));
+        expect(screen.getByRole('menuitem', {name: '不管了'})).toBeTruthy();
+        fireEvent.click(within(cards[0]).getByRole('button', {name: '更多'}));
+        fireEvent.click(within(cards[1]).getByRole('button', {name: '更多'}));
+        expect(screen.queryByRole('menuitem', {name: '不管了'})).toBeNull();
+        expect(screen.queryByRole('menuitem', {name: '放回有问题'})).toBeNull();
+    });
+
+    it('takes the record out and puts the answered row into the list', async () => {
+        tasks = [record('open', open)];
+        mount();
+        fireEvent.click(within(screen.getByRole('article')).getByRole('button', {name: '更多'}));
+        fireEvent.click(screen.getByRole('menuitem', {name: '不管了'}));
+        await waitFor(() => expect(markProblemDismissed).toHaveBeenCalledWith('open', true));
+        await waitFor(() => expect(ingestJobs).toHaveBeenCalledTimes(1));
+        expect(ingestJobs.mock.calls[0][0][0].metadata.problem_dismissed_at).toBe('2026-12-03T06:00:00Z');
+        // The row that goes into the list already says it no longer counts.
+        expect(ingestJobs.mock.calls[0][0][0].problem.open).toBe(false);
+    });
+
+    it('offers 放回有问题 on a dismissed card, and puts it back', async () => {
+        tasks = [record('dismissed', dismissed)];
+        mount();
+        fireEvent.click(within(screen.getByRole('article')).getByRole('button', {name: '更多'}));
+        fireEvent.click(screen.getByRole('menuitem', {name: '放回有问题'}));
+        await waitFor(() => expect(markProblemDismissed).toHaveBeenCalledWith('dismissed', false));
+    });
+});

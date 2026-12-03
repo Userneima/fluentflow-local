@@ -131,7 +131,7 @@ export const writeCachedAccountJobs = (accountId, jobs) => {
 // leaves updated_at alone on purpose, so the row with the later change time
 // decides them, whichever row wins otherwise: a reply read before the click
 // and arriving after it must not put the old mark back.
-const MARK_KEYS = ['pinned_at', 'studied', 'chat_use_at', 'marks_changed_at'];
+const MARK_KEYS = ['pinned_at', 'studied', 'chat_use_at', 'problem_dismissed_at', 'marks_changed_at'];
 const marksChangedAt = (job) => String(job?.metadata?.marks_changed_at || '');
 const withMarksOf = (job, from) => {
     const metadata = {...asObject(job.metadata)};

@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from backend.core import cut_trust, note_progress, task_activity, task_steps
+from backend.core import cut_trust, note_progress, problem_records, task_activity, task_steps
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
 from backend.core.job_store import (
     acknowledge_restart_interruptions,
@@ -67,11 +67,20 @@ def get_jobs(
                                 also_task_ids=writing)
     )
     steps = task_steps.steps_of(str(job.get("task_id") or "") for job in jobs)
+    # 有问题 is judged over every record, not only the ones this answer
+    # carries: whether a problem was solved by a later run needs the later run,
+    # which an incremental poll or a capped list does not include
+    # (``problem_records``).
+    all_jobs = jobs if limit_value is None and not updated_since else list_job_summaries(limit=None, client_id=client_id)
+    all_steps = steps if all_jobs is jobs else task_steps.steps_of(str(job.get("task_id") or "") for job in all_jobs)
+    problems = problem_records.report(all_jobs, all_steps)
+    no_problem = {"kind": "", "open": False, "reason": "", "dismissed_at": "", "resolved_by": ""}
     return {"jobs": [
         {
             **(job if include_result else _list_row(job)),
             "task_snapshot": build_task_snapshot(job) if include_result else _list_snapshot(build_task_snapshot(job)),
             "activity": task_activity.activity(job, steps.get(str(job.get("task_id") or ""), [])).as_dict(),
+            "problem": problems.get(str(job.get("task_id") or ""), no_problem),
         }
         for job in jobs
     ]}

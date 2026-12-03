@@ -11,7 +11,7 @@ import {isLocalJob, mediaSourceForJob, taskIdForJob} from './agent-tasks-jobs.js
 
 export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError}) => {
     const {currentJob, setCurrentJob, setLastResult, addToHistory, removeFromHistory, ingestJobs, markCancelled, revertCancelled, restoreTask, abortPendingUpload} = useApp();
-    const {getJob, cancelJob, deleteJob, pinJob, markChatUse, retryJob, stopJobStep, resumeJob, createVideoSourceJob, downloadJobMedia} = useApi();
+    const {getJob, cancelJob, deleteJob, pinJob, markChatUse, markProblemDismissed, retryJob, stopJobStep, resumeJob, createVideoSourceJob, downloadJobMedia} = useApi();
     const {loadSettings} = useSettings();
     const [cancellingTaskId, setCancellingTaskId] = useState('');
     const [openingTaskId, setOpeningTaskId] = useState('');
@@ -21,6 +21,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
     const [stoppingTaskId, setStoppingTaskId] = useState('');
     const [pinningTaskId, setPinningTaskId] = useState('');
     const [chatUseTaskId, setChatUseTaskId] = useState('');
+    const [problemTaskId, setProblemTaskId] = useState('');
     // A refusal to re-run belongs on the card that was refused, not in the page
     // banner: that banner is cleared by every successful poll, and this page polls
     // while any task is live, so the reason a retry did not happen was wiped
@@ -131,6 +132,24 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             setError(friendlyTaskError(err.message || String(err), lang));
         } finally {
             setChatUseTaskId('');
+        }
+    };
+
+    // 不管了 on a problem record, or 放回有问题: the answer is the task row, put
+    // into the list (the mark leaves updated_at alone, so a poll would not
+    // bring it back).
+    const setProblemDismissed = async (job, dismissed) => {
+        const taskId = taskIdForJob(job);
+        if (!taskId) return;
+        setProblemTaskId(taskId);
+        try {
+            const updated = await markProblemDismissed(taskId, dismissed);
+            if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
+            setError(null);
+        } catch (err) {
+            setError(friendlyTaskError(err.message || String(err), lang));
+        } finally {
+            setProblemTaskId('');
         }
     };
 
@@ -296,7 +315,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
     // which is what lets a card skip rendering when its row did not change.
     const handlersRef = useRef({});
     const openSteps = (job) => navigate(`/tasks/${encodeURIComponent(taskIdForJob(job))}/agent`);
-    handlersRef.current = {cancelLiveJob, deleteTerminalJob, downloadCutFile, openResult, openSteps, retryTerminalJob, resumeTerminalJob, setChatUseOf, stopJobStepOf, togglePin};
+    handlersRef.current = {cancelLiveJob, deleteTerminalJob, downloadCutFile, openResult, openSteps, retryTerminalJob, resumeTerminalJob, setChatUseOf, setProblemDismissed, stopJobStepOf, togglePin};
     const cardHandlers = useMemo(() => ({
         onCancel: (job) => handlersRef.current.cancelLiveJob(job),
         onDelete: (job) => handlersRef.current.deleteTerminalJob(job),
@@ -305,11 +324,12 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
         onOpenSteps: (job) => handlersRef.current.openSteps(job),
         onPin: (job) => handlersRef.current.togglePin(job),
         onChatUse: (job) => handlersRef.current.setChatUseOf(job),
+        onProblemDismiss: (job, dismissed) => handlersRef.current.setProblemDismissed(job, dismissed),
         onRetry: (job, options) => handlersRef.current.retryTerminalJob(job, options),
         onResume: (job) => handlersRef.current.resumeTerminalJob(job),
         onStop: (job) => handlersRef.current.stopJobStepOf(job),
     }), []);
 
-    const busy = {cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId};
+    const busy = {cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, problemTaskId};
     return {busy, retryError, cancelPendingUpload, cardHandlers};
 };

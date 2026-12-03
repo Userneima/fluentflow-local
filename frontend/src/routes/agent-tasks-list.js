@@ -3,7 +3,7 @@
 // the 学完的 list's course groups.
 import {useEffect, useMemo, useState} from 'react';
 import {jobDisplayTitle, isPinnedJob, isStudiedJob, studiedOf} from '../app/shared.jsx';
-import {normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob} from '../lib/taskState.js';
+import {isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob} from '../lib/taskState.js';
 import {jobsFromCurrentJob, mergeJobs, taskIdForJob} from './agent-tasks-jobs.js';
 
 export const RECORD_FILTERS = [
@@ -21,7 +21,9 @@ export const RECORD_FILTERS = [
     {id: 'judge', zh: '待你判断', en: 'To review', match: (job) => taskOutcome(job).kind === 'judge'},
     // Failed, cancelled, or finished without the note or the cut (a
     // download-only task has no note by request, so it is not a problem).
-    {id: 'problem', zh: '有问题', en: 'Problems', match: (job) => !['live', 'judge', 'done', 'downloaded'].includes(taskOutcome(job).kind)},
+    // Solved by a later run of the same recording or dismissed with 不管了,
+    // it stops counting (2026-12-03).
+    {id: 'problem', zh: '有问题', en: 'Problems', match: isOpenProblemRecord},
 ];
 
 // The 全部 / 有笔记 / 学完的 choice is kept in this browser, so the page opens the
