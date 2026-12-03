@@ -501,8 +501,12 @@ describe('enlarging a screenshot from the note', () => {
         expect(screen.getByText('1 / 3')).toBeTruthy();
         expect(screen.queryByRole('button', {name: '上一张'})).toBeNull();
 
-        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'ArrowRight'});
+        // Focus dropped to the body (a click on the picture does that): the
+        // arrows still turn the page.
+        document.body.focus();
+        fireEvent.keyDown(document.body, {key: 'ArrowRight'});
         expect(shown().getAttribute('src')).toBe('/jobs/t1/artifacts/frame?file=note_0002.jpg');
+        expect(document.body.style.overflow).toBe('hidden');
         expect(screen.getByText('2 / 3')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', {name: '下一张'}));

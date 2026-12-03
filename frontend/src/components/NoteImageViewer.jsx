@@ -89,12 +89,27 @@ const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose
         setSize(null);
     };
 
-    const onKeyDown = (event) => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        event.stopPropagation();
-        step(event.key === 'ArrowLeft' ? -1 : 1);
-    };
+    // On the document, not the dialog: a click on the picture (which cannot
+    // hold focus) drops focus to the body, and the arrows must still turn the
+    // page. Capture phase, so the editor behind never sees them.
+    const stepRef = useRef(step);
+    stepRef.current = step;
+    useEffect(() => {
+        const onKey = (event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            event.stopPropagation();
+            stepRef.current(event.key === 'ArrowLeft' ? -1 : 1);
+        };
+        document.addEventListener('keydown', onKey, true);
+        // The note behind does not scroll while the picture is open.
+        const overflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.removeEventListener('keydown', onKey, true);
+            document.body.style.overflow = overflow;
+        };
+    }, []);
 
     // A press on the dark space around the picture closes it; a press on the
     // picture, the caption or a control is those things' own.
@@ -113,7 +128,6 @@ const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose
                 role="dialog"
                 aria-modal="true"
                 aria-label={text.label}
-                onKeyDown={onKeyDown}
                 className="flex min-h-0 flex-1 flex-col"
             >
                 <div className="flex shrink-0 items-center gap-2 px-4 py-3">
