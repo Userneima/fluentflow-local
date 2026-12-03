@@ -156,6 +156,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    delete navigator.clipboard;
     cleanup();
 });
 
@@ -185,6 +186,7 @@ describe('the pin button in the header', () => {
         mount('/editor', result);
         const pin = await screen.findByTestId('editor-pin');
         expect(pin.getAttribute('aria-pressed')).toBe('false');
+        expect(pin.textContent).toContain('置顶');
         fireEvent.click(pin);
         await waitFor(() => expect(globalThis.__headerPinCalls).toEqual([['t1', true]]));
         await waitFor(() => expect(globalThis.__headerIngested.at(-1)[0].metadata.pinned_at).toBeTruthy());
@@ -203,6 +205,7 @@ describe('the pin button in the header', () => {
         mount('/editor', result);
         const pin = await screen.findByTestId('editor-pin');
         expect(pin.getAttribute('aria-pressed')).toBe('true');
+        expect(pin.textContent).toContain('已置顶');
         fireEvent.click(pin);
         await waitFor(() => expect(globalThis.__headerPinCalls).toEqual([['t1', false]]));
     });
@@ -301,16 +304,49 @@ describe('the slim header', () => {
         const link = await screen.findByTestId('lark-export-link');
         expect(link.getAttribute('href')).toBe('https://feishu.example/doc');
         expect(link.getAttribute('title')).toContain('课程 t1 笔记');
+        expect(link.textContent).toContain('飞书');
     });
 
-    it('says why the review page is not whole when hovering its link', async () => {
+    // The page is opened on the phone (decision 6.115), so the computer's
+    // button copies its link instead of opening it here.
+    it('copies the review page link instead of opening it, and says so', async () => {
+        const writeText = vi.fn(async () => {});
+        Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true});
+        const result = withFolder({review_page: {url: 'https://review.example/n/abc'}});
+        jobs.t1 = {task_id: 't1', result};
+        mount('/editor', result);
+        const button = await screen.findByTestId('review-page-link');
+        expect(button.tagName).toBe('BUTTON');
+        expect(button.hasAttribute('href')).toBe(false);
+        expect(button.textContent).toContain('存疑核对');
+        expect(button.getAttribute('title')).toContain('到手机上打开');
+        fireEvent.click(button);
+        await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://review.example/n/abc'));
+        await waitFor(() => expect(button.textContent).toContain('已复制，手机上打开'));
+        // Nothing moved: the note stays where it was.
+        expect(address()).toBe('/editor?task=t1');
+    });
+
+    it('says so when the link could not be copied', async () => {
+        const writeText = vi.fn(async () => { throw new Error('denied'); });
+        Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true});
+        const result = withFolder({review_page: {url: 'https://review.example/n/abc'}});
+        jobs.t1 = {task_id: 't1', result};
+        mount('/editor', result);
+        const button = await screen.findByTestId('review-page-link');
+        fireEvent.click(button);
+        await waitFor(() => expect(button.textContent).toContain('没复制上'));
+        // The link is still reachable by hand from the hover title.
+        expect(button.getAttribute('title')).toContain('复制存疑核对页的链接');
+    });
+
+    it('says why the review page is not whole when hovering it', async () => {
         const reason = '存疑核对页已发，但第 2 处没找到对应的话（页面上这几处没有音频）；下次会再试。';
         const result = withFolder({review_page: {url: 'https://review.example/n/abc'}, review_page_error: reason});
         jobs.t1 = {task_id: 't1', result};
         mount('/editor', result);
-        const link = await screen.findByTestId('review-page-link');
-        expect(link.getAttribute('href')).toBe('https://review.example/n/abc');
-        expect(link.getAttribute('title')).toContain(reason);
+        const button = await screen.findByTestId('review-page-link');
+        expect(button.getAttribute('title')).toContain(reason);
     });
 
     it('offers 写笔记 for a note skipped on request too', async () => {

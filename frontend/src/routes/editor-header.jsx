@@ -3,7 +3,7 @@
 // (headerStatus), the Feishu document, pinning the task and its output
 // folder. useTaskPin is the pin's state, kept by the page; useTaskStudied the
 // 学完了 mark's.
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {AlertCircle, CheckCheck, Pin} from 'lucide-react';
 import {markBackendJob} from '../lib/taskState.js';
@@ -12,7 +12,7 @@ import SvgIcon from '../components/SvgIcon.jsx';
 import OutputFolderLine from '../components/OutputFolderLine.jsx';
 import {isChatUseJob, isPinnedJob, studiedOf} from '../app/shared.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
-import {button, iconButton, statusButton} from '../lib/ui.js';
+import {button, statusButton} from '../lib/ui.js';
 
 export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
     // Pinned or not comes from the shared task list, which the records page
@@ -37,6 +37,39 @@ export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
         }
     };
     return {activeTaskPinned, pinBusy, pinError, togglePin};
+};
+
+// The short label beside an icon in the header. Below 1100px the bar has no
+// room for words, so only the icon stays (it keeps its hover title).
+const labelWidth = 'hidden min-[1100px]:inline';
+
+// Copy a link the way this page can: navigator.clipboard needs a secure
+// context, which http:// on another machine's address is not; there the old
+// textarea selection still works.
+const copyToClipboard = async (text) => {
+    if (navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (_) {
+            // Fall through to the textarea.
+        }
+    }
+    let area = null;
+    try {
+        area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        return document.execCommand('copy');
+    } catch (_) {
+        return false;
+    } finally {
+        area?.remove();
+    }
 };
 
 // A clip the user only wanted read in the conversation never asks about its
@@ -134,7 +167,19 @@ const EditorHeader = ({
     const larkDocUrl = result?.lark_response?.url || '';
     const larkDocTitle = result?.lark_doc_title || resultTitle || '';
     // The page holding only this note's doubtful bits (backend/core/review_page.py).
+    // It is built for the phone, so the computer's button copies its link
+    // instead of opening it here.
     const reviewUrl = result?.review_page?.url || '';
+    // '' while idle, 'copied' or 'failed' for the two seconds after a click.
+    const [reviewCopy, setReviewCopy] = useState('');
+    const reviewCopyTimer = useRef(null);
+    useEffect(() => () => window.clearTimeout(reviewCopyTimer.current), []);
+    const copyReviewLink = async () => {
+        const copied = await copyToClipboard(reviewUrl);
+        setReviewCopy(copied ? 'copied' : 'failed');
+        window.clearTimeout(reviewCopyTimer.current);
+        reviewCopyTimer.current = window.setTimeout(() => setReviewCopy(''), 2000);
+    };
     // Why the page is not whole (a place without audio, the last publish
     // failing); the sentence comes from the backend ready to read.
     const reviewError = result?.review_page_error ? String(result.review_page_error) : '';
@@ -201,26 +246,35 @@ const EditorHeader = ({
                         data-testid="lark-export-link"
                         aria-label={lang === 'zh' ? '打开飞书文档' : 'Open the Feishu document'}
                         title={`${lang === 'zh' ? '打开飞书文档' : 'Open the Feishu document'}：${larkDocTitle}`}
-                        className={iconButton('secondary', 'sm')}
+                        className={button('secondary', 'sm')}
                     >
                         <SvgIcon name="open_in_new" className="text-base"/>
+                        <span className={labelWidth}>{lang === 'zh' ? '飞书' : 'Feishu'}</span>
                     </a>
                 )}
                 {reviewUrl && (
-                    <a
-                        href={reviewUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    <button
+                        type="button"
                         data-testid="review-page-link"
-                        aria-label={lang === 'zh' ? '打开存疑核对' : 'Open the review page'}
+                        onClick={copyReviewLink}
+                        aria-label={lang === 'zh' ? '复制存疑核对页的链接' : 'Copy the review page link'}
                         title={[
-                            lang === 'zh' ? '存疑核对：只有需要你听的那几段' : 'Review page: only the parts you need to hear',
+                            lang === 'zh'
+                                ? '复制存疑核对页的链接，到手机上打开'
+                                : 'Copy the review page link and open it on the phone',
                             reviewError,
                         ].filter(Boolean).join('\n')}
-                        className={iconButton('secondary', 'sm')}
+                        className={button('secondary', 'sm')}
                     >
                         <SvgIcon name="graphic_eq" className="text-base"/>
-                    </a>
+                        <span className={reviewCopy ? '' : labelWidth}>
+                            {reviewCopy === 'copied'
+                                ? (lang === 'zh' ? '已复制，手机上打开' : 'Copied: open on the phone')
+                                : reviewCopy === 'failed'
+                                    ? (lang === 'zh' ? '没复制上' : 'Copy failed')
+                                    : (lang === 'zh' ? '存疑核对' : 'Review page')}
+                        </span>
+                    </button>
                 )}
                 {activeTaskId && hasEditableSummary && study ? <StudiedControl lang={lang} study={study}/> : null}
                 {activeTaskId ? (
@@ -232,9 +286,12 @@ const EditorHeader = ({
                         aria-pressed={activeTaskPinned}
                         aria-label={activeTaskPinned ? (lang === 'zh' ? '取消置顶' : 'Unpin') : (lang === 'zh' ? '置顶到处理记录最前面' : 'Pin to the top of records')}
                         title={pinError || (activeTaskPinned ? (lang === 'zh' ? '已置顶，点一下取消' : 'Pinned. Click to unpin') : (lang === 'zh' ? '置顶到处理记录最前面' : 'Pin to the top of records'))}
-                        className={iconButton('secondary', 'sm')}
+                        className={button('secondary', 'sm')}
                     >
                         <Pin className={`size-4 ${activeTaskPinned ? 'fill-current' : ''}`} strokeWidth={2.15}/>
+                        <span className={labelWidth}>
+                            {activeTaskPinned ? (lang === 'zh' ? '已置顶' : 'Pinned') : (lang === 'zh' ? '置顶' : 'Pin')}
+                        </span>
                     </button>
                 ) : null}
                 <OutputFolderLine taskId={activeTaskId} result={result} lang={lang} compact labelled/>
