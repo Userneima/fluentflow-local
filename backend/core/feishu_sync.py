@@ -403,14 +403,22 @@ def _take_crops(
     cut picture now reads as."""
     from backend.core import feishu_image_crop
 
+    # The note as it is now, not as it was before Feishu was read: a save made
+    # while the pull waited on Feishu must not be written over by the cut
+    # (2026-12-04 review, A1). If it moves again before the save, nothing is
+    # cut this time; the next pull finds the same boxes and tries again.
+    job = job_store.get_job(task_id)
+    if isinstance(job, dict) and isinstance(job.get("result"), dict):
+        result = job["result"]
     note = str(result.get("summary_markdown") or "")
     after, cut, now = feishu_image_crop.apply(note, sync.get("images") or [], wanted, task_id)
     if not cut:
         return note, {}, {}
-    note_versions.keep(_note_md(task_id, result), note, note_versions.TASK, note_versions.FEISHU_PULL)
     saved = _with_note(task_id, result, after)
     saved["lark_pulled_at"] = datetime.now(timezone.utc).isoformat()
-    job_store.save_result_changes(task_id, result, saved)
+    if job_store.save_result_changes(task_id, result, saved, unless_moved=("summary_markdown",)) is None:
+        return note, {}, {}
+    note_versions.keep(_note_md(task_id, result), note, note_versions.TASK, note_versions.FEISHU_PULL)
     return after, cut, now
 
 

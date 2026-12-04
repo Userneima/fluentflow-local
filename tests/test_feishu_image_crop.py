@@ -176,3 +176,26 @@ def test_a_crop_undone_in_feishu_puts_the_whole_picture_back():
     restored = job_store.get_job(task)["result"]["summary_markdown"]
     assert "?file=note_0001.jpg)" in restored
     assert "note_0001_crop_" not in restored
+
+
+def test_a_save_made_while_feishu_is_read_is_not_written_over(monkeypatch):
+    """The pull read the note, then waited on Feishu; a save made meanwhile was
+    lost when the cut wrote back the note it had read (2026-12-04 review, A1)."""
+    doc = FakeDoc()
+    task, _frames = _task_with_picture(doc)
+    picture = next(block for block in doc.walk() if block["tag"] == "img")
+    picture["crop"] = "[0.500000,0.500000,1.000000,1.000000]"
+    doc.modified += 100
+    reading = feishu_sync._crops_now
+
+    def saved_meanwhile(*args, **kwargs):
+        found = reading(*args, **kwargs)
+        before = job_store.get_job(task)["result"]
+        newer = before["summary_markdown"].replace("开场的话。", "刚保存的新开场。")
+        job_store.save_result_changes(task, before, {**before, "summary_markdown": newer})
+        return found
+
+    monkeypatch.setattr(feishu_sync, "_crops_now", saved_meanwhile)
+    feishu_sync.pull(task, modified_at=doc.modified, runner=doc)
+
+    assert "刚保存的新开场。" in job_store.get_job(task)["result"]["summary_markdown"]
