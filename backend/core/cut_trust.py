@@ -237,6 +237,11 @@ def choose(job: dict[str, Any], choice: str) -> dict[str, Any]:
         _save(ALL_KEY, {"closed_at": _now()})
         return standing(survey.get("judged_by"))
     if judge is None:
+        if choice == "reopen":
+            # The machine-wide close is often made from such a record, whose
+            # report then offers 重新打开提醒 (2026-12-04 review, B2).
+            _forget_all()
+            return standing(survey.get("judged_by"))
         raise ChoiceError("看不出这条视频是哪个 AI 判断的，不能关它的提醒")
     now = _now()
     if choice == "close":

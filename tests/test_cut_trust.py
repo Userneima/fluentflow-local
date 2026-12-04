@@ -333,6 +333,19 @@ def test_reopening_clears_the_machine_wide_close():
     assert cut_trust.standing(other)["released"] is True
 
 
+def test_reopening_from_an_old_record_with_no_model_name_works():
+    """The close-all was made from such a record; its report then offers
+    重新打开提醒, which was refused (2026-12-04 review, B2)."""
+    old = _task("claude_code_subscription", asked=1)
+    cut_trust.choose(job_store.get_job(old), "close_all")
+    assert cut_trust.waiting(_waiting(old)) == 0
+
+    after = cut_trust.choose(job_store.get_job(old), "reopen")
+
+    assert after["all_closed"] is False
+    assert cut_trust.waiting(_waiting(old)) == 1
+
+
 def test_the_page_can_stop_the_asking_everywhere(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
