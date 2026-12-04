@@ -425,7 +425,8 @@ def _take_crops(
 def _images_after(images: Iterable[dict], now: dict[str, str]) -> list[dict]:
     """The recorded pictures with the lines of the ones just cut."""
     return [
-        {**image, "line": now[str(image.get("file_token"))]}
+        {**image, "line": now[str(image.get("file_token"))],
+         "pushed_line": image.get("pushed_line") or image.get("line")}
         if str(image.get("file_token")) in now and image.get("line") else dict(image)
         for image in images or ()
     ]

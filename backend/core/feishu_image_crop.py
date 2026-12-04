@@ -64,11 +64,31 @@ def crops(document_xml: str) -> dict[str, tuple[float, float, float, float]]:
     return found
 
 
-def _line_for(images: Iterable[dict], token: str) -> str | None:
-    for image in images or ():
+def _entry_for(images: list[dict], token: str) -> tuple[dict, int] | None:
+    """The recorded picture with this token, and which copy of its line it is:
+    the same picture written twice is two blocks in Feishu, and a crop of the
+    second must change the second (2026-12-04 review, A3)."""
+    for position, image in enumerate(images):
         if str(image.get("file_token") or "") == token and image.get("line"):
-            return str(image["line"])
+            line = str(image["line"])
+            copy = sum(1 for earlier in images[:position] if str(earlier.get("line") or "") == line)
+            return image, copy
     return None
+
+
+def _in_base(task_id: str, src: str, box: tuple[float, float, float, float]) -> list[float]:
+    """A box drawn on the picture Feishu holds, as a box on the whole frame.
+    Feishu holds what was pushed, which may itself be a cut of the frame; the
+    box is a fraction of that cut (2026-12-04 review, A2)."""
+    from backend.core import note_image_crop
+
+    _path, name = note_image_crop._frame_path(task_id, src)
+    _base, inner = note_image_crop._origin(task_id, name)
+    if inner is None:
+        return list(box)
+    x0, y0, x1, y1 = inner
+    w, h = x1 - x0, y1 - y0
+    return [x0 + box[0] * w, y0 + box[1] * h, x0 + box[2] * w, y0 + box[3] * h]
 
 
 def apply(
@@ -79,40 +99,47 @@ def apply(
 ) -> tuple[str, dict[str, list[float] | None], dict[str, str]]:
     """The note with each picture in ``wanted`` cut to its box.
 
-    A box of None puts the whole picture back, for a crop undone in Feishu.
-    ``images`` is what the push recorded: each picture's file token and the
-    note line it was written as. A token the note no longer has, or a picture
-    that cannot be cut, is left as it is and not reported as cut.
+    A box of None puts back the picture Feishu held before it was cropped
+    there (``pushed_line``), for a crop undone in Feishu. ``images`` is what
+    the push recorded: each picture's file token and the note line it was
+    written as. A token the note no longer has, or a picture that cannot be
+    cut, is left as it is and not reported as cut.
 
     Returns the note, what was cut, and the line each cut picture now reads as
     (what a later undo must be matched against, the note having changed)."""
     from backend.core import note_image_crop
 
+    images = list(images or ())
     lines = note.split("\n")
     cut: dict[str, list[float] | None] = {}
     now: dict[str, str] = {}
     for token, box in wanted.items():
-        line = _line_for(images, token)
-        if line is None:
+        found = _entry_for(images, token)
+        if found is None:
             continue
-        picture = _NOTE_IMAGE.search(line)
+        image, copy = found
+        line = str(image["line"])
+        pushed = str(image.get("pushed_line") or line)
+        picture = _NOTE_IMAGE.search(pushed)
         if picture is None:
             continue
-        try:
-            answer = note_image_crop.crop(task_id, picture.group(2), None if box is None else list(box))
-        except Exception as exc:  # noqa: BLE001 - the note is better unchanged than broken
-            logger.warning("picture %s of %s not cut: %s", token, task_id, exc)
-            continue
-        source = answer.get("url") or answer.get("file")
-        if not source:
-            continue
-        replacement = _NOTE_IMAGE.sub(lambda m: f"{m.group(1)}{source}{m.group(3)}", line, count=1)
-        for position, existing in enumerate(lines):
-            if existing == line:
-                lines[position] = replacement
-                break
+        if box is None and pushed != line:
+            replacement = pushed
         else:
+            try:
+                answer = note_image_crop.crop(
+                    task_id, picture.group(2), None if box is None else _in_base(task_id, picture.group(2), box))
+            except Exception as exc:  # noqa: BLE001 - the note is better unchanged than broken
+                logger.warning("picture %s of %s not cut: %s", token, task_id, exc)
+                continue
+            source = answer.get("url") or answer.get("file")
+            if not source:
+                continue
+            replacement = _NOTE_IMAGE.sub(lambda m: f"{m.group(1)}{source}{m.group(3)}", pushed, count=1)
+        places = [position for position, existing in enumerate(lines) if existing == line]
+        if copy >= len(places):
             continue
+        lines[places[copy]] = replacement
         cut[token] = None if box is None else list(box)
         now[token] = replacement
     return "\n".join(lines), cut, now

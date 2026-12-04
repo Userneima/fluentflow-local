@@ -199,3 +199,87 @@ def test_a_save_made_while_feishu_is_read_is_not_written_over(monkeypatch):
     feishu_sync.pull(task, modified_at=doc.modified, runner=doc)
 
     assert "刚保存的新开场。" in job_store.get_job(task)["result"]["summary_markdown"]
+
+
+# ── a picture already cut, or written twice (2026-12-04 review, A2/A3) ──────
+
+
+def _frames(tmp_path, monkeypatch, task: str) -> Path:
+    monkeypatch.setenv("FLUENTFLOW_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    frames = _artifact_storage_dir() / task / "frames"
+    frames.mkdir(parents=True)
+    _picture(frames / "note_0001.jpg")
+    return frames
+
+
+def _colour(path: Path) -> tuple[tuple[int, int], tuple[int, int, int]]:
+    with Image.open(path) as picture:
+        return picture.size, picture.getpixel((picture.size[0] // 2, picture.size[1] // 2))
+
+
+def test_a_box_drawn_on_a_cut_picture_cuts_that_part_of_it(tmp_path, monkeypatch):
+    """Feishu holds the left half; its top half is the red quarter, not the
+    top strip of the whole frame."""
+    from backend.core import note_image_crop
+
+    task = "task-recut"
+    frames = _frames(tmp_path, monkeypatch, task)
+    left = note_image_crop.crop(task, "note_0001.jpg", [0.0, 0.0, 0.5, 1.0])
+    line = f"![架构图]({left['url']})"
+    images = [{"file_token": "TOK", "line": line}]
+
+    after, _, _ = fic.apply(line + "\n", images, {"TOK": (0.0, 0.0, 1.0, 0.5)}, task)
+
+    size, (red, green, blue) = _colour(frames / _cut_name(after))
+    assert size == (200, 100)
+    assert red > 215 and green < 40 and blue < 40
+
+
+def test_undoing_a_crop_made_in_feishu_puts_back_what_feishu_was_sent(tmp_path, monkeypatch):
+    from backend.core import note_image_crop
+
+    task = "task-reundo"
+    _frames(tmp_path, monkeypatch, task)
+    left = note_image_crop.crop(task, "note_0001.jpg", [0.0, 0.0, 0.5, 1.0])
+    pushed = f"![架构图]({left['url']})"
+    narrower = note_image_crop.crop(task, "note_0001.jpg", [0.0, 0.0, 0.5, 0.5])
+    now = f"![架构图]({narrower['url']})"
+    images = [{"file_token": "TOK", "line": now, "pushed_line": pushed}]
+
+    after, taken, _ = fic.apply(now + "\n", images, {"TOK": None}, task)
+
+    assert taken == {"TOK": None}
+    assert after.strip() == pushed
+
+
+def test_the_second_copy_of_a_picture_is_the_one_cut(tmp_path, monkeypatch):
+    task = "task-twice"
+    _frames(tmp_path, monkeypatch, task)
+    line = f"![图](/jobs/{task}/artifacts/frame?file=note_0001.jpg)"
+    note = f"{line}\n\n中间的话\n\n{line}\n"
+    images = [{"file_token": "ONE", "line": line}, {"file_token": "TWO", "line": line}]
+
+    after, _, _ = fic.apply(note, images, {"TWO": (0.5, 0.5, 1.0, 1.0)}, task)
+
+    first, _, second = after.strip().split("\n\n")
+    assert first == line
+    assert "note_0001_crop_" in second
+
+
+def test_a_recrop_then_undo_in_feishu_ends_on_the_picture_sent(tmp_path, monkeypatch):
+    """Crop, crop again, undo: the note goes back to what was pushed."""
+    monkeypatch.setenv("FLUENTFLOW_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    doc = FakeDoc()
+    task, _ = _task_with_picture(doc)
+    picture = next(block for block in doc.walk() if block["tag"] == "img")
+    for box in ("[0.500000,0.500000,1.000000,1.000000]", "[0.000000,0.000000,0.500000,0.500000]", None):
+        if box is None:
+            picture.pop("crop")
+        else:
+            picture["crop"] = box
+        doc.modified += 100
+        assert feishu_sync.pull(task, modified_at=doc.modified, runner=doc) == "pulled"
+
+    note = job_store.get_job(task)["result"]["summary_markdown"]
+    assert "?file=note_0001.jpg)" in note
+    assert "_crop_" not in note
