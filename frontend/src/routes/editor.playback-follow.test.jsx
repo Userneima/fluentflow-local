@@ -407,6 +407,20 @@ describe('stepping back and forward a few seconds', () => {
         expect(player.currentTime).toBe(41);
     });
 
+    it('leaves the arrows to an open choice list', async () => {
+        // 2026-12-04 review, A4: with 文本样式 open, focus stays on its
+        // trigger, and the right arrow moved the recording 5 s on.
+        const {player} = await openTextReview();
+        await playAt(player, 41);
+        const trigger = document.createElement('button');
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'true');
+        document.body.appendChild(trigger);
+        fireEvent.keyDown(trigger, {key: 'ArrowRight'});
+        expect(player.currentTime).toBe(41);
+        trigger.remove();
+    });
+
     it('leaves the arrows to the caret while typing in a sentence', async () => {
         const {player} = await openTextReview();
         await playAt(player, 41);

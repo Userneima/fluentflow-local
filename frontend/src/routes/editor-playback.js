@@ -160,10 +160,12 @@ export const usePlaybackFollow = ({
     // way a player's own keyboard controls do (王愉超, 2026-11-30). Left alone
     // where arrows mean something else: in the transcript's boxes and the note
     // (they move the caret), on the video's own controls, and in a menu or
-    // dialog. A modifier is left to the browser.
+    // dialog, and on anything open whose list the arrows walk (a choice list's
+    // trigger keeps the focus while open; 2026-12-04 review, A4). A modifier is
+    // left to the browser.
     useEffect(() => {
         const meansSomethingElse = (target) => target instanceof Element
-            && !!target.closest('input, textarea, select, video, [contenteditable], [role="menu"], [role="dialog"]');
+            && !!target.closest('input, textarea, select, video, [contenteditable], [role="menu"], [role="dialog"], [role="listbox"], [aria-expanded="true"]');
         const onKeyDown = (event) => {
             if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
