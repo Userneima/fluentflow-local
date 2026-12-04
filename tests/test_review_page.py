@@ -819,3 +819,23 @@ def test_an_answer_from_a_site_without_cleanup_leaves_the_page_to_be_asked(monke
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
     rp.publish(task)
     assert "sweep" not in job_store.get_job(task)["result"]["review_page"]
+
+
+def test_a_clean_answer_for_an_unflagged_page_is_recorded_so_it_is_asked_once(monkeypatch):
+    """Push review 12-04: an unflagged page whose sweep comes back clean must
+    record it, or every half-hour round asks again."""
+    calls: list[str] = []
+
+    def fake_open(request, timeout=None):
+        calls.append(json.loads(request.data)["id"])
+        return FakeAnswer(b'{"left": 0, "failed": false}')
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(job_store, "list_review_pages", lambda: [("review-test-clean-unflagged", "c1", "", "")])
+    job_store.upsert_job(task_id="review-test-clean-unflagged", status="completed", result={
+        "summary_markdown": "x", "review_page": {"id": "c1", "key": "k", "url": "u"}})
+    rp.sweep_leftovers()
+    rp.sweep_leftovers()
+    assert calls == ["c1"]
+    assert job_store.get_job("review-test-clean-unflagged")["result"]["review_page"]["sweep"] is False

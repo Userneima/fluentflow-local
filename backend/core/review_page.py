@@ -715,7 +715,8 @@ def _sweep_one(task_id: str, every: bool = False) -> None:
             raise
         swept = {"left": 0, "failed": False}  # the page is gone, and its files with it
     done = int(swept.get("left") or 0) == 0 and not swept.get("failed")
-    if bool(page.get("sweep")) == done:
+    if "sweep" not in page or bool(page.get("sweep")) == done:
+        # An unflagged page records the outcome either way, so it is asked once.
         _record(task_id, review_page={**page, "sweep": not done})
 
 
