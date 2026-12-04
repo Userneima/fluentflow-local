@@ -214,4 +214,17 @@ describe('useNoteFollow', () => {
         expect(result.current.available).toBe(false);
         expect(result.current.failedReason).toContain('用不了 Claude');
     });
+
+    it('says nothing and asks nothing once the settings stopped matching', async () => {
+        // 2026-12-04 review, A7: switched off, a stored failure or a round
+        // still queued kept showing, and every look sent a refused POST.
+        for (const state of ['failed', 'aligning', 'missing']) {
+            const {result, calls, unmount} = setup({statuses: [{state, wanted: false, sections: [], timeline: null, error: '没对上'}]});
+            await settle();
+            expect(calls).toEqual(['GET']);
+            expect(result.current.failedReason).toBe('');
+            expect(result.current.aligning).toBe(false);
+            unmount();
+        }
+    });
 });

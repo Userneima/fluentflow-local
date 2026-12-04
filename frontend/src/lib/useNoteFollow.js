@@ -57,7 +57,9 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
                 const response = await apiFetch(url);
                 if (response.ok) status = await response.json();
             } catch (_) { /* tried again on the next look */ }
-            if (!stopped && status && ASK.has(status.state)) {
+            // Switched off in the settings (wanted false): nothing is asked
+            // (2026-12-04 review, A7).
+            if (!stopped && status && status.wanted !== false && ASK.has(status.state)) {
                 // Refused in the read-only preview, which shows what is stored.
                 try {
                     const response = await apiFetch(url, {method: 'POST'});
@@ -155,12 +157,13 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
     // showing nothing where the switch would be.
     const waitingForAgent = enabled && !!table && table.wanted !== false
         && table.executor === 'agent' && ['missing', 'partial', 'failed'].includes(table.state);
+    const wanted = table?.wanted !== false;
     return {
         available,
-        aligning: enabled && !available && table?.state === 'aligning',
+        aligning: enabled && wanted && !available && table?.state === 'aligning',
         waitingForAgent,
         // Why there are no times, when a try failed.
-        failedReason: enabled && !available && !waitingForAgent && table?.state === 'failed' ? (table.error || '') : '',
+        failedReason: enabled && wanted && !available && !waitingForAgent && table?.state === 'failed' ? (table.error || '') : '',
         following,
         activeKey,
         alsoKeys,
