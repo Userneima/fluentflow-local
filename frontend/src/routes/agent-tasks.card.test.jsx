@@ -181,6 +181,25 @@ describe('a finished record', () => {
         fireEvent.click(screen.getByRole('button', {name: '录像 b'}));
         expect((await screen.findByTestId('editor-address')).textContent).toBe('/editor?task=b&review=cut');
     });
+
+    it('stops asking for a judgement once reminders are turned off, on a card already showing', async () => {
+        // 2026-12-04 review, B1: the row came back with 0 and the same
+        // timestamp, but the mounted card kept the old count and still opened
+        // the report.
+        tasks = [finished('b', {debreath: {status: 'completed', survey: {has_report: true, to_judge: 4}}})];
+        const view = mount();
+        tasks = [finished('b', {debreath: {status: 'completed', survey: {has_report: true, to_judge: 0}}})];
+        view.rerender(
+            <MemoryRouter initialEntries={['/agent']}>
+                <Routes>
+                    <Route path="/agent" element={<AgentTasks/>}/>
+                    <Route path="/editor" element={<EditorAddress/>}/>
+                </Routes>
+            </MemoryRouter>,
+        );
+        fireEvent.click(screen.getByRole('button', {name: '录像 b'}));
+        expect((await screen.findByTestId('editor-address')).textContent).toBe('/editor?task=b');
+    });
 });
 
 // Walkthrough 2026-10-22, items 7, 8 and 13: a record is one compact row with

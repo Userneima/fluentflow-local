@@ -355,6 +355,9 @@ const cardRenderKey = (job) => {
         debreath.status, debreath.delivered, debreath.delivery_error, debreath.used_for_transcription,
         debreath.already_cut, debreath.not_worth_rendering, debreath.render_verified, debreath.rendered,
         debreath.plan?.cut_count, debreath.plan?.removed_seconds,
+        // The 待判断 count and whether there is a report: turning reminders
+        // off changes them without moving the row's time (2026-12-04, B1).
+        debreath.survey?.to_judge, debreath.survey?.has_report, !!debreath.survey?.report,
         meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.problem_dismissed_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
         meta.queue_wait?.waiting_for, meta.queue_wait?.since,
         meta.video_source_progress?.message, meta.video_source_progress?.loaded_bytes,
