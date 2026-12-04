@@ -398,6 +398,9 @@ def _int(value: Any) -> int | None:
         return None
 
 
+CHAT_USE_NOT_ASKED = "这条只在对话里用，不问用户剪得对不对。"
+
+
 def save_report(task_id: str, client_id: str | None, answer: Any) -> dict[str, Any]:
     """The agent's organisation of the report, kept by item key: the report
     is written from it now if the cut is done, or when it is."""
@@ -433,6 +436,10 @@ def save_report(task_id: str, client_id: str | None, answer: Any) -> dict[str, A
     # number; it cannot count the rules' items itself.
     shown = cut_report.from_keyed(facts, keyed, str(state.get("judged_by") or "agent"))
     judge = next((section["items"] for section in shown["sections"] if section.get("judge")), [])
+    if judge and job_store.chat_use_at_of(job):
+        # Only for the conversation (decision 6.116): the page does not ask.
+        return {"task_id": task_id, "saved": True, "to_judge": 0, "to_judge_items": [],
+                "not_asked": CHAT_USE_NOT_ASKED}
     standing = cut_trust.standing(state.get("judged_by"))
     if judge and standing["released"]:
         # The user closed this judge's reminders: the page does not ask.

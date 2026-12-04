@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from backend.core import (
+    agent_cut,
     cut_trust,
     model_usage,
     debreath_job,
@@ -189,7 +190,9 @@ def cut_reminders(task_id: str, client_id: Optional[str] = None) -> dict[str, An
     if not isinstance(survey, dict) or not isinstance(survey.get("report"), dict):
         raise Refused("这个任务没有处理说明", "no_report")
     standing = cut_trust.of_job(job) or {}
-    left = set(cut_trust.asking_places(survey))
+    # Only for the conversation (decision 6.116): nothing is asked.
+    chat_use = bool(chat_use_at_of(job))
+    left = set() if chat_use else set(cut_trust.asking_places(survey))
     keep = ("key", "kind", "action", "text", "start", "end", "said", "doubt")
     # A place two judge sections both carry is asked about once, in the place
     # it first appears: the page counts it once too (``waiting`` is the page's
@@ -216,7 +219,8 @@ def cut_reminders(task_id: str, client_id: Optional[str] = None) -> dict[str, An
         "turned_recently": bool(standing.get("turned_recently")),
         "agreed": standing.get("agreed") or 0,
         "tasks": standing.get("tasks") or 0,
-        "sentence": standing.get("sentence"),
+        "sentence": agent_cut.CHAT_USE_NOT_ASKED if chat_use else standing.get("sentence"),
+        "chat_use": chat_use,
         "waiting": len(places),
         "places": places,
     }
@@ -256,7 +260,9 @@ def cut_report(task_id: str, client_id: Optional[str] = None, section: Optional[
         raise Refused("这个任务没有处理说明", "no_report")
     keep = ("ref", "key", "kind", "action", "text", "start", "end", "said", "unsure", "doubt")
     standing = cut_trust.of_job(job) or {}
-    released = bool(standing.get("released"))
+    # Reminders closed, or a task only for the conversation (6.116): no
+    # section asks the user.
+    released = bool(standing.get("released")) or bool(chat_use_at_of(job))
     return {
         "ok": True,
         "task_id": task_id,

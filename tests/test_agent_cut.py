@@ -33,7 +33,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import agent_cut, job_store, silence_cuts, survey_cut, task_steps
+from backend.core import agent_cut, job_store, task_actions, silence_cuts, survey_cut, task_steps
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 import backend.routers.local_agent as local_agent
 from backend.routers.agent_v1 import common
@@ -269,6 +269,30 @@ def test_the_agent_writes_the_report_and_it_survives_a_change(api, tmp_path, no_
     after = _result(task["id"])["debreath"]["survey"]["report"]
     assert after["summary"] == "开头结尾都干净了。" and after["organized_by"] == "agent"
     assert any(item["text"] == "说完拜拜后多录的，去掉。" for section in after["sections"] for item in section["items"])
+
+
+@needs_ffmpeg
+def test_a_cut_used_only_in_the_conversation_asks_the_user_nothing(api, tmp_path, no_pictures):
+    """The user said they only want a quick look (chat_use, decision 6.116):
+    the agent must not send them to judge places (2026-12-04 review, B4)."""
+    task = _task(tmp_path)
+    agent_cut.prepare(task["id"], LOCAL_OWNER_ID)
+    import json
+    api.post(f"/agent/v1/tasks/{task['id']}/agent-cut", headers=_HEADERS, json=json.loads(TAIL))
+    state = _result(task["id"])["agent_cut"]
+    survey_cut.survey_and_cut(task["id"], decide=agent_cut.decider(state), judged_by=state["judged_by"])
+    task_actions.mark_chat_use(task["id"], True, client_id=LOCAL_OWNER_ID)
+
+    report = {"summary": "s", "sections": [
+        {"title": "去掉的会后闲聊", "folded": False, "items": [{"ref": "r1", "text": "多录的，去掉。"}]},
+    ]}
+    sent = api.post(f"/agent/v1/tasks/{task['id']}/agent-cut/report", headers=_HEADERS, json=report).json()
+    assert sent["to_judge"] == 0 and sent["to_judge_items"] == [] and sent["not_asked"]
+
+    reminders = task_actions.cut_reminders(task["id"], client_id=LOCAL_OWNER_ID)
+    assert reminders["waiting"] == 0 and reminders["places"] == []
+    read = task_actions.cut_report(task["id"], client_id=LOCAL_OWNER_ID)
+    assert not any(section["to_judge"] for section in read["sections"])
 
 
 # --- 5. not waiting forever ---------------------------------------------------
