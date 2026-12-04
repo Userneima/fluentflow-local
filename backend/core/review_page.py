@@ -38,6 +38,7 @@ get one, decision 6.115), is published again whenever its words change
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -318,38 +319,43 @@ def _srt_rows(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _rows(task_id: str, result: dict[str, Any]) -> list[dict[str, Any]]:
-    """The transcript whose times are on the recording that is cut from."""
-    artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {}
-    srt = artifacts.get("debreath_transcript_srt") or {}
-    if artifacts.get("debreath_media") and srt.get("filename"):
+def _timeline(task_id: str, result: dict[str, Any]) -> tuple[list[dict[str, Any]], Optional[Path]]:
+    """The recording to cut clips from and the transcript lines on its clock,
+    chosen together: a cut file with the recording's times (or the reverse)
+    plays the wrong words. Which file and which clock is decided once, in
+    `visual_note_job` (the note reads the same pair)."""
+    from backend.core import visual_note_job as vn
+
+    media = vn.cut_media(task_id, result)
+    if media is not None:
+        try:
+            _text, _report, segments = vn._transcript_for_media(task_id, result, media)
+        except vn.VisualNoteError:
+            return [], None
+        path: Optional[Path] = media.path
+    elif not vn._transcript_is_native_to_cut_media(result):
+        # No cut to read (never cut, or not yet): the playback audio is the
+        # recording, on the transcript's own clock.
         from backend.core.storage_paths import _artifact_storage_dir
 
-        path = _artifact_storage_dir() / task_id / str(srt["filename"])
-        if path.is_file():
-            return _srt_rows(path)
+        artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {}
+        name = str((artifacts.get("playback_audio") or {}).get("filename") or "")
+        path = _artifact_storage_dir() / task_id / name if name else None
+        if path is None or not path.is_file():
+            return [], None
+        from backend.core import cut_timeline
+
+        segments = cut_timeline.timeline_segments(result)
+    else:
+        return [], None
     rows = []
-    for segment in result.get("raw_segments") or []:
+    for segment in segments:
         try:
-            rows.append({"start": float(segment["start"]), "end": float(segment["end"]), "text": str(segment.get("text") or "")})
+            rows.append({"start": float(segment["start"]), "end": float(segment["end"]),
+                         "text": str(segment.get("text") or "")})
         except (KeyError, TypeError, ValueError):
             continue
-    return rows
-
-
-def _media(task_id: str, result: dict[str, Any]) -> Optional[Path]:
-    """The recording to cut from: the cut one when there is one, else the
-    playback audio, whose times are the transcript's own."""
-    from backend.core.storage_paths import _artifact_storage_dir
-
-    artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {}
-    for name in ("debreath_media", "playback_audio"):
-        found = artifacts.get(name) or {}
-        if found.get("filename"):
-            path = _artifact_storage_dir() / task_id / str(found["filename"])
-            if path.is_file():
-                return path
-    return None
+    return rows, path
 
 
 def _terms(text: str) -> set[str]:
@@ -485,8 +491,7 @@ def items(task_id: str, result: dict[str, Any], workdir: Path,
     found = marks(note)
     if not found:
         return [], ""
-    rows = _rows(task_id, result)
-    media = _media(task_id, result)
+    rows, media = _timeline(task_id, result)
     if not rows or media is None:
         return [], "读不到这篇的录音或转录稿"
     transcript = "".join(row["text"] for row in rows)
@@ -512,9 +517,15 @@ def items(task_id: str, result: dict[str, Any], workdir: Path,
                 span = 2
             first, last = max(0, at - span), min(len(rows) - 1, at + span)
             start = max(0.0, rows[first]["start"] - PAD_SECONDS)
-            end = min(rows[last]["end"] + PAD_SECONDS, start + clip_seconds)
+            end = rows[last]["end"] + PAD_SECONDS
+            if end - start > clip_seconds:
+                # Too long for the cap: keep the line that was found in the
+                # middle and drop context from both sides, never the line.
+                middle = (rows[at]["start"] + rows[at]["end"]) / 2
+                start = max(start, middle - clip_seconds / 2)
+                end = start + clip_seconds
             said_first, said_last = _said_rows(rows, at)
-            entry["start"] = rows[first]["start"]
+            entry["start"] = start
             entry["duration"] = end - start
             entry["said"] = "".join(row["text"] for row in rows[said_first:said_last + 1])
             target = workdir / f"{number:02d}.mp3"
@@ -609,7 +620,10 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
         )
         with urllib.request.urlopen(request, timeout=180) as answer:
             answered = json.loads(answer.read())
-    page = {"url": answered["url"], "id": answered["id"], "key": answered["key"]}
+    # `note`: which words the page shows, so a page left behind (an edit
+    # saved just before the service stopped, a page from before pages followed
+    # edits) is found and sent again at the next start (`catch_up`).
+    page = {"url": answered["url"], "id": answered["id"], "key": answered["key"], "note": _note_print(note)}
     _record(task_id, review_page=page, review_page_error=notice)
     return page
 
@@ -667,6 +681,30 @@ def _while_quiet(task_id: str) -> None:
     schedule(task_id)
 
 
+def _note_print(note: str) -> str:
+    return hashlib.sha256(note.encode("utf-8")).hexdigest()[:16]
+
+
+def catch_up() -> int:
+    """At service start: send every page whose note changed since it was
+    published, and return how many were sent. A save whose 20-second wait was
+    cut short by stopping the service, or a page published before pages
+    followed edits, is otherwise never brought up to date."""
+    from backend.core import test_copy
+
+    if not enabled() or test_copy.enabled():
+        return 0
+    stale = 0
+    for task_id, _page_id, _studied, _changed in job_store.list_review_pages():
+        job = job_store.get_job(task_id) or {}
+        result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
+        if page.get("note") != _note_print(str(result.get("summary_markdown") or "")):
+            schedule(task_id)
+            stale += 1
+    return stale
+
+
 def _may_have_page(result: dict[str, Any]) -> bool:
     """Which notes are allowed a page: one that has it, or one kept in Feishu.
     A note never exported stays off the site (decision 6.115)."""
@@ -678,7 +716,11 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
 
     old = str((before or {}).get("summary_markdown") or "")
     new = str((after or {}).get("summary_markdown") or "")
-    if not new.strip() or old == new or not _may_have_page(after or {}):
+    if old == new or not _may_have_page(after or {}):
+        return
+    if not new.strip() and not (after or {}).get("review_page"):
+        # An emptied note with a page says so on the page (no doubts left);
+        # without a page there is nothing to tell.
         return
     if not enabled() or test_copy.enabled():
         return

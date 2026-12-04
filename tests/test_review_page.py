@@ -415,8 +415,8 @@ def test_a_body_that_cannot_fit_even_shortened_is_not_sent(monkeypatch):
 
 
 def test_the_clip_cap_shortens_the_cut(tmp_path, monkeypatch):
-    monkeypatch.setattr(rp, "_rows", lambda *args: [{"start": 10.0, "end": 40.0, "text": "还受GEO的影响"}])
-    monkeypatch.setattr(rp, "_media", lambda *args: tmp_path / "media.mp4")
+    monkeypatch.setattr(rp, "_timeline", lambda *args: (
+        [{"start": 10.0, "end": 40.0, "text": "还受GEO的影响"}], tmp_path / "media.mp4"))
     cuts: list[float] = []
 
     def fake_clip(media, start, length, target):
@@ -596,3 +596,50 @@ def test_a_bracket_naming_the_transcripts_word_is_a_doubt_without_saying_so():
 def test_talking_about_doubts_is_not_a_doubt():
     assert rp.marks("这个计划没有存疑的地方，会上讨论了进度。") == []
     assert rp.marks("名字转录不清，存疑。") == [("", "名字转录不清", "。", False)]
+
+
+def test_a_capped_clip_still_holds_the_line_that_was_found(tmp_path, monkeypatch):
+    """The line before was far earlier; cutting from it and stopping at the cap
+    played only that earlier talk (group C review, 2026-12-04)."""
+    monkeypatch.setattr(rp, "_timeline", lambda *args: ([
+        {"start": 3.0, "end": 6.0, "text": "前面的话"},
+        {"start": 58.0, "end": 60.0, "text": "还受GEO的影响"},
+    ], tmp_path / "media.mp4"))
+    cuts: list[tuple[float, float]] = []
+    monkeypatch.setattr(rp, "_clip", lambda media, start, length, target: cuts.append((start, length)) or False)
+
+    rp.items("t", {"summary_markdown": "# x\n\n还受 GEO（存疑）这类影响。"}, tmp_path, clip_seconds=10.0)
+
+    [(start, length)] = cuts
+    assert start <= 58.0 and start + length >= 60.0
+
+
+def test_an_emptied_note_with_a_page_is_published_again(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "note_changed", seen.append)
+
+    rp._on_result_saved("emptied", {"summary_markdown": "一处（存疑）。\n"},
+                        {"summary_markdown": "", "review_page": {"id": "abc"}})
+
+    assert seen == ["emptied"]
+
+
+def test_pages_left_behind_are_sent_at_start(monkeypatch):
+    """A page records which words it shows; at service start every page whose
+    note has moved on since is sent again (group C review, 2026-12-04)."""
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    note = "# 一篇\n\n一处（存疑）。\n"
+    job_store.upsert_job(task_id="review-test-current", status="completed", result={
+        "summary_markdown": note, "review_page": {"id": "p1", "key": "k", "url": "u", "note": rp._note_print(note)}})
+    job_store.upsert_job(task_id="review-test-behind", status="completed", result={
+        "summary_markdown": note + "又改了。\n", "review_page": {"id": "p2", "key": "k", "url": "u", "note": rp._note_print(note)}})
+    job_store.upsert_job(task_id="review-test-unknown", status="completed", result={
+        "summary_markdown": note, "review_page": {"id": "p3", "key": "k", "url": "u"}})
+    sent: list[str] = []
+    monkeypatch.setattr(rp, "schedule", lambda task_id, result=None: sent.append(task_id))
+
+    rp.catch_up()
+
+    assert "review-test-current" not in sent
+    assert {"review-test-behind", "review-test-unknown"} <= set(sent)

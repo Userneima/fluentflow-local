@@ -397,6 +397,8 @@ async def lifespan(app: FastAPI):
         feishu_sync.start_watch()
         # 学完了 on the phone's page and here, both ways.
         study_page.start_watch()
+        # Phone pages left behind by an edit the last run did not get to send.
+        review_page.catch_up()
     else:
         logger.info("Test copy: not watching the output folders and Feishu for note edits")
 
