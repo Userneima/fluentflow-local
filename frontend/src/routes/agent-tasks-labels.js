@@ -4,6 +4,7 @@
 import {fmtCharCount, fmtDownloadProgress, fmtDuration, progressMessageOf, videoSourceProgressOf} from '../lib/format.js';
 import {noteProgressStatus} from '../lib/noteProgress.js';
 import {fmtFileSize} from '../app/shared.jsx';
+import {sourceKindOf} from './agent-tasks-jobs.js';
 import {
     normalizeTaskState,
     stageName,
@@ -221,28 +222,16 @@ const currentStageDetail = (job, lang) => {
 
 const sourceLabel = (job, lang) => {
     const isZh = lang === 'zh';
-    const sourceType = job?.source_type || job?.result?.source || '';
-    const metadata = job?.metadata || {};
-    const videoSource = metadata.video_source || {};
-    const url = String(videoSource.url || videoSource.webpage_url || metadata.video_source_input_preview || '').trim();
-    let host = '';
-    try {
-        host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-    } catch (_) {}
-    if (sourceType === 'video_link') {
-        if (host.includes('bilibili.com') || host === 'b23.tv') return 'Bilibili';
-        if (host.includes('youtube.com') || host === 'youtu.be') return 'YouTube';
-        if (host.includes('douyin.com')) return isZh ? '抖音' : 'Douyin';
-        return isZh ? '视频平台链接' : 'Video platform link';
+    switch (sourceKindOf(job)) {
+        case 'bilibili': return 'Bilibili';
+        case 'youtube': return 'YouTube';
+        case 'douyin': return isZh ? '抖音' : 'Douyin';
+        case 'link': return isZh ? '视频平台链接' : 'Video platform link';
+        case 'subtitle': return isZh ? '本机字幕文件' : 'Local subtitle file';
+        case 'video_file': return isZh ? '本机视频文件' : 'Local video file';
+        case 'audio_file': return isZh ? '本机音频文件' : 'Local audio file';
+        default: return isZh ? '本机文件' : 'Local file';
     }
-    if (sourceType === 'transcript_file') return isZh ? '本机字幕文件' : 'Local subtitle file';
-    if (sourceType === 'queue_upload' || sourceType === 'video_file') return isZh ? '本机视频文件' : 'Local video file';
-    if (sourceType === 'audio_file') return isZh ? '本机音频文件' : 'Local audio file';
-    const filename = String(job?.source_filename || job?.result?.filename || '').toLowerCase();
-    if (/\.(mp4|mov|avi|mkv|webm|m4v)$/i.test(filename)) return isZh ? '本机视频文件' : 'Local video file';
-    if (/\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(filename)) return isZh ? '本机音频文件' : 'Local audio file';
-    if (/\.(srt|vtt|txt|md)$/i.test(filename)) return isZh ? '本机字幕文件' : 'Local subtitle file';
-    return isZh ? '本机文件' : 'Local file';
 };
 
 // What the cut actually did to this recording, or why it did not.

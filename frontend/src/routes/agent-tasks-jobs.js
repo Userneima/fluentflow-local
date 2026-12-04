@@ -18,6 +18,34 @@ export const mediaSourceForJob = (job) => {
     return '';
 };
 
+// Where a record came from, as one choice a filter can name: the platform of a
+// link, or the kind of file on this machine. The card's source label and the
+// records page's source filter both read this, so they cannot disagree.
+export const sourceKindOf = (job) => {
+    const result = job?.result || {};
+    const metadata = job?.metadata || {};
+    const sourceType = String(job?.source_type || result.source || '').toLowerCase();
+    if (sourceType === 'transcript_file') return 'subtitle';
+    if (sourceType === 'video_link') {
+        const videoSource = metadata.video_source || {};
+        const url = String(
+            metadata.video_source_url || metadata.video_source_input_preview
+            || videoSource.url || videoSource.webpage_url || '',
+        ).trim().toLowerCase();
+        if (url.includes('douyin.')) return 'douyin';
+        if (url.includes('bilibili.com') || url.includes('b23.tv')) return 'bilibili';
+        if (url.includes('youtube.com') || url.includes('youtu.be')) return 'youtube';
+        return 'link';
+    }
+    if (sourceType === 'queue_upload' || sourceType === 'video_file') return 'video_file';
+    if (sourceType === 'audio_file') return 'audio_file';
+    const filename = String(job?.source_filename || result.filename || '').toLowerCase();
+    if (/\.(mp4|mov|avi|mkv|webm|m4v)$/i.test(filename)) return 'video_file';
+    if (/\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(filename)) return 'audio_file';
+    if (/\.(srt|vtt|txt|md)$/i.test(filename)) return 'subtitle';
+    return 'local_file';
+};
+
 export const jobsFromCurrentJob = (currentJob) => {
     if (!currentJob) return [];
     if (currentJob.queueUpload) {

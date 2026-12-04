@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+
+// Tasks that were never meant to produce a note here (owner, 2026-12-03): the
+// agent asked for the transcript only, or the video only. Kept with the clips
+// read in the conversation, out of the records above. Alongside them, the
+// records page's source and length choices: short Douyin clips and long
+// meetings need finding apart.
+//
+// Requirements:
+// - a finished task with no note and note_declined or download_only sits in
+//   只转录或下载的, closed by default, and is out of 全部's count;
+// - one that got a note later stays in the list above;
+// - the 来源 choice narrows the list to that platform, and is only offered when
+//   the list holds more than one kind;
+// - the 时长 choice splits by the recording's own length.
+
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+
+let tasks = [];
+const ingestJobs = vi.fn();
+
+vi.mock('../app/AppContext.jsx', () => ({
+    useApp: () => ({
+        tasks,
+        currentJob: null,
+        setCurrentJob: () => {},
+        setLastResult: () => {},
+        addToHistory: () => {},
+        removeFromHistory: () => {},
+        restoreTask: () => {},
+        ingestJobs,
+        markCancelled: () => {},
+        revertCancelled: () => {},
+        abortPendingUpload: () => {},
+        runtimeConfig: {},
+    }),
+}));
+
+vi.mock('../app/shared.jsx', async () => {
+    const actual = await vi.importActual('../app/shared.jsx');
+    return {
+        ...actual,
+        useI18n: () => ({t: (key) => key, lang: 'zh'}),
+        useApi: () => ({
+            getJob: async () => ({}),
+            getJobs: async () => [],
+            cancelJob: async () => ({}),
+            deleteJob: async () => ({}),
+            pinJob: async () => ({}),
+            markChatUse: async () => ({}),
+            retryJob: async () => ({}),
+            createVideoSourceJob: async () => ({}),
+            downloadJobMedia: async () => ({}),
+            openOutputFolder: async () => ({}),
+        }),
+    };
+});
+
+const {default: AgentTasks} = await import('./agent-tasks.jsx');
+
+const record = (id, {note = '', url = '', seconds = 0, extra = {}} = {}) => ({
+    task_id: id,
+    status: 'completed',
+    source_type: url ? 'video_link' : 'video_file',
+    source_filename: `${id}.mp4`,
+    created_at: '2026-12-03T10:00:00Z',
+    updated_at: '2026-12-03T10:00:00Z',
+    metadata: {display_title: `录像 ${id}`, ...(url ? {video_source_input_preview: url} : {})},
+    result: {
+        task_id: id,
+        summary_status: note ? 'completed' : 'skipped',
+        summary_chars: note.length,
+        summary_markdown: note,
+        audio_duration_seconds: seconds,
+        transcript_text: '有转录',
+        ...extra,
+    },
+});
+
+const mount = () => render(<MemoryRouter initialEntries={['/agent']}><AgentTasks/></MemoryRouter>);
+const cardTitles = () => screen.getAllByRole('article').map((card) => within(card).getByRole('heading').textContent);
+const choose = (label, option) => {
+    fireEvent.click(screen.getByRole('button', {name: label}));
+    fireEvent.click(screen.getByRole('option', {name: option}));
+};
+
+afterEach(() => {
+    cleanup();
+    ingestJobs.mockClear();
+});
+
+describe('a task that only produces a transcript or a download', () => {
+    it('stays out of the count and the list, in its own closed group', () => {
+        tasks = [
+            record('course', {note: '# 笔记', seconds: 600}),
+            record('read', {extra: {note_declined: true}}),
+            record('saved', {extra: {download_only: true}}),
+        ];
+        mount();
+        expect(cardTitles()).toEqual(['录像 course']);
+        expect(screen.getByRole('button', {name: /全部/}).textContent).toContain('1');
+        const group = screen.getByTestId('records-quiet');
+        expect(group.textContent).toContain('只转录或下载的 2 条');
+        expect(screen.queryByText('录像 read')).toBeNull();
+    });
+
+    it('shows both of them once the group is opened', () => {
+        tasks = [record('read', {extra: {note_declined: true}}), record('saved', {extra: {download_only: true}})];
+        mount();
+        fireEvent.click(screen.getByRole('button', {name: /只转录或下载的/}));
+        expect(cardTitles()).toEqual(['录像 read', '录像 saved']);
+    });
+
+    // A task the agent declined a note for, then someone wrote one for: it has
+    // a note now, and belongs in the list above.
+    it('keeps a declined task that got a note later in the list', () => {
+        tasks = [record('later', {note: '# 后来写的', extra: {note_declined: true}})];
+        mount();
+        expect(cardTitles()).toEqual(['录像 later']);
+        expect(screen.queryByTestId('records-quiet')).toBeNull();
+    });
+});
+
+describe('the source and length choices', () => {
+    it('narrows the list to Douyin', () => {
+        tasks = [
+            record('douyin', {note: '# 抖音', url: 'https://www.douyin.com/video/123', seconds: 90}),
+            record('course', {note: '# 课程', url: 'https://www.bilibili.com/video/BV1', seconds: 3600}),
+        ];
+        mount();
+        expect(cardTitles().sort()).toEqual(['录像 course', '录像 douyin']);
+        choose('来源', '抖音');
+        expect(cardTitles()).toEqual(['录像 douyin']);
+    });
+
+    it('splits by the recording length', () => {
+        tasks = [
+            record('short', {note: '# 短', seconds: 300}),
+            record('long', {note: '# 长', seconds: 5400}),
+        ];
+        mount();
+        choose('时长', '15 分钟内');
+        expect(cardTitles()).toEqual(['录像 short']);
+        choose('时长', '1 小时以上');
+        expect(cardTitles()).toEqual(['录像 long']);
+    });
+
+    it('offers no source choice when every record came from the same kind', () => {
+        tasks = [record('one', {note: '# 一'}), record('two', {note: '# 二'})];
+        mount();
+        expect(screen.queryByRole('button', {name: '来源'})).toBeNull();
+    });
+
+    it('combines with the filter above it', () => {
+        tasks = [
+            record('studied', {note: '# 学完', url: 'https://www.douyin.com/video/1', seconds: 90}),
+            record('other', {note: '# 没学', url: 'https://www.douyin.com/video/2', seconds: 90}),
+            record('course', {note: '# 课程', url: 'https://www.bilibili.com/video/BV1', seconds: 3600}),
+        ];
+        mount();
+        choose('来源', '抖音');
+        expect(cardTitles().sort()).toEqual(['录像 other', '录像 studied']);
+        choose('时长', '15 分钟内');
+        expect(cardTitles().sort()).toEqual(['录像 other', '录像 studied']);
+    });
+});

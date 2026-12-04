@@ -3,8 +3,8 @@
 // the 学完的 list's course groups.
 import {useEffect, useMemo, useState} from 'react';
 import {jobDisplayTitle, isPinnedJob, isStudiedJob, studiedOf} from '../app/shared.jsx';
-import {isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob} from '../lib/taskState.js';
-import {jobsFromCurrentJob, mergeJobs, taskIdForJob} from './agent-tasks-jobs.js';
+import {isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob, isTranscriptOnlyJob} from '../lib/taskState.js';
+import {jobsFromCurrentJob, mergeJobs, sourceKindOf, taskIdForJob} from './agent-tasks-jobs.js';
 
 export const RECORD_FILTERS = [
     {id: 'all', zh: '全部', en: 'All', match: () => true},
@@ -29,6 +29,47 @@ export const RECORD_FILTERS = [
 // The 全部 / 有笔记 / 学完的 choice is kept in this browser, so the page opens the
 // way it was left; the other filters are a look at something now and are not kept.
 const KEPT_FILTERS = new Set(['all', 'notes', 'studied']);
+
+// Where a record came from, and how long the recording is, as their own two
+// choices beside the filters above (owner, 2026-12-03: short Douyin clips are
+// read once and never exported to Feishu, so they need finding apart from
+// meetings). Each is ANDed with the filter above it; a choice with no record is
+// not offered, so the toolbar stays as short as the data allows.
+export const SOURCE_FILTERS = [
+    {id: 'all', zh: '全部来源', en: 'Any source', match: () => true},
+    {id: 'douyin', zh: '抖音', en: 'Douyin', match: (job) => sourceKindOf(job) === 'douyin'},
+    {id: 'bilibili', zh: 'Bilibili', en: 'Bilibili', match: (job) => sourceKindOf(job) === 'bilibili'},
+    {id: 'youtube', zh: 'YouTube', en: 'YouTube', match: (job) => sourceKindOf(job) === 'youtube'},
+    {id: 'link', zh: '其他链接', en: 'Other links', match: (job) => sourceKindOf(job) === 'link'},
+    {id: 'file', zh: '本机视频或录音', en: 'This machine', match: (job) => ['video_file', 'audio_file', 'local_file'].includes(sourceKindOf(job))},
+    {id: 'subtitle', zh: '本机字幕', en: 'Local subtitles', match: (job) => sourceKindOf(job) === 'subtitle'},
+];
+
+// The recording's own length, not the note's: 「15 分钟内 / 15 分钟到 1 小时 /
+// 1 小时以上」 splits this machine's records about 102 / 94 / 45.
+export const SHORT_MAX_SECONDS = 15 * 60;
+export const LONG_MIN_SECONDS = 60 * 60;
+
+export const durationSecondsOf = (job) => (
+    Number(job?.result?.audio_duration_seconds || job?.metadata?.duration_seconds || 0) || 0
+);
+
+export const LENGTH_FILTERS = [
+    {id: 'all', zh: '全部时长', en: 'Any length', match: () => true},
+    {id: 'short', zh: '15 分钟内', en: 'Under 15 min', match: (job) => {
+        const seconds = durationSecondsOf(job);
+        return seconds > 0 && seconds <= SHORT_MAX_SECONDS;
+    }},
+    {id: 'medium', zh: '15 分钟到 1 小时', en: '15 min – 1 hour', match: (job) => {
+        const seconds = durationSecondsOf(job);
+        return seconds > SHORT_MAX_SECONDS && seconds <= LONG_MIN_SECONDS;
+    }},
+    {id: 'long', zh: '1 小时以上', en: 'Over an hour', match: (job) => durationSecondsOf(job) > LONG_MIN_SECONDS},
+];
+
+const offered = (filters, jobs) => (
+    filters.filter((item) => item.id === 'all' || jobs.some((job) => item.match(job)))
+);
 
 // 学完的, one group per course: the course studied last first, and in each the
 // last studied first. Answers the jobs in that order and, for the first job
@@ -81,8 +122,17 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     // Clips the user only wanted read in the conversation (metadata.chat_use_at):
     // their own group at the bottom, out of every filter and count above it.
     // They still poll while they run: the list says something is processing.
-    const mainJobs = useMemo(() => displayJobs.filter((job) => !isChatUseJob(job)), [displayJobs]);
+    // The same goes for tasks that were never meant to produce a note here (the
+    // agent asked for the transcript or the video only).
     const chatUseTasks = useMemo(() => displayJobs.filter(isChatUseJob), [displayJobs]);
+    const quietTasks = useMemo(
+        () => displayJobs.filter((job) => !isChatUseJob(job) && isTranscriptOnlyJob(job)),
+        [displayJobs],
+    );
+    const mainJobs = useMemo(
+        () => displayJobs.filter((job) => !isChatUseJob(job) && !isTranscriptOnlyJob(job)),
+        [displayJobs],
+    );
     // The name of whichever task a waiting one is behind. Looked up here because
     // only the list knows both rows; the waiting job's own record carries the id
     // and nothing a reader would recognise.
@@ -111,6 +161,12 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     useEffect(() => {
         if (highlightTaskId) setFilterState('all');
     }, [highlightTaskId]);
+    // Where a record came from and how long it is: a look at something now, so
+    // not kept between visits. A choice with no record is not offered.
+    const [source, setSource] = useState('all');
+    const [length, setLength] = useState('all');
+    const sourceChoices = useMemo(() => offered(SOURCE_FILTERS, mainJobs), [mainJobs]);
+    const lengthChoices = useMemo(() => offered(LENGTH_FILTERS, mainJobs), [mainJobs]);
     const filterCounts = useMemo(() => {
         const counts = {all: mainJobs.length};
         RECORD_FILTERS.forEach((item) => {
@@ -121,12 +177,16 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     const listed = useMemo(() => {
         const needle = query.trim().toLowerCase();
         const rule = RECORD_FILTERS.find((item) => item.id === filter) || RECORD_FILTERS[0];
+        const sourceRule = SOURCE_FILTERS.find((item) => item.id === source) || SOURCE_FILTERS[0];
+        const lengthRule = LENGTH_FILTERS.find((item) => item.id === length) || LENGTH_FILTERS[0];
         const matched = mainJobs.filter((job) => (
             rule.match(job)
+            && sourceRule.match(job)
+            && lengthRule.match(job)
             && (!needle || jobDisplayTitle(job, lang).toLowerCase().includes(needle))
         ));
         return filter === 'studied' ? groupStudied(matched) : {ordered: matched, courseStarts: new Map()};
-    }, [mainJobs, filter, query, lang]);
+    }, [mainJobs, filter, query, lang, source, length]);
     const {ordered: visibleJobs, courseStarts} = listed;
     // Where the pinned records end: a small label above the first record after
     // them, so the line between "pinned" and "the rest" is visible.
@@ -141,7 +201,7 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     // Counted over the records above only: a clip used in the conversation stays
     // out of the toolbar's numbers too (decision 6.116), or the page would say
     // something is processing that the list does not show. It still polls.
-    const liveMainJobs = liveJobs.filter((job) => !isChatUseJob(job));
+    const liveMainJobs = liveJobs.filter((job) => !isChatUseJob(job) && !isTranscriptOnlyJob(job));
     const queuedCount = liveMainJobs.filter((job) => normalizeTaskState(job) === TASK_STATE_QUEUED).length;
     const runningCount = liveMainJobs.length - queuedCount;
     // The chat-use group: only under 全部, and it opens itself while searching,
@@ -155,11 +215,24 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
         if (!needle) return chatUseTasks;
         return chatUseTasks.filter((job) => jobDisplayTitle(job, lang).toLowerCase().includes(needle));
     }, [chatUseTasks, query, lang]);
+    // 只转录或下载的: its own group, same rules as the conversation clips.
+    const [quietOpen, setQuietOpen] = useState(false);
+    useEffect(() => {
+        if (query.trim()) setQuietOpen(true);
+    }, [query]);
+    const quietJobs = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        if (!needle) return quietTasks;
+        return quietTasks.filter((job) => jobDisplayTitle(job, lang).toLowerCase().includes(needle));
+    }, [quietTasks, query, lang]);
     return {
         queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, restStartTaskId, courseStarts,
         queuedCount, runningCount,
+        source, setSource, length, setLength, sourceChoices, lengthChoices,
         chatUseJobs: filter === 'all' ? chatUseJobs : [],
         chatUseOpen, setChatUseOpen,
+        quietJobs: filter === 'all' ? quietJobs : [],
+        quietOpen, setQuietOpen,
     };
 };

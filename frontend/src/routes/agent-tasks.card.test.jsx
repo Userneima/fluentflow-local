@@ -142,6 +142,8 @@ describe('a finished record', () => {
     it('names a download-only task 已下载, without cut or note blocks', () => {
         tasks = [finished('d', {download_only: true, downloaded_file: '/x/d.mp4', summary_status: null, summary_chars: 0, transcript_text: ''})];
         mount();
+        // 只下载的 sits in the quiet group at the bottom (decision 6.119).
+        fireEvent.click(screen.getByRole('button', {name: /只转录或下载的/}));
         expect(screen.getByTestId('task-outcome').textContent).toBe('已下载');
         const card = screen.getByTestId('task-outcome').closest('article');
         expect(card.textContent).not.toContain('去气口');

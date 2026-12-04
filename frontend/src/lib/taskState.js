@@ -214,6 +214,16 @@ export const noteCharsOf = (job = {}) => {
         : String(result.summary_markdown || '').trim().length;
 };
 
+// A task that was never meant to produce a note here: the agent asked for the
+// transcript only (note_declined) or the video only (download_only), and no
+// note was written later. The records page keeps these with the clips read in
+// the conversation, out of its list and counts (owner, 2026-12-03).
+export const isTranscriptOnlyJob = (job = {}) => {
+    const result = job?.result || {};
+    if (!(result.note_declined || result.download_only)) return false;
+    return noteCharsOf(job) === 0;
+};
+
 export const taskOutcome = (job = {}, lang = 'zh') => {
     const zh = lang === 'zh';
     const state = normalizeTaskState(job);

@@ -4,11 +4,15 @@ import {Fragment} from 'react';
 import {Link} from 'react-router-dom';
 import {ChevronDown, ChevronRight, History, LoaderCircle, Plus, Search} from 'lucide-react';
 import {button, chip, linkButton} from '../lib/ui.js';
+import SelectField from '../components/SelectField.jsx';
 import AgentTaskCard from './agent-tasks-card.jsx';
 import {taskIdForJob} from './agent-tasks-jobs.js';
 import {RECORD_FILTERS} from './agent-tasks-list.js';
 
-export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, runningCount, queuedCount, query, setQuery}) => (
+const choiceOptions = (choices, lang) => choices.map((item) => ({value: item.id, label: lang === 'zh' ? item.zh : item.en}));
+
+export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, runningCount, queuedCount, query, setQuery,
+    source, setSource, length, setLength, sourceChoices = [], lengthChoices = []}) => (
     <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'zh' ? '筛选' : 'Filter'}>
             {RECORD_FILTERS.map((item) => {
@@ -37,20 +41,72 @@ export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, 
                 </span>
             ) : null}
         </div>
-        <label className="relative block sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9a9ba0]" strokeWidth={2.15}/>
-            <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={lang === 'zh' ? '搜索标题' : 'Search titles'}
-                className="h-8 w-full rounded-[10px] border border-[#dedada] bg-white pl-9 pr-3 text-[13px] font-semibold text-[#111111] outline-none placeholder:text-[#a2a3a8] focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white dark:focus:border-white/40"
-            />
-        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+            {sourceChoices.length > 2 ? (
+                <SelectField
+                    id="records-source"
+                    label={lang === 'zh' ? '来源' : 'Source'}
+                    size="sm"
+                    value={source}
+                    options={choiceOptions(sourceChoices, lang)}
+                    onChange={setSource}
+                />
+            ) : null}
+            {lengthChoices.length > 2 ? (
+                <SelectField
+                    id="records-length"
+                    label={lang === 'zh' ? '时长' : 'Length'}
+                    size="sm"
+                    value={length}
+                    options={choiceOptions(lengthChoices, lang)}
+                    onChange={setLength}
+                />
+            ) : null}
+            <label className="relative block sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9a9ba0]" strokeWidth={2.15}/>
+                <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={lang === 'zh' ? '搜索标题' : 'Search titles'}
+                    className="h-8 w-full rounded-[10px] border border-[#dedada] bg-white pl-9 pr-3 text-[13px] font-semibold text-[#111111] outline-none placeholder:text-[#a2a3a8] focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white dark:focus:border-white/40"
+                />
+            </label>
+        </div>
     </section>
 );
 
-export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}}) => (
+const QuietGroup = ({testId, label, hint, open, setOpen, jobs, lang, queueAheadName, retryError, highlightTaskId, busy, cardHandlers}) => (
+    <div data-testid={testId}>
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
+            <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+                className={linkButton('muted', 'sm')}
+            >
+                {open ? <ChevronDown className="mr-0.5 inline size-3.5" strokeWidth={2.15}/> : <ChevronRight className="mr-0.5 inline size-3.5" strokeWidth={2.15}/>}
+                {label}
+            </button>
+            <span className="font-semibold">{hint}</span>
+        </p>
+        {open ? jobs.map((job) => (
+            <Fragment key={taskIdForJob(job)}>
+                <AgentTaskCard
+                    job={job}
+                    lang={lang}
+                    aheadName={queueAheadName(job)}
+                    retryError={retryError?.taskId === taskIdForJob(job) ? retryError.message : ''}
+                    highlighted={!!highlightTaskId && highlightTaskId === taskIdForJob(job)}
+                    {...busy}
+                    {...cardHandlers}
+                />
+            </Fragment>
+        )) : null}
+    </div>
+);
+
+export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}, quietJobs = [], quietOpen = false, setQuietOpen = () => {}}) => (
     <section className="space-y-2">
         {loading && !displayJobs.length && !queueUploadJob && (
             <div className="flex h-48 items-center justify-center rounded-[16px] border border-[#e4e0e0] bg-white text-sm font-semibold text-[#676970] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
@@ -103,38 +159,40 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
             />
             </Fragment>
         ))}
-        {/* Clips the user only wanted read in the conversation: out of every
-            filter and count above, kept here so nothing is lost. */}
+        {/* Clips the user only wanted read in the conversation, and tasks that
+            only produce a transcript or a download: out of every filter and
+            count above, kept here so nothing is lost. */}
         {chatUseJobs.length ? (
-            <div data-testid="records-chat-use">
-                <p className="mt-3 flex flex-wrap items-center gap-x-2 px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
-                    <button
-                        type="button"
-                        aria-expanded={chatUseOpen}
-                        onClick={() => setChatUseOpen(!chatUseOpen)}
-                        className={linkButton('muted', 'sm')}
-                    >
-                        {chatUseOpen ? <ChevronDown className="mr-0.5 inline size-3.5" strokeWidth={2.15}/> : <ChevronRight className="mr-0.5 inline size-3.5" strokeWidth={2.15}/>}
-                        {lang === 'zh' ? `对话里用的 ${chatUseJobs.length} 条` : `${chatUseJobs.length} used in a conversation`}
-                    </button>
-                    <span className="font-semibold">
-                        {lang === 'zh' ? '只在对话里用，不占处理记录' : 'Kept out of the records above'}
-                    </span>
-                </p>
-                {chatUseOpen ? chatUseJobs.map((job) => (
-                    <Fragment key={taskIdForJob(job)}>
-                        <AgentTaskCard
-                            job={job}
-                            lang={lang}
-                            aheadName={queueAheadName(job)}
-                            retryError={retryError?.taskId === taskIdForJob(job) ? retryError.message : ''}
-                            highlighted={!!highlightTaskId && highlightTaskId === taskIdForJob(job)}
-                            {...busy}
-                            {...cardHandlers}
-                        />
-                    </Fragment>
-                )) : null}
-            </div>
+            <QuietGroup
+                testId="records-chat-use"
+                label={lang === 'zh' ? `对话里用的 ${chatUseJobs.length} 条` : `${chatUseJobs.length} used in a conversation`}
+                hint={lang === 'zh' ? '只在对话里用，不占处理记录' : 'Kept out of the records above'}
+                open={chatUseOpen}
+                setOpen={setChatUseOpen}
+                jobs={chatUseJobs}
+                lang={lang}
+                queueAheadName={queueAheadName}
+                retryError={retryError}
+                highlightTaskId={highlightTaskId}
+                busy={busy}
+                cardHandlers={cardHandlers}
+            />
+        ) : null}
+        {quietJobs.length ? (
+            <QuietGroup
+                testId="records-quiet"
+                label={lang === 'zh' ? `只转录或下载的 ${quietJobs.length} 条` : `${quietJobs.length} transcript or download only`}
+                hint={lang === 'zh' ? '没让这里写笔记，不占处理记录' : 'No note was asked for here'}
+                open={quietOpen}
+                setOpen={setQuietOpen}
+                jobs={quietJobs}
+                lang={lang}
+                queueAheadName={queueAheadName}
+                retryError={retryError}
+                highlightTaskId={highlightTaskId}
+                busy={busy}
+                cardHandlers={cardHandlers}
+            />
         ) : null}
     </section>
 );

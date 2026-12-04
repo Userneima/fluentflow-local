@@ -144,7 +144,7 @@ _LIST_RESULT_KEYS = (
     "stt_elapsed_seconds", "stt_realtime_factor", "stt_provider", "stt_provider_label", "stt_model",
     "stt_speed", "stt_language", "detected_language", "source_language", "subtitle_mode",
     "translation_status", "translation_error", "summary_status", "summary_error", "summary_skipped",
-    "download_only", "downloaded_file", "summary_skipped_reason", "summary_markdown", "summary_chars",
+    "download_only", "downloaded_file", "note_declined", "summary_skipped_reason", "summary_markdown", "summary_chars",
     "transcript_text_preview", "artifacts", "transcript_media", "summary_written_from",
     "note_written_by", "note_fallback_reason", "feishu_doc_url", "lark_error", "source_fingerprint",
     "playback_audio_available", "source_file_available", "requested_note_mode", "resolved_note_mode",
