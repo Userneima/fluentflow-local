@@ -62,8 +62,11 @@ def _record_export_on_task(task_id: str, client_id: Optional[str], **fields: Any
             return
         latest = job.get("result") if isinstance(job.get("result"), dict) else {}
         update_job_result(task_id, {**latest, **fields}, client_id=client_id)
-        from backend.core import review_page
+        if fields.get("lark_response"):
+            # Only an export that landed sends the note's clips to the phone
+            # page; a failed one keeps them on this machine (decision 6.115).
+            from backend.core import review_page
 
-        review_page.schedule(task_id)
+            review_page.schedule(task_id)
     except Exception:  # noqa: BLE001 - the Feishu document exists either way
         logger.warning("Could not record the Feishu export on task %s", task_id, exc_info=True)

@@ -229,6 +229,36 @@ def _cut_after(text: str) -> str:
     return kept.rstrip("，；：、 \n") + "…"
 
 
+# 「（转录作「起微群」）」 is a doubt too, though it does not say 「存疑」: the
+# note names the word the transcript has (decision 6.115).
+_TRANSCRIBED_BRACKET = re.compile(r"[（(][^（）()]*?转录[^（）()]*[）)]")
+
+
+def _mark_spans(text: str) -> list[tuple[int, int]]:
+    """Where the note marks a doubt, in the note's order: every 「存疑」 that is
+    a marker, and every bracket naming the transcript's word without one.
+
+    「存疑」 running on into more words (「没有存疑的地方」) is the note talking
+    about doubts, not marking one; a marker ends at a bracket, punctuation or
+    the line."""
+    spans: list[tuple[int, int]] = []
+    for hit in re.finditer(DOUBT, text):
+        after = text[hit.end():hit.end() + 1]
+        if after and (after.isalnum() or "\u4e00" <= after <= "\u9fff"):
+            continue
+        spans.append((hit.start(), hit.end()))
+    for bracket in _TRANSCRIBED_BRACKET.finditer(text):
+        if DOUBT in bracket.group(0):
+            continue  # already found by its 「存疑」
+        said = _TRANSCRIBED.search(bracket.group(0))
+        # Without 「存疑」 only a quoted word counts: 「（转录为英文）」 says what
+        # language the transcript is in, not which word it misheard.
+        if said and _QUOTED.search(bracket.group(0)[said.start():]):
+            at = bracket.start() + said.start()
+            spans.append((at, at))
+    return sorted(spans)
+
+
 def marks(note: str) -> list[tuple[str, str, str, bool]]:
     """Every doubt in the note, with the words of its sentence on each side,
     and whether the note wrote the doubt in its own bracket (`tagged`).
@@ -239,13 +269,13 @@ def marks(note: str) -> list[tuple[str, str, str, bool]]:
     """
     text = note or ""
     found: list[tuple[str, str, str, bool]] = []
-    for hit in re.finditer(DOUBT, text):
-        picked = _doubt(text, hit.start())
+    for hit_start, hit_end in _mark_spans(text):
+        picked = _doubt(text, hit_start)
         if picked is None:
             continue
         phrase, start, end, tagged = picked
-        left = max(text.rfind(mark, 0, hit.start()) for mark in SENTENCE_END) + 1
-        ends = [at for at in (text.find(mark, hit.end()) for mark in SENTENCE_END) if at != -1]
+        left = max(text.rfind(mark, 0, hit_start) for mark in SENTENCE_END) + 1
+        ends = [at for at in (text.find(mark, hit_end) for mark in SENTENCE_END) if at != -1]
         right = min(ends) if ends else len(text)
         # 「。」 often stands inside the bracket or quote that closes the
         # sentence (「…吧。」); carry it and the closing marks along so none is
@@ -511,6 +541,12 @@ def _note_title(result: dict[str, Any]) -> str:
 
 def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[str, Any] | None:
     if not enabled():
+        return None
+    known_page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
+    if not known_page.get("id") and not str((result.get("lark_response") or {}).get("url") or ""):
+        # A first page only for a note whose Feishu copy exists (decision
+        # 6.115): the page's 「去飞书改」 is that document, and a note that never
+        # reached Feishu does not leave this machine.
         return None
     note = str(result.get("summary_markdown") or "")
     doubts = len(marks(note))

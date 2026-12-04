@@ -252,6 +252,9 @@ def test_a_short_stretch_keeps_one_line_on_each_side():
 
 # ── publishing ──────────────────────────────────────────────────────────────
 
+# A note whose Feishu copy exists: only such a note gets a first page.
+EXPORTED = {"url": "https://feishu.test/doc"}
+
 PAGE = {"url": "https://review.test/r/abc?k=key", "id": "abc", "key": "key"}
 
 
@@ -288,9 +291,9 @@ def test_publishing_keeps_the_address_it_already_had(monkeypatch):
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
     task = "review-test-task"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    first = rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    first = rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
     second = rp.publish(task, {**job_store.get_job(task)["result"]})
 
     assert first and second
@@ -339,9 +342,9 @@ def test_the_payload_says_which_entries_keep_the_notes_own_doubt(monkeypatch):
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: (
         [ready(1, tagged=True), ready(2)], ""))
     task = "review-test-tagged"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
     assert [item["tagged"] for item in seen[0]["items"]] == [True, False]
 
@@ -359,9 +362,9 @@ def test_a_place_whose_clip_could_not_be_cut_still_goes_out(monkeypatch):
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1), ready(2, "打不开", audio="")], ""))
     task = "review-test-no-clip"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
     assert [item["n"] for item in seen[0]["items"]] == [1, 2], "no doubt silently disappears"
     assert seen[0]["items"][1]["audio"] == ""
@@ -387,9 +390,9 @@ def test_a_body_over_the_request_limit_shortens_the_clips(monkeypatch):
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(rp, "items", fake_items)
     task = "review-test-big-body"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
     assert len(caps) > 1 and caps[0] == rp.MAX_CLIP_SECONDS and caps[-1] < rp.MAX_CLIP_SECONDS
     assert len(json.dumps(seen[0]).encode()) <= rp.MAX_BODY_BYTES
@@ -405,9 +408,9 @@ def test_a_body_that_cannot_fit_even_shortened_is_not_sent(monkeypatch):
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: (
         [ready(1, audio="A" * 5_000_000)], ""))
     task = "review-test-huge-body"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"}) is None
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED}) is None
     assert "4.5 MB" in job_store.get_job(task)["result"]["review_page_error"]
 
 
@@ -456,9 +459,9 @@ def test_a_failure_is_kept_on_the_task_and_changes_nothing_else(monkeypatch):
 
     monkeypatch.setattr(rp.urllib.request, "urlopen", boom)
     task = "review-test-broken"
-    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇"})
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED})
 
-    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇"}) is None
+    assert rp.publish(task, {"summary_markdown": "# 一篇\n", "display_title": "一篇", "lark_response": EXPORTED}) is None
     result = job_store.get_job(task)["result"]
     assert "存疑核对页没发出去" in result["review_page_error"]
     assert result["summary_markdown"] == "# 一篇\n"
@@ -556,3 +559,40 @@ def test_the_page_follows_after_the_edits_stop(monkeypatch):
     time.sleep(0.2)
 
     assert seen == ["typing"]
+
+
+def test_a_failed_manual_export_sends_nothing_to_the_page(monkeypatch):
+    """A manual export that failed records its error on the task; the clips
+    stay on this machine (group C review, 2026-12-04)."""
+    from backend.core import lark_export_target
+
+    task = "review-test-failed-export"
+    job_store.upsert_job(task_id=task, status="completed",
+                         result={"summary_markdown": "# 一篇\n\n这里有一处（存疑）。\n"})
+    calls: list[str] = []
+    monkeypatch.setattr(rp, "schedule", lambda task_id, result=None: calls.append(task_id))
+
+    lark_export_target._record_export_on_task(task, None, lark_error="飞书没连上")
+    assert calls == []
+    lark_export_target._record_export_on_task(task, None, lark_response={"url": "https://feishu.test/d"}, lark_error=None)
+    assert calls == [task]
+
+
+def test_a_first_page_needs_the_notes_feishu_copy(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp, "items", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("cut clips")))
+
+    assert rp._publish("never-exported", {"summary_markdown": "一处（存疑）。\n"}) is None
+
+
+def test_a_bracket_naming_the_transcripts_word_is_a_doubt_without_saying_so():
+    """Decision 6.115 lists 「（转录作「起微群」）」 among the forms collected."""
+    note = "写成进化大学（转录作「进化大学」）。下一句。"
+
+    assert rp.marks(note) == [("进化大学", "写成进化大学（转录作「", "」）。", True)]
+    assert rp.marks("会上用的是中文（转录为英文）。") == []
+
+
+def test_talking_about_doubts_is_not_a_doubt():
+    assert rp.marks("这个计划没有存疑的地方，会上讨论了进度。") == []
+    assert rp.marks("名字转录不清，存疑。") == [("", "名字转录不清", "。", False)]
