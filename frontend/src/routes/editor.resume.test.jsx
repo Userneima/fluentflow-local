@@ -115,3 +115,16 @@ describe('carrying a stopped note on from the editor', () => {
         expect(screen.getByLabelText('note').value).toBe('# 新笔记');
     });
 });
+
+describe('a note that failed, not stopped', () => {
+    it('points the header at 写笔记 instead of redoing the step', async () => {
+        // 2026-12-04 review, B3: the step failing put 重做这一步 in the header
+        // and hid 笔记没生成 and its way to the 写笔记 button.
+        jobNow = {task_id: 't1', status: 'completed', result: stoppedResult,
+            activity: activity({failed_steps: [{step: 'note', label: '写笔记'}], resume_from: {step: 'note', label: '写笔记'}})};
+        render(<Harness/>);
+        await advance(0);
+        await advance(0);
+        expect(screen.getByTestId('editor-header-status').textContent).toBe('笔记没生成');
+    });
+});

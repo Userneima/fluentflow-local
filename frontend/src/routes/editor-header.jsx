@@ -201,7 +201,9 @@ const EditorHeader = ({
         ? {tone: 'error', label: lang === 'zh' ? '剪后文件读不到了，重新处理' : 'The cut file cannot be read: process again', onClick: handleRetranscribe}
         // A stopped task, or a step that failed, comes first: the task is not
         // finished until it is carried on.
-        : taskResume.offer
+        // A failed note is the exception: its fix is the 写笔记 button below,
+        // which lets the reader pick how to write it (2026-12-04 review, B3).
+        : taskResume.offer && !(noteFailed && taskResume.offer.kind === 'redo' && taskResume.offer.step === 'note')
             ? {tone: 'ask', label: resumeLabel, onClick: taskResume.resuming ? null : taskResume.resume}
         : cutJudgeCount > 0
             ? {tone: 'ask', label: lang === 'zh' ? `剪辑有 ${cutJudgeCount} 处需要你判断` : `${cutJudgeCount} cut decision${cutJudgeCount === 1 ? '' : 's'} need your call`, onClick: () => setCutReviewOpen(true)}

@@ -199,7 +199,7 @@ export const resumeOffer = (job = {}, lang = 'zh') => {
     const state = normalizeTaskState(job);
     const failed = Array.isArray(job.activity.failed_steps) && job.activity.failed_steps.length > 0;
     if ([TASK_STATE_COMPLETED, TASK_STATE_CACHED_ONLY].includes(state) && failed) {
-        return {kind: 'redo', label: zh ? '重做这一步' : 'Redo this step', sentence: zh ? `「${step}」这一步没做成。` : `${step} did not finish.`};
+        return {kind: 'redo', step: String(job.activity.resume_from?.step || ''), label: zh ? '重做这一步' : 'Redo this step', sentence: zh ? `「${step}」这一步没做成。` : `${step} did not finish.`};
     }
     return null;
 };
