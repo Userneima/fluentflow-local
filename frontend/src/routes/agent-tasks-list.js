@@ -50,8 +50,11 @@ export const SOURCE_FILTERS = [
 export const SHORT_MAX_SECONDS = 15 * 60;
 export const LONG_MIN_SECONDS = 60 * 60;
 
+// A recording cut before it was transcribed stores the cut file's length as
+// audio_duration_seconds; the cut plan keeps the original's (2026-12-04, B6).
 export const durationSecondsOf = (job) => (
-    Number(job?.result?.audio_duration_seconds || job?.metadata?.duration_seconds || 0) || 0
+    Number(job?.result?.debreath?.plan?.source_duration_seconds || job?.result?.audio_duration_seconds
+        || job?.metadata?.duration_seconds || 0) || 0
 );
 
 export const LENGTH_FILTERS = [

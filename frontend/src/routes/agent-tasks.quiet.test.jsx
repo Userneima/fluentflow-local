@@ -185,6 +185,18 @@ describe('the source and length choices', () => {
         expect(cardTitles()).toEqual(['录像 long']);
     });
 
+    it('sorts a cut recording by the original\'s length, not the cut one', () => {
+        // 2026-12-04 review, B6: cut first and transcribed after, the stored
+        // length is the cut file's.
+        tasks = [
+            record('cut', {note: '# 剪过', seconds: 880, extra: {debreath: {plan: {source_duration_seconds: 920}}}}),
+            record('short', {note: '# 短', seconds: 300}),
+        ];
+        mount();
+        choose('时长', '15 分钟到 1 小时');
+        expect(cardTitles()).toEqual(['录像 cut']);
+    });
+
     it('offers no source choice when every record came from the same kind', () => {
         tasks = [record('one', {note: '# 一'}), record('two', {note: '# 二'})];
         mount();
