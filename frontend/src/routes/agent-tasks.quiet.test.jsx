@@ -60,9 +60,9 @@ vi.mock('../app/shared.jsx', async () => {
 
 const {default: AgentTasks} = await import('./agent-tasks.jsx');
 
-const record = (id, {note = '', url = '', seconds = 0, extra = {}} = {}) => ({
+const record = (id, {note = '', url = '', seconds = 0, status = 'completed', extra = {}} = {}) => ({
     task_id: id,
-    status: 'completed',
+    status,
     source_type: url ? 'video_link' : 'video_file',
     source_filename: `${id}.mp4`,
     created_at: '2026-12-03T10:00:00Z',
@@ -119,6 +119,15 @@ describe('a task that only produces a transcript or a download', () => {
         tasks = [record('later', {note: '# 后来写的', extra: {note_declined: true}})];
         mount();
         expect(cardTitles()).toEqual(['录像 later']);
+        expect(screen.queryByTestId('records-quiet')).toBeNull();
+    });
+
+    // A transcript-only task that failed still has something to show: its
+    // problem. Only a finished, clean one is quiet.
+    it('keeps a failed transcript-only task in the list, under 有问题', () => {
+        tasks = [record('broken', {status: 'failed', extra: {note_declined: true, summary_error: '下载失败'}})];
+        mount();
+        expect(cardTitles()).toEqual(['录像 broken']);
         expect(screen.queryByTestId('records-quiet')).toBeNull();
     });
 });

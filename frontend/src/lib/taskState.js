@@ -217,11 +217,15 @@ export const noteCharsOf = (job = {}) => {
 // A task that was never meant to produce a note here: the agent asked for the
 // transcript only (note_declined) or the video only (download_only), and no
 // note was written later. The records page keeps these with the clips read in
-// the conversation, out of its list and counts (owner, 2026-12-03).
+// the conversation, out of its list and counts (owner, 2026-12-03). Only once
+// the task is finished with nothing wrong: a failed or still-running one has a
+// problem or a progress line that must stay visible.
 export const isTranscriptOnlyJob = (job = {}) => {
     const result = job?.result || {};
     if (!(result.note_declined || result.download_only)) return false;
-    return noteCharsOf(job) === 0;
+    if (noteCharsOf(job) !== 0) return false;
+    const kind = taskOutcome(job).kind;
+    return kind === 'done' || kind === 'downloaded';
 };
 
 export const taskOutcome = (job = {}, lang = 'zh') => {
