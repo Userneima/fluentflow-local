@@ -746,16 +746,7 @@ def test_a_lost_first_publish_is_still_followed_when_the_note_is_emptied(monkeyp
     assert seen[-1]["id"] == draft["id"] and seen[-1]["create"] is True and seen[-1]["items"] == []
     assert page and job_store.get_job(task)["result"]["review_page"]["id"] == draft["id"]
 
-    # Same, but the first send never made the page: the draft is dropped.
-    task2 = "review-test-never-made-then-emptied"
-    job_store.upsert_job(task_id=task2, status="completed", result={
-        "summary_markdown": "没有存疑了。\n", "lark_response": EXPORTED, "review_page_draft": {"id": "d" * 12, "key": "e" * 24}})
-    answers.append(rp.urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO(b'{"error":"no such page"}')))
-    assert rp.publish(task2) is None
-    stored = job_store.get_job(task2)["result"]
-    assert not stored.get("review_page_draft") and not stored.get("review_page")
-    assert "没有可核对的存疑" in str(stored.get("review_page_error"))
-
+    assert seen[-1]["rev"] > seen[0]["rev"], "each send carries a later version"
 
 def test_a_note_with_only_a_draft_page_follows_its_edits(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")

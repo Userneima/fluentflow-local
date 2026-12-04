@@ -47,6 +47,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 import threading
 import urllib.error
 import urllib.request
@@ -551,6 +552,9 @@ def _note_title(result: dict[str, Any]) -> str:
 # ── the page ────────────────────────────────────────────────────────────────
 
 
+_last_rev = 0
+
+
 def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[str, Any] | None:
     if not enabled():
         return None
@@ -583,7 +587,7 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
                 return None
             if not built and not known.get("id") and not draft.get("id") and not doubts:
-                _record(task_id, review_page_error=NO_DOUBTS)
+                _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
                 return None
             if doubts and not any(entry.get("audio") for entry in built) and (known.get("id") or draft.get("id")):
                 # Every clip failed while a page with clips is already up: that
@@ -623,6 +627,14 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 f"这篇的存疑片段太多，压到最短还有约 {len(payload) / 1_000_000:.1f} MB，"
                 "超过一次能发的 4.5 MB，这次没发。下次会再试。"))
             return None
+        # When this version was built: the site refuses an earlier one that
+        # reaches it later (a first send still running when the note was
+        # emptied must not bring its clips back; Codex 12-04 round 2 #4). The
+        # publish worker sends one at a time, so this only grows.
+        global _last_rev
+        _last_rev = max(int(time.time() * 1000), _last_rev + 1)
+        body["rev"] = _last_rev
+        payload = json.dumps(body).encode()
         request = urllib.request.Request(
             f"{_base()}/api/publish",
             data=payload,
@@ -637,11 +649,6 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 # Another page already has this id under another key: name a
                 # new one next time rather than asking for this one forever.
                 _record(task_id, review_page_draft=None)
-            if exc.code == 404 and body.get("create") and not built and _site_says(exc, "no such page"):
-                # The note lost its doubts before the page it named was ever
-                # made: there is nothing on the phone to clear.
-                _record(task_id, review_page_draft=None, review_page_error=NO_DOUBTS)
-                return None
             raise
     # `note`: which words the page shows, so a page left behind (an edit
     # saved just before the service stopped, a page from before pages followed
@@ -653,9 +660,6 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     page["sweep"] = bool(cleanup.get("failed") or int(cleanup.get("left") or 0) > 0)
     _record(task_id, review_page=page, review_page_draft=None, review_page_error=notice)
     return page
-
-
-NO_DOUBTS = "这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。"
 
 
 def _site_says(exc: urllib.error.HTTPError, error: str) -> bool:
