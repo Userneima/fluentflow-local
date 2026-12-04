@@ -25,6 +25,14 @@ is, and the editor shows it.
 Nothing here may cost the note or its Feishu export: every failure is recorded
 as `review_page_error` and tried again the next time the note is exported or
 changed.
+
+The page follows the note. Until 2026-12-03 it was only published after an
+export and after a Feishu sync pushed the note up, so a note edited on the page
+or pulled back from Feishu left the phone on the old sentences: the ABF note
+had one doubt left while its page still asked about seven (owner: 「手机端的
+存疑还是不全」). A note that has a page, or was exported to Feishu (only those
+get one, decision 6.115), is published again whenever its words change
+(`_on_result_saved`), after the edits stop.
 """
 
 from __future__ import annotations
@@ -37,6 +45,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -594,6 +603,53 @@ def schedule(task_id: str, result: dict[str, Any] | None = None) -> None:
     if not enabled():
         return
     _WORKER.submit(publish, task_id, result)
+
+
+# The page is edited on every pause in typing, so publishing each save would
+# cut clips for half a sentence. The page follows once the edits stop; an
+# export, a Feishu pull or a rewritten note still publishes at once.
+QUIET_SECONDS = 20.0
+_QUIET: dict[str, threading.Timer] = {}
+_QUIET_LOCK = threading.Lock()
+
+
+def note_changed(task_id: str) -> None:
+    """Publish this note again once it has stopped changing."""
+    with _QUIET_LOCK:
+        running = _QUIET.pop(task_id, None)
+        if running is not None:
+            running.cancel()
+        timer = threading.Timer(QUIET_SECONDS, _while_quiet, args=(task_id,))
+        timer.daemon = True
+        _QUIET[task_id] = timer
+    timer.start()
+
+
+def _while_quiet(task_id: str) -> None:
+    with _QUIET_LOCK:
+        _QUIET.pop(task_id, None)
+    schedule(task_id)
+
+
+def _may_have_page(result: dict[str, Any]) -> bool:
+    """Which notes are allowed a page: one that has it, or one kept in Feishu.
+    A note never exported stays off the site (decision 6.115)."""
+    return bool(result.get("review_page") or result.get("lark_response"))
+
+
+def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
+    from backend.core import test_copy
+
+    old = str((before or {}).get("summary_markdown") or "")
+    new = str((after or {}).get("summary_markdown") or "")
+    if not new.strip() or old == new or not _may_have_page(after or {}):
+        return
+    if not enabled() or test_copy.enabled():
+        return
+    note_changed(task_id)
+
+
+job_store.add_result_listener(_on_result_saved)
 
 
 def schedule_after_export(task_id: str, exported: bool) -> None:

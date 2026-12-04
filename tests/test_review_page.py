@@ -506,3 +506,53 @@ def test_without_a_token_nothing_goes_out(monkeypatch):
 
     assert rp.enabled() is False
     assert rp.publish("whatever", {"summary_markdown": "x"}) is None
+
+
+def test_an_edited_note_is_published_again(monkeypatch):
+    """The page used to follow only exports and Feishu pushes: a note edited on
+    the page left the phone asking about sentences it no longer had (the ABF
+    note, 2026-12-03)."""
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "note_changed", seen.append)
+
+    rp._on_result_saved("with-page", {"summary_markdown": "旧的（存疑）\n"},
+                        {"summary_markdown": "新的一句（存疑）\n", "review_page": {"id": "abc"}})
+    rp._on_result_saved("exported", {"summary_markdown": "旧的\n"},
+                        {"summary_markdown": "新的\n", "lark_response": {"url": "https://feishu.test/d"}})
+
+    assert seen == ["with-page", "exported"]
+
+
+def test_a_note_without_a_page_and_never_exported_is_not_published(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "note_changed", seen.append)
+
+    rp._on_result_saved("private", {"summary_markdown": "旧的\n"}, {"summary_markdown": "新的\n"})
+
+    assert seen == []
+
+
+def test_the_same_note_saved_again_is_not_published(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "note_changed", seen.append)
+
+    same = {"summary_markdown": "一句（存疑）\n", "review_page": {"id": "abc"}}
+    rp._on_result_saved("unchanged", dict(same), dict(same))
+
+    assert seen == []
+
+
+def test_the_page_follows_after_the_edits_stop(monkeypatch):
+    import time
+
+    monkeypatch.setattr(rp, "QUIET_SECONDS", 0.05)
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "schedule", lambda task_id, result=None: seen.append(task_id))
+
+    rp.note_changed("typing")
+    time.sleep(0.2)
+
+    assert seen == ["typing"]
