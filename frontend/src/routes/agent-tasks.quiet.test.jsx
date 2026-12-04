@@ -144,6 +144,35 @@ describe('the source and length choices', () => {
         expect(cardTitles()).toEqual(['录像 douyin']);
     });
 
+    it('keeps a finished download, and a link\'s subtitles, under its platform', () => {
+        // 2026-12-04 review, B5: a download that finished is stored as
+        // `video` (or `transcript_file` for the platform's subtitles), with
+        // the link left in the metadata.
+        const downloaded = (id, sourceType, metadata) => ({
+            ...record(id, {note: `# ${id}`, seconds: 90}),
+            source_type: sourceType,
+            metadata: {display_title: `录像 ${id}`, ...metadata},
+        });
+        tasks = [
+            downloaded('video', 'video', {video_source_url: 'https://v.douyin.com/abc/'}),
+            downloaded('subs', 'transcript_file', {video_source: {source_url: 'https://www.douyin.com/video/9'}}),
+            record('local', {note: '# 本机', seconds: 90}),
+        ];
+        mount();
+        choose('来源', '抖音');
+        expect(cardTitles().sort()).toEqual(['录像 subs', '录像 video']);
+    });
+
+    it('sorts files with no stored source by their extension', () => {
+        tasks = [
+            {...record('clip', {note: '# 视频', seconds: 90}), source_type: undefined, source_filename: 'clip.mp4'},
+            {...record('lesson', {note: '# 字幕', seconds: 90}), source_type: undefined, source_filename: 'lesson.srt'},
+        ];
+        mount();
+        choose('来源', '本机视频或录音');
+        expect(cardTitles()).toEqual(['录像 clip']);
+    });
+
     it('splits by the recording length', () => {
         tasks = [
             record('short', {note: '# 短', seconds: 300}),

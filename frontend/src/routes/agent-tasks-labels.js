@@ -220,6 +220,8 @@ const currentStageDetail = (job, lang) => {
     return lang === 'zh' ? '进度会在这里持续更新，离开本页也不会中断任务。' : 'Progress keeps updating here; leaving this page will not stop the task.';
 };
 
+const isLinkSource = (kind) => ['douyin', 'bilibili', 'youtube', 'link'].includes(kind);
+
 const sourceLabel = (job, lang) => {
     const isZh = lang === 'zh';
     switch (sourceKindOf(job)) {
@@ -386,6 +388,6 @@ export const sizeAndLengthLabel = (job, lang) => {
     const parts = [];
     if (durationSec) parts.push(fmtDuration(durationSec, lang));
     if (sizeMb) parts.push(fmtFileSize(sizeMb));
-    if ((job?.source_type || job?.result?.source || '') === 'video_link') parts.push(sourceLabel(job, lang));
+    if (isLinkSource(sourceKindOf(job))) parts.push(sourceLabel(job, lang));
     return parts.join(' · ');
 };
