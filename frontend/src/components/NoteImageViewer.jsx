@@ -151,7 +151,10 @@ const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose
                             <ChevronLeft className="size-5" strokeWidth={2.15}/>
                         </button>
                     ) : null}
-                    <div ref={stageRef} data-testid="note-image-viewer-stage" onMouseDown={onBackdrop} className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+                    {/* self-stretch: the row centres its items, so without it the
+                        stage is only as tall as its content (the picture is
+                        absolutely placed, so 0px) and nothing ever shows. */}
+                    <div ref={stageRef} data-testid="note-image-viewer-stage" onMouseDown={onBackdrop} className="flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
                         <div className="relative overflow-hidden" style={size ? {width: `${size.width}px`, height: `${size.height}px`} : {width: '100%', height: '100%'}}>
                             <img
                                 ref={imageRef}
