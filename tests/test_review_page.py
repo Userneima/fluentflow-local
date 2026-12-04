@@ -352,7 +352,6 @@ def test_old_clips_the_site_had_to_leave_are_swept_later(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
-    monkeypatch.setattr(rp, "_swept_all", True)
     task = "review-test-sweep"
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
 
@@ -764,10 +763,10 @@ def test_a_note_with_only_a_draft_page_follows_its_edits(monkeypatch):
     assert "review-test-draft-only" in sent, "a page whose first answer was lost is sent again at start"
 
 
-def test_the_first_sweep_after_start_asks_for_every_page(monkeypatch):
+def test_a_page_published_before_cleanups_were_reported_is_swept_once(monkeypatch):
     """Codex 12-04 #5: a publish answered while this machine ran the old code
-    (or the old site) left no flag. The first sweep after start asks for every
-    page; a 404 counts as gone only when the site itself says so."""
+    (or the old site) left no flag. Such a page is asked once, then carries a
+    flag; a 404 counts as gone only when the site itself says so."""
     calls: list[str] = []
     answers: dict[str, object] = {}
 
@@ -781,7 +780,6 @@ def test_the_first_sweep_after_start_asks_for_every_page(monkeypatch):
 
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
-    monkeypatch.setattr(rp, "_swept_all", False)
     monkeypatch.setattr(job_store, "list_review_pages", lambda: [
         ("review-test-unflagged", "u1", "", ""), ("review-test-old-site", "u2", "", "")])
     job_store.upsert_job(task_id="review-test-unflagged", status="completed", result={

@@ -716,11 +716,6 @@ def _sweep_one(task_id: str, every: bool = False) -> None:
         _record(task_id, review_page={**page, "sweep": not done})
 
 
-# A publish answered while this machine ran code from before cleanups were
-# reported (or while the site ran it) left no flag: the first round after the
-# service starts asks for every page (Codex 12-04 #5).
-_swept_all = False
-
 
 def sweep_leftovers() -> None:
     """Ask the site to delete the old clips earlier publishes had to leave.
@@ -728,20 +723,21 @@ def sweep_leftovers() -> None:
     rewriting ``review_page``; a failure stays flagged for the next round."""
     from backend.core import test_copy
 
-    global _swept_all
-
     if not enabled() or test_copy.enabled():
         return
-    every = not _swept_all
-    _swept_all = True
     for task_id, _page_id, _studied, _changed in job_store.list_review_pages():
         job = job_store.get_job(task_id) or {}
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
         page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-        if not page.get("id") or not (page.get("sweep") or every):
+        # A page published by code from before cleanups were reported (or
+        # answered by a site that ran it) has no flag at all: it is asked once,
+        # then carries one (Codex 12-04 #5). Asking every page at each start
+        # would spend the store's monthly listing allowance.
+        unknown = "sweep" not in page
+        if not page.get("id") or not (page.get("sweep") or unknown):
             continue
         try:
-            _sweep_one(task_id, every)
+            _sweep_one(task_id, unknown)
         except Exception as exc:  # noqa: BLE001 - tried again next round
             logger.warning("old clips of the review page of %s not swept: %s", task_id, exc)
             if not page.get("sweep"):
