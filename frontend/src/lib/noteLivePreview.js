@@ -47,12 +47,22 @@ export const parseCrop = (src) => {
 
 // Every screenshot a note cites, in the order it appears: what the enlarged
 // view's previous / next walk through (decision 5.67).
+// An image written inside a code block is an example the editor does not
+// draw, so it is not walked either (2026-12-04 review, A8).
 export const noteImages = (text, context = {}) => {
     const out = [];
-    for (const match of String(text || '').matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
-        const {src} = parseCrop(match[2]);
-        out.push({rawSrc: match[2], src: resolveImageSrc(src, context), alt: match[1], from: match.index});
-    }
+    const lines = String(text || '').split('\n');
+    const info = analyzeLines(lines);
+    let offset = 0;
+    lines.forEach((line, index) => {
+        if (!info[index].code) {
+            for (const match of line.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+                const {src} = parseCrop(match[2]);
+                out.push({rawSrc: match[2], src: resolveImageSrc(src, context), alt: match[1], from: offset + match.index});
+            }
+        }
+        offset += line.length + 1;
+    });
     return out;
 };
 
