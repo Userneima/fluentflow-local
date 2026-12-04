@@ -654,10 +654,13 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     # saved just before the service stopped, a page from before pages followed
     # edits) is found and sent again at the next start (`catch_up`).
     page = {"url": answered["url"], "id": answered["id"], "key": answered["key"], "note": _note_print(note)}
-    cleanup = answered.get("cleanup") if isinstance(answered.get("cleanup"), dict) else {}
+    cleanup = answered.get("cleanup")
     # Old clips the site had to leave (too new to delete safely, or a delete
-    # that failed): `sweep_leftovers` asks again later (C8, 2026-12-04).
-    page["sweep"] = bool(cleanup.get("failed") or int(cleanup.get("left") or 0) > 0)
+    # that failed): `sweep_leftovers` asks again later (C8, 2026-12-04). A
+    # site from before that says nothing; the page is then left unflagged,
+    # and `sweep_leftovers` asks about it once.
+    if isinstance(cleanup, dict):
+        page["sweep"] = bool(cleanup.get("failed") or int(cleanup.get("left") or 0) > 0)
     _record(task_id, review_page=page, review_page_draft=None, review_page_error=notice)
     return page
 

@@ -806,3 +806,16 @@ def test_a_page_published_before_cleanups_were_reported_is_swept_once(monkeypatc
     calls.clear()
     rp.sweep_leftovers()
     assert not calls
+
+
+def test_an_answer_from_a_site_without_cleanup_leaves_the_page_to_be_asked(monkeypatch):
+    """Push review 12-04: a site from before cleanups were reported answers
+    without one; the page must not be taken as swept."""
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", lambda request, timeout=None: FakeAnswer(
+        json.dumps({"url": "https://review.test/n/abc", "id": "abc", "key": "k" * 24}).encode()))
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
+    task = "review-test-old-site-answer"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
+    rp.publish(task)
+    assert "sweep" not in job_store.get_job(task)["result"]["review_page"]
