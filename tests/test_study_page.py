@@ -341,7 +341,7 @@ def test_an_immediate_push_refused_by_the_page_takes_its_value(monkeypatch):
 def test_a_cancel_from_the_page_keeps_the_record_and_its_verdict(monkeypatch):
     task_id, page = _task()
     monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
-    study_record.mark(task_id, studied=True, verdict="good")
+    study_record.mark(task_id, studied=True, verdict="good", changed_at=EARLY)
     record_id = get_job(task_id)["metadata"]["studied"]["record_id"]
 
     study_record.mark(task_id, studied=False, changed_at=SITE, page_id=page)
