@@ -185,3 +185,35 @@ def test_every_key_a_row_reads_is_kept():
     kept = (set(job_store._LIST_RESULT_KEYS) | {key for key in job_store._LIST_RESULT_PARTS if "." not in key}
             | {"transcript_text", "note_from_frames"})
     assert read and read <= kept, read - kept
+
+
+def test_the_part_carries_whether_the_note_was_declined(tmp_path):
+    """The records page keeps a transcript-only task in its own group by
+    reading ``result.note_declined``; the summary is a fixed set of keys, and
+    without this one the group never filled (review, 2026-12-03)."""
+    path = tmp_path / "declined.sqlite"
+    job_store.reset_job_db_cache()
+    job_store.upsert_job(task_id="declined", status="completed", client_id="u", stage="done",
+                         result={"note_declined": True, "summary_chars": 0}, metadata={}, db_path=path)
+    row = next(job for job in job_store.list_job_summaries(limit=None, db_path=path) if job["task_id"] == "declined")
+    assert row["result"]["note_declined"] is True
+
+
+def test_a_part_from_before_the_flag_is_rebuilt_on_open(tmp_path):
+    """A part written before the key existed would keep the gap forever: a
+    task's own save copies its part forward. The first open of this version
+    rebuilds every part once."""
+    path = tmp_path / "old.sqlite"
+    job_store.reset_job_db_cache()
+    job_store.upsert_job(task_id="declined", status="completed", client_id="u", stage="done",
+                         result={"note_declined": True, "summary_chars": 0}, metadata={}, db_path=path)
+    with sqlite3.connect(path) as conn:
+        part = json.loads(conn.execute("SELECT list_result_json FROM jobs").fetchone()[0])
+        part.pop("note_declined")
+        conn.execute("UPDATE jobs SET list_result_json = ?", (json.dumps(part),))
+        conn.execute("PRAGMA user_version = 0")
+        conn.commit()
+    job_store.reset_job_db_cache()
+    job_store.ensure_job_db(path)
+    row = next(job for job in job_store.list_job_summaries(limit=None, db_path=path) if job["task_id"] == "declined")
+    assert row["result"]["note_declined"] is True

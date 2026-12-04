@@ -67,8 +67,12 @@ export const LENGTH_FILTERS = [
     {id: 'long', zh: '1 小时以上', en: 'Over an hour', match: (job) => durationSecondsOf(job) > LONG_MIN_SECONDS},
 ];
 
-const offered = (filters, jobs) => (
-    filters.filter((item) => item.id === 'all' || jobs.some((job) => item.match(job)))
+const offered = (filters, jobs, chosen = 'all') => (
+    filters.filter((item) => (
+        item.id === 'all'
+        || item.id === chosen
+        || jobs.some((job) => item.match(job))
+    ))
 );
 
 // 学完的, one group per course: the course studied last first, and in each the
@@ -162,11 +166,19 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
         if (highlightTaskId) setFilterState('all');
     }, [highlightTaskId]);
     // Where a record came from and how long it is: a look at something now, so
-    // not kept between visits. A choice with no record is not offered.
+    // not kept between visits. A choice with no record is not offered; the one
+    // already chosen stays (its last record may have been deleted or moved to a
+    // group), so the page can always be switched back (review, 2026-12-03).
     const [source, setSource] = useState('all');
     const [length, setLength] = useState('all');
-    const sourceChoices = useMemo(() => offered(SOURCE_FILTERS, mainJobs), [mainJobs]);
-    const lengthChoices = useMemo(() => offered(LENGTH_FILTERS, mainJobs), [mainJobs]);
+    const sourceChoices = useMemo(
+        () => offered(SOURCE_FILTERS, mainJobs, source),
+        [mainJobs, source],
+    );
+    const lengthChoices = useMemo(
+        () => offered(LENGTH_FILTERS, mainJobs, length),
+        [mainJobs, length],
+    );
     const filterCounts = useMemo(() => {
         const counts = {all: mainJobs.length};
         RECORD_FILTERS.forEach((item) => {

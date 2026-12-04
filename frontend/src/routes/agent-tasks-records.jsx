@@ -42,7 +42,7 @@ export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, 
             ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-            {sourceChoices.length > 2 ? (
+            {sourceChoices.length > 2 || source !== 'all' ? (
                 <SelectField
                     id="records-source"
                     label={lang === 'zh' ? '来源' : 'Source'}
@@ -52,7 +52,7 @@ export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, 
                     onChange={setSource}
                 />
             ) : null}
-            {lengthChoices.length > 2 ? (
+            {lengthChoices.length > 2 || length !== 'all' ? (
                 <SelectField
                     id="records-length"
                     label={lang === 'zh' ? '时长' : 'Length'}

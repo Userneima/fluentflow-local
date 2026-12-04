@@ -165,4 +165,22 @@ describe('the source and length choices', () => {
         choose('时长', '15 分钟内');
         expect(cardTitles().sort()).toEqual(['录像 other', '录像 studied']);
     });
+
+    // The chosen kind can lose its last record (deleted, or moved to a group).
+    // The control stays, so the page can be switched back instead of showing an
+    // empty list with nothing to click (review, 2026-12-03).
+    it('keeps a chosen source reachable after its last record goes', () => {
+        tasks = [
+            record('douyin', {note: '# 抖音', url: 'https://www.douyin.com/video/1', seconds: 90}),
+            record('course', {note: '# 课程', url: 'https://www.bilibili.com/video/BV1', seconds: 3600}),
+        ];
+        const view = mount();
+        choose('来源', '抖音');
+        expect(cardTitles()).toEqual(['录像 douyin']);
+        tasks = [record('course', {note: '# 课程', url: 'https://www.bilibili.com/video/BV1', seconds: 3600})];
+        view.rerender(<MemoryRouter initialEntries={['/agent']}><AgentTasks/></MemoryRouter>);
+        expect(screen.getByRole('button', {name: '来源'})).toBeTruthy();
+        choose('来源', '全部来源');
+        expect(cardTitles()).toEqual(['录像 course']);
+    });
 });

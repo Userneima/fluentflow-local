@@ -283,6 +283,15 @@ def ensure_job_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
         )
         conn.commit()
         _fill_list_results(conn)
+        # A key the list part gained (note_declined, 2026-12-03): parts written
+        # before it lack it, and later saves of those tasks would copy the same
+        # gap. Rebuild every part once; ``user_version`` is otherwise unused.
+        if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            conn.execute("UPDATE jobs SET list_result_json = NULL")
+            conn.commit()
+            _fill_list_results(conn)
+            conn.execute("PRAGMA user_version = 1")
+            conn.commit()
     _SCHEMA_READY.add(key)
 
 
@@ -1866,6 +1875,9 @@ def _result_summary(result: Any) -> dict[str, Any] | None:
         "summary_skipped": result.get("summary_skipped"),
         # Only the video was asked for: the card says 已下载, not 笔记没生成.
         "download_only": bool(result.get("download_only")),
+        # The agent asked for the transcript only (``note_declined``): the list
+        # keeps these out of the records above, in their own group.
+        "note_declined": bool(result.get("note_declined")),
         "downloaded_file": result.get("downloaded_file"),
         # Why it was skipped (no_model_key): the card says "add a key", not
         # "skipped", for a task that had no model rather than chose none.
