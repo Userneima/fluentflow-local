@@ -44,6 +44,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 import threading
@@ -561,8 +562,12 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
         return None
     note = str(result.get("summary_markdown") or "")
     doubts = len(marks(note))
+    known = known_page
+    # A first page is named here and kept on the task before it is sent: if the
+    # site makes it but the answer is lost, the retry sends the same id and key
+    # and lands on that page instead of making a second one (C7, 2026-12-04).
+    draft = result.get("review_page_draft") if isinstance(result.get("review_page_draft"), dict) else {}
     with tempfile.TemporaryDirectory() as folder:
-        known = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
         # All clips travel in one JSON body (base64), and Vercel cuts a request
         # at 4.5 MB. A long note with many clips is shortened step by step
         # (halving the cap) rather than failing whole; if even the shortest
@@ -603,6 +608,11 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 # The note dropped its last doubt: the page it already has says
                 # so instead of keeping clips of sentences no longer in the note.
                 body["id"], body["key"] = known["id"], known["key"]
+            else:
+                if not (draft.get("id") and draft.get("key")):
+                    draft = {"id": secrets.token_hex(6), "key": secrets.token_hex(12)}
+                    _record(task_id, review_page_draft=draft)
+                body["id"], body["key"], body["create"] = draft["id"], draft["key"], True
             payload = json.dumps(body).encode()
             if len(payload) <= MAX_BODY_BYTES or clip_seconds <= MIN_CLIP_SECONDS:
                 break
@@ -618,13 +628,24 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
             headers={"content-type": "application/json", "authorization": f"Bearer {_token()}"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=180) as answer:
-            answered = json.loads(answer.read())
+        try:
+            with urllib.request.urlopen(request, timeout=180) as answer:
+                answered = json.loads(answer.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409 and body.get("create"):
+                # Another page already has this id under another key: name a
+                # new one next time rather than asking for this one forever.
+                _record(task_id, review_page_draft=None)
+            raise
     # `note`: which words the page shows, so a page left behind (an edit
     # saved just before the service stopped, a page from before pages followed
     # edits) is found and sent again at the next start (`catch_up`).
     page = {"url": answered["url"], "id": answered["id"], "key": answered["key"], "note": _note_print(note)}
-    _record(task_id, review_page=page, review_page_error=notice)
+    cleanup = answered.get("cleanup") if isinstance(answered.get("cleanup"), dict) else {}
+    # Old clips the site had to leave (too new to delete safely, or a delete
+    # that failed): `sweep_leftovers` asks again later (C8, 2026-12-04).
+    page["sweep"] = bool(cleanup.get("failed") or int(cleanup.get("left") or 0) > 0)
+    _record(task_id, review_page=page, review_page_draft=None, review_page_error=notice)
     return page
 
 
@@ -646,6 +667,55 @@ def publish(task_id: str, result: dict[str, Any] | None = None, runner: Any = No
         logger.warning("review page of %s not published: %s", task_id, exc)
         _record(task_id, review_page_error=f"存疑核对页没发出去（{exc}）。下次导出或改笔记时会再试。")
         return None
+
+
+def _sweep_one(task_id: str) -> None:
+    job = job_store.get_job(task_id) or {}
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
+    if not page.get("sweep") or not page.get("id"):
+        return
+    request = urllib.request.Request(
+        f"{_base()}/api/sweep",
+        data=json.dumps({"id": page["id"]}).encode(),
+        headers={"content-type": "application/json", "authorization": f"Bearer {_token()}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            swept = json.loads(answer.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        swept = {"left": 0, "failed": False}  # the page is gone, and its files with it
+    if int(swept.get("left") or 0) == 0 and not swept.get("failed"):
+        _record(task_id, review_page={**page, "sweep": False})
+
+
+def sweep_leftovers() -> None:
+    """Ask the site to delete the old clips earlier publishes had to leave.
+    Runs on the publish worker, so it never races a publish of the same note
+    rewriting ``review_page``; a failure stays flagged for the next round."""
+    from backend.core import test_copy
+
+    if not enabled() or test_copy.enabled():
+        return
+    for task_id, _page_id, _studied, _changed in job_store.list_review_pages():
+        job = job_store.get_job(task_id) or {}
+        result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
+        if not page.get("sweep"):
+            continue
+        try:
+            _sweep_one(task_id)
+        except Exception as exc:  # noqa: BLE001 - tried again next round
+            logger.warning("old clips of the review page of %s not swept: %s", task_id, exc)
+
+
+def schedule_sweep() -> None:
+    """`sweep_leftovers` on the publish worker, behind any publish queued."""
+    if enabled():
+        _WORKER.submit(sweep_leftovers)
 
 
 def schedule(task_id: str, result: dict[str, Any] | None = None) -> None:

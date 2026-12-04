@@ -257,6 +257,8 @@ def start_watch() -> None:
                 check()
             except Exception as exc:  # noqa: BLE001 - the next look tries again
                 logger.warning("looking for 学完了 on the review page failed: %s", exc)
+            # Same rhythm: old clips a publish had to leave behind (C8).
+            review_page.schedule_sweep()
             time.sleep(CHECK_SECONDS)
 
     threading.Thread(target=loop, name="study-page", daemon=True).start()

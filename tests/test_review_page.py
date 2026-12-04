@@ -297,9 +297,73 @@ def test_publishing_keeps_the_address_it_already_had(monkeypatch):
     second = rp.publish(task, {**job_store.get_job(task)["result"]})
 
     assert first and second
-    assert "id" not in seen[0], "a page that does not exist yet is made, not updated"
+    assert seen[0].get("create") is True, "a page that does not exist yet is made, not updated"
     assert seen[1]["id"] == first["id"] and seen[1]["key"] == first["key"], "the same page is updated"
+    assert not seen[1].get("create")
     assert job_store.get_job(task)["result"]["review_page"]["url"] == first["url"]
+
+
+def test_a_first_publish_whose_answer_is_lost_is_retried_as_the_same_page(monkeypatch):
+    """C7 (2026-12-04 review): the page's id and key are kept on the task
+    before the first send, so a retry after a lost answer updates the page the
+    site already made instead of making a second one."""
+    seen: list[dict] = []
+
+    def lost_then_fine(request, timeout=None):
+        body = json.loads(request.data)
+        seen.append(body)
+        if len(seen) == 1:
+            raise rp.urllib.error.URLError("timed out")
+        return FakeAnswer(json.dumps({"url": f"https://review.test/n/{body['id']}", "id": body["id"], "key": body["key"],
+                                      "cleanup": {"left": 0, "failed": False}}).encode())
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", lost_then_fine)
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
+    task = "review-test-lost-answer"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
+
+    assert rp.publish(task) is None
+    page = rp.publish(task)
+
+    assert page and seen[0]["create"] is True and seen[1]["create"] is True
+    assert (seen[0]["id"], seen[0]["key"]) == (seen[1]["id"], seen[1]["key"])
+    assert page["id"] == seen[0]["id"]
+    stored = job_store.get_job(task)["result"]
+    assert stored["review_page"]["id"] == seen[0]["id"]
+    assert not stored.get("review_page_draft")
+
+
+def test_old_clips_the_site_had_to_leave_are_swept_later(monkeypatch):
+    """C8: a publish that could not clean every old clip says so; the task
+    remembers it and a later sweep finishes the job."""
+    calls: list[tuple[str, dict]] = []
+    sweep_answer = {"left": 0, "failed": False}
+
+    def fake_open(request, timeout=None):
+        body = json.loads(request.data)
+        calls.append((request.full_url, body))
+        if request.full_url.endswith("/api/sweep"):
+            return FakeAnswer(json.dumps(sweep_answer).encode())
+        return FakeAnswer(json.dumps({"url": "https://review.test/n/abc", "id": "abc", "key": "k" * 24,
+                                      "cleanup": {"left": 2, "failed": False}}).encode())
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
+    task = "review-test-sweep"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
+
+    rp.publish(task)
+    assert job_store.get_job(task)["result"]["review_page"]["sweep"] is True
+
+    rp.sweep_leftovers()
+    assert calls[-1][0].endswith("/api/sweep") and calls[-1][1] == {"id": "abc"}
+    assert job_store.get_job(task)["result"]["review_page"]["sweep"] is False
+
+    calls.clear()
+    rp.sweep_leftovers()
+    assert not calls, "nothing left, nothing asked"
 
 
 def test_the_page_takes_the_note_title_and_the_submission_date(monkeypatch):
