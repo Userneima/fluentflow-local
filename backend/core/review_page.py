@@ -555,7 +555,12 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     if not enabled():
         return None
     known_page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-    if not known_page.get("id") and not str((result.get("lark_response") or {}).get("url") or ""):
+    # A first page is named here and kept on the task before it is sent: if the
+    # site makes it but the answer is lost, the retry sends the same id and key
+    # and lands on that page instead of making a second one (C7, 2026-12-04).
+    # Until the site answers, that name is the page this note may have.
+    draft = result.get("review_page_draft") if isinstance(result.get("review_page_draft"), dict) else {}
+    if not known_page.get("id") and not draft.get("id") and not str((result.get("lark_response") or {}).get("url") or ""):
         # A first page only for a note whose Feishu copy exists (decision
         # 6.115): the page's 「去飞书改」 is that document, and a note that never
         # reached Feishu does not leave this machine.
@@ -563,10 +568,6 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     note = str(result.get("summary_markdown") or "")
     doubts = len(marks(note))
     known = known_page
-    # A first page is named here and kept on the task before it is sent: if the
-    # site makes it but the answer is lost, the retry sends the same id and key
-    # and lands on that page instead of making a second one (C7, 2026-12-04).
-    draft = result.get("review_page_draft") if isinstance(result.get("review_page_draft"), dict) else {}
     with tempfile.TemporaryDirectory() as folder:
         # All clips travel in one JSON body (base64), and Vercel cuts a request
         # at 4.5 MB. A long note with many clips is shortened step by step
@@ -581,10 +582,10 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 # changed.
                 _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
                 return None
-            if not built and not known.get("id") and not doubts:
-                _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
+            if not built and not known.get("id") and not draft.get("id") and not doubts:
+                _record(task_id, review_page_error=NO_DOUBTS)
                 return None
-            if doubts and not any(entry.get("audio") for entry in built) and known.get("id"):
+            if doubts and not any(entry.get("audio") for entry in built) and (known.get("id") or draft.get("id")):
                 # Every clip failed while a page with clips is already up: that
                 # looks like the machine, not the note — keep the old page.
                 _record(task_id, review_page_error="这篇的存疑片段这次一段也没切出来，已有的核对页保持原样。下次会再试。")
@@ -636,6 +637,11 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 # Another page already has this id under another key: name a
                 # new one next time rather than asking for this one forever.
                 _record(task_id, review_page_draft=None)
+            if exc.code == 404 and body.get("create") and not built and _site_says(exc, "no such page"):
+                # The note lost its doubts before the page it named was ever
+                # made: there is nothing on the phone to clear.
+                _record(task_id, review_page_draft=None, review_page_error=NO_DOUBTS)
+                return None
             raise
     # `note`: which words the page shows, so a page left behind (an edit
     # saved just before the service stopped, a page from before pages followed
@@ -647,6 +653,19 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
     page["sweep"] = bool(cleanup.get("failed") or int(cleanup.get("left") or 0) > 0)
     _record(task_id, review_page=page, review_page_draft=None, review_page_error=notice)
     return page
+
+
+NO_DOUBTS = "这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。"
+
+
+def _site_says(exc: urllib.error.HTTPError, error: str) -> bool:
+    """Whether a refusal came from the review site itself saying `error`, not
+    from a page the site does not have (an older deploy answers a route it
+    lacks with an HTML 404)."""
+    try:
+        return json.loads(exc.read()).get("error") == error
+    except (ValueError, AttributeError, OSError):
+        return False
 
 
 def publish(task_id: str, result: dict[str, Any] | None = None, runner: Any = None) -> dict[str, Any] | None:
@@ -669,11 +688,11 @@ def publish(task_id: str, result: dict[str, Any] | None = None, runner: Any = No
         return None
 
 
-def _sweep_one(task_id: str) -> None:
+def _sweep_one(task_id: str, every: bool = False) -> None:
     job = job_store.get_job(task_id) or {}
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-    if not page.get("sweep") or not page.get("id"):
+    if not (page.get("sweep") or every) or not page.get("id"):
         return
     request = urllib.request.Request(
         f"{_base()}/api/sweep",
@@ -685,11 +704,18 @@ def _sweep_one(task_id: str) -> None:
         with urllib.request.urlopen(request, timeout=60) as answer:
             swept = json.loads(answer.read())
     except urllib.error.HTTPError as exc:
-        if exc.code != 404:
+        if exc.code != 404 or not _site_says(exc, "not found"):
             raise
         swept = {"left": 0, "failed": False}  # the page is gone, and its files with it
-    if int(swept.get("left") or 0) == 0 and not swept.get("failed"):
-        _record(task_id, review_page={**page, "sweep": False})
+    done = int(swept.get("left") or 0) == 0 and not swept.get("failed")
+    if bool(page.get("sweep")) == done:
+        _record(task_id, review_page={**page, "sweep": not done})
+
+
+# A publish answered while this machine ran code from before cleanups were
+# reported (or while the site ran it) left no flag: the first round after the
+# service starts asks for every page (Codex 12-04 #5).
+_swept_all = False
 
 
 def sweep_leftovers() -> None:
@@ -698,18 +724,24 @@ def sweep_leftovers() -> None:
     rewriting ``review_page``; a failure stays flagged for the next round."""
     from backend.core import test_copy
 
+    global _swept_all
+
     if not enabled() or test_copy.enabled():
         return
+    every = not _swept_all
+    _swept_all = True
     for task_id, _page_id, _studied, _changed in job_store.list_review_pages():
         job = job_store.get_job(task_id) or {}
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
         page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
-        if not page.get("sweep"):
+        if not page.get("id") or not (page.get("sweep") or every):
             continue
         try:
-            _sweep_one(task_id)
+            _sweep_one(task_id, every)
         except Exception as exc:  # noqa: BLE001 - tried again next round
             logger.warning("old clips of the review page of %s not swept: %s", task_id, exc)
+            if not page.get("sweep"):
+                _record(task_id, review_page={**page, "sweep": True})
 
 
 def schedule_sweep() -> None:
@@ -778,7 +810,7 @@ def catch_up() -> int:
 def _may_have_page(result: dict[str, Any]) -> bool:
     """Which notes are allowed a page: one that has it, or one kept in Feishu.
     A note never exported stays off the site (decision 6.115)."""
-    return bool(result.get("review_page") or result.get("lark_response"))
+    return bool(result.get("review_page") or result.get("review_page_draft") or result.get("lark_response"))
 
 
 def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
@@ -788,7 +820,7 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
     new = str((after or {}).get("summary_markdown") or "")
     if old == new or not _may_have_page(after or {}):
         return
-    if not new.strip() and not (after or {}).get("review_page"):
+    if not new.strip() and not ((after or {}).get("review_page") or (after or {}).get("review_page_draft")):
         # An emptied note with a page says so on the page (no doubts left);
         # without a page there is nothing to tell.
         return

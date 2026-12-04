@@ -24,6 +24,7 @@ rather than from the code:
 
 from __future__ import annotations
 
+import io
 import json
 
 import backend.core.review_page as rp
@@ -351,6 +352,7 @@ def test_old_clips_the_site_had_to_leave_are_swept_later(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: ([ready(1)], ""))
+    monkeypatch.setattr(rp, "_swept_all", True)
     task = "review-test-sweep"
     job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "# 一篇\n", "lark_response": EXPORTED})
 
@@ -707,3 +709,111 @@ def test_pages_left_behind_are_sent_at_start(monkeypatch):
 
     assert "review-test-current" not in sent
     assert {"review-test-behind", "review-test-unknown"} <= set(sent)
+
+
+def test_a_lost_first_publish_is_still_followed_when_the_note_is_emptied(monkeypatch):
+    """Codex 12-04 #4: the first send made the page but its answer was lost;
+    the note then lost every doubt. The page named on the task must still be
+    told (an empty list), or it keeps asking about sentences no longer there.
+    The site answering that no such page exists means it was never made."""
+    seen: list[dict] = []
+    answers: list = [rp.urllib.error.URLError("timed out")]
+
+    def fake_open(request, timeout=None):
+        body = json.loads(request.data)
+        seen.append(body)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    built: list[list[dict]] = [[ready(1)]]
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(rp, "items", lambda task_id, result, workdir, clip_seconds=rp.MAX_CLIP_SECONDS: (built[0], ""))
+    task = "review-test-lost-then-emptied"
+    job_store.upsert_job(task_id=task, status="completed", result={"summary_markdown": "一处（存疑）。\n", "lark_response": EXPORTED})
+    assert rp.publish(task) is None
+    draft = job_store.get_job(task)["result"]["review_page_draft"]
+
+    # The note is emptied: no doubts, nothing to cut.
+    built[0] = []
+    rp._record(task, summary_markdown="没有存疑了。\n")
+    answers.append(FakeAnswer(json.dumps({"url": "https://review.test/n/x", "id": draft["id"], "key": draft["key"],
+                                          "cleanup": {"left": 0, "failed": False}}).encode()))
+    page = rp.publish(task)
+
+    assert seen[-1]["id"] == draft["id"] and seen[-1]["create"] is True and seen[-1]["items"] == []
+    assert page and job_store.get_job(task)["result"]["review_page"]["id"] == draft["id"]
+
+    # Same, but the first send never made the page: the draft is dropped.
+    task2 = "review-test-never-made-then-emptied"
+    job_store.upsert_job(task_id=task2, status="completed", result={
+        "summary_markdown": "没有存疑了。\n", "lark_response": EXPORTED, "review_page_draft": {"id": "d" * 12, "key": "e" * 24}})
+    answers.append(rp.urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO(b'{"error":"no such page"}')))
+    assert rp.publish(task2) is None
+    stored = job_store.get_job(task2)["result"]
+    assert not stored.get("review_page_draft") and not stored.get("review_page")
+    assert "没有可核对的存疑" in str(stored.get("review_page_error"))
+
+
+def test_a_note_with_only_a_draft_page_follows_its_edits(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    seen: list[str] = []
+    monkeypatch.setattr(rp, "note_changed", seen.append)
+    rp._on_result_saved("drafted", {"summary_markdown": "一处（存疑）。\n"},
+                        {"summary_markdown": "", "review_page_draft": {"id": "abc", "key": "k"}})
+    assert seen == ["drafted"]
+
+    job_store.upsert_job(task_id="review-test-draft-only", status="completed", result={
+        "summary_markdown": "一处（存疑）。\n", "review_page_draft": {"id": "f" * 12, "key": "k"}})
+    sent: list[str] = []
+    monkeypatch.setattr(rp, "schedule", lambda task_id, result=None: sent.append(task_id))
+    rp.catch_up()
+    assert "review-test-draft-only" in sent, "a page whose first answer was lost is sent again at start"
+
+
+def test_the_first_sweep_after_start_asks_for_every_page(monkeypatch):
+    """Codex 12-04 #5: a publish answered while this machine ran the old code
+    (or the old site) left no flag. The first sweep after start asks for every
+    page; a 404 counts as gone only when the site itself says so."""
+    calls: list[str] = []
+    answers: dict[str, object] = {}
+
+    def fake_open(request, timeout=None):
+        page_id = json.loads(request.data)["id"]
+        calls.append(page_id)
+        answer = answers[page_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(rp, "_swept_all", False)
+    monkeypatch.setattr(job_store, "list_review_pages", lambda: [
+        ("review-test-unflagged", "u1", "", ""), ("review-test-old-site", "u2", "", "")])
+    job_store.upsert_job(task_id="review-test-unflagged", status="completed", result={
+        "summary_markdown": "x", "review_page": {"id": "u1", "key": "k", "url": "u"}})
+    job_store.upsert_job(task_id="review-test-old-site", status="completed", result={
+        "summary_markdown": "x", "review_page": {"id": "u2", "key": "k", "url": "u"}})
+    answers["u1"] = FakeAnswer(b'{"left": 1, "failed": false}')
+    answers["u2"] = rp.urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO(b"<html>404</html>"))
+
+    rp.sweep_leftovers()
+
+    assert sorted(calls) == ["u1", "u2"]
+    assert job_store.get_job("review-test-unflagged")["result"]["review_page"]["sweep"] is True
+    assert job_store.get_job("review-test-old-site")["result"]["review_page"]["sweep"] is True, \
+        "a 404 that is not the site saying 'not found' does not count as swept"
+
+    answers["u1"] = FakeAnswer(b'{"left": 0, "failed": false}')
+    answers["u2"] = rp.urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO(b'{"error":"not found"}'))
+    calls.clear()
+    rp.sweep_leftovers()
+    assert sorted(calls) == ["u1", "u2"]
+    assert job_store.get_job("review-test-unflagged")["result"]["review_page"]["sweep"] is False
+    assert job_store.get_job("review-test-old-site")["result"]["review_page"]["sweep"] is False
+    calls.clear()
+    rp.sweep_leftovers()
+    assert not calls
