@@ -260,3 +260,25 @@ def test_a_subtitle_file_in_utf16_without_its_mark_says_it_may_be_the_encoding(c
 
     job = job_store.get_job(task_id)
     assert job["status"] == "failed" and "UTF-16" in job["error_reason"]
+
+
+def test_a_subtitle_submitted_for_its_transcript_only_says_so(client, pdfs, tmp_path):
+    """The records page keeps transcript-only tasks in their own group by
+    ``note_declined``; a subtitle never carried it (2026-12-04 review, B7)."""
+    srt = _srt(tmp_path)
+    task_id = _submit(client, srt, options={"intelligence": "fluentflow", "skip_summary": "true"})
+
+    result = job_store.get_job(task_id)["result"]
+    assert result["summary_skipped"] is True
+    assert result["note_declined"] is True
+
+
+def test_a_pasted_transcript_submitted_for_itself_only_says_so(client):
+    r = client.post("/agent/v1/tasks", headers=_HEADERS, json={
+        "transcript_text": "误差平方和越小，拟合越好。", "title": "一段话", "wait": True,
+        "options": {"intelligence": "fluentflow", "skip_summary": "true"},
+    })
+    assert r.status_code == 200, r.text
+
+    result = job_store.get_job(r.json()["task_id"])["result"]
+    assert result["summary_skipped"] is True and result["note_declined"] is True

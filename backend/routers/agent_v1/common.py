@@ -208,7 +208,9 @@ async def _write_transcript_task(
             result[key] = value
     summary_status = "skipped"
     if skip_summary:
-        result.update({"summary_skipped": True, "summary_status": "skipped"})
+        # The same mark a recording gets for skip_summary (media_job;
+        # 2026-12-04 review, B7).
+        result.update({"summary_skipped": True, "summary_status": "skipped", "note_declined": True})
     else:
         kwargs = local_ai_kwargs(
             deepseek_api_key=payload.get("deepseek_api_key"),

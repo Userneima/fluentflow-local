@@ -363,6 +363,10 @@ async def _write_transcript_note(
             ),
         )
         result = result_for_transcript_only(base_result)
+        # Asked for no note here (skip_summary), as a recording marks it
+        # (media_job): the records page groups it with the transcript-only
+        # tasks (2026-12-04 review, B7).
+        result["note_declined"] = True
         result = _attach_result_artifacts(task_id_value, result, **artifact_parts)
         _store(
             result,
