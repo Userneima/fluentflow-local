@@ -1,4 +1,4 @@
-"""Each concept is decided in one place (AGENTS.md, "Where things are decided").
+"""Each concept is decided in one place (docs/where-things-are-decided.md).
 
 Requirements (owner, 2026-10-25, docs/方案/2026-10-25-让agent改得对的架构整理.md):
 
@@ -77,12 +77,11 @@ def _compares_note_status_with_pending(source: str, tree: ast.AST) -> list[int]:
 
 
 def test_every_file_the_map_names_exists():
-    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    section = text.split("## Where things are decided", 1)[1].split("\n## ", 1)[0]
-    named = re.findall(r"`((?:backend|frontend|scripts|agent|tests)/[^`]+)`", section)
+    text = (ROOT / "docs" / "where-things-are-decided.md").read_text(encoding="utf-8")
+    named = re.findall(r"`((?:backend|frontend|scripts|agent|tests)/[^`]+)`", text)
     assert len(named) >= 10, "the map lost its entries"
     missing = [path for path in named if not (ROOT / path).exists()]
-    assert not missing, f"AGENTS.md names files that do not exist: {missing}"
+    assert not missing, f"docs/where-things-are-decided.md names files that do not exist: {missing}"
 
 
 def test_only_task_activity_judges_whether_a_task_is_busy():
@@ -100,7 +99,7 @@ def test_only_task_activity_judges_whether_a_task_is_busy():
             ]
     assert not found, (
         "Ask backend/core/task_activity.py whether a task is busy instead of reading "
-        "the cut's or the note's state (AGENTS.md, 'Where things are decided'):\n" + "\n".join(found)
+        "the cut's or the note's state (docs/where-things-are-decided.md):\n" + "\n".join(found)
     )
 
 
