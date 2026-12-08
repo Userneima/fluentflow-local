@@ -77,6 +77,10 @@ def _provider_api_key(provider: str, api_key: str | None = None) -> str:
         "",
     )
     key = (api_key or env_key).strip()
+    if not key and fake_model.enabled():
+        # The fake model answers before anything is sent, so a test copy
+        # with no key still writes its note (decision 8.37).
+        return "fake-model-no-key"
     if not key:
         raise ValueError(f"{env_name} 未设置：请在 .env 中配置或在设置页填写 API Key。")
     return key
