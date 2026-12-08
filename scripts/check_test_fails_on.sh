@@ -19,7 +19,8 @@
 # 2 they could not even be loaded there (a missing module or name), which only
 # shows the baseline lacks a name, not that its behaviour was wrong: for a
 # behaviour fix, run a small probe on <commit> instead and compare its output;
-# 3 no test ran (interrupted, killed, nothing collected, vitest found no file);
+# 3 no test ran (interrupted, killed, nothing collected, an error before the
+# test body, everything skipped, vitest found no file or no test in it);
 # 64 wrong arguments or a path through a link.
 set -euo pipefail
 
@@ -64,25 +65,37 @@ trap cleanup EXIT
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/check-test-fails.XXXXXXXX")"
 git -C "$HERE" worktree add --detach --quiet "$WORK/tree" "$COMMIT"
 "$SCRIPTS/dev_env.sh" "$WORK/tree" >/dev/null
+# Vitest writes its results cache into node_modules; give the worktree its own
+# folder of links so that lands here, not in the main checkout's.
+"$SCRIPTS/link_node_modules.sh" "$WORK/tree/node_modules" "$WORK/tree"
 
 # Copy <file> from this checkout to the same place in the temporary worktree,
-# refusing any path that would leave it: absolute, "..", or through a link.
+# refusing any path that could leave it: absolute or with "..", a link at any
+# level, a level that is not a folder, or a target that is not a plain file
+# (cp onto a folder would write inside it, through whatever it holds).
 copy_in() { # <file>
-	local file="$1" part path="$WORK/tree"
+	local file="$1" part path="$WORK/tree" i
 	[[ -f "$HERE/$file" ]] || { echo "找不到 $file" >&2; exit 64; }
 	if [[ "$file" == /* || "/$file/" == */../* ]]; then
 		echo "$file 要写成检出里的相对路径，不能带 .." >&2
 		exit 64
 	fi
 	IFS=/ read -r -a parts <<<"$file"
-	for part in "${parts[@]}"; do
+	for ((i = 0; i < ${#parts[@]}; i++)); do
+		part="${parts[$i]}"
 		path="$path/$part"
 		if [[ -L "$path" ]]; then
 			echo "$file 经过临时工作树里的软链（${path#"$WORK/tree/"}），会写到工作树外面，不复制" >&2
 			exit 64
 		fi
+		[[ -e "$path" ]] || continue
+		if ((i < ${#parts[@]} - 1)) && [[ ! -d "$path" ]] || ((i == ${#parts[@]} - 1)) && [[ ! -f "$path" ]]; then
+			echo "$file 在旧提交里是另一种东西（${path#"$WORK/tree/"} 不是$( ((i < ${#parts[@]} - 1)) && echo 文件夹 || echo 普通文件)），不复制" >&2
+			exit 64
+		fi
 	done
 	mkdir -p "$WORK/tree/$(dirname "$file")"
+	rm -f "$WORK/tree/$file"
 	cp "$HERE/$file" "$WORK/tree/$file"
 }
 
@@ -111,14 +124,19 @@ if [[ ${#PY[@]} -gt 0 ]]; then
 	code=$?
 	set -e
 	cat "$py_out" >>"$WORK/out.txt"
-	# pytest: 0 passed, 1 tests failed, 2 collection error or interrupted,
-	# 3 internal error, 4 usage, 5 nothing collected; anything else, killed.
-	if [[ $code -eq 0 ]]; then
-		results+=(passed)
-	elif grep -qE "^E +(ImportError|ModuleNotFoundError|AttributeError|NameError)" "$py_out"; then
+	# pytest's summary line ("1 failed, 2 passed in 0.12s"). A test counts as
+	# failed only when it ran: an error (collection, a fixture that raised
+	# before the body) means it did not, and so does a run that only skipped.
+	summary="$(grep -E "[0-9]+ (passed|failed|errors?|skipped|xfailed|xpassed|deselected)" "$py_out" | grep -E " in [0-9.]+s" | tail -n 1 || true)"
+	has() { [[ "$summary" =~ (^|[^0-9])[0-9]+\ $1 ]]; }
+	if grep -qE "^E +(ImportError|ModuleNotFoundError|AttributeError|NameError)" "$py_out"; then
 		results+=(unloaded)
-	elif [[ $code -eq 1 ]]; then
+	elif has "errors?"; then
+		results+=(norun)
+	elif [[ $code -eq 1 ]] && has failed; then
 		results+=(failed)
+	elif [[ $code -eq 0 ]] && has passed; then
+		results+=(passed)
 	else
 		results+=(norun)
 	fi
@@ -132,9 +150,11 @@ if [[ ${#JS[@]} -gt 0 ]]; then
 	cat "$js_out" >>"$WORK/out.txt"
 	if grep -q "Failed to load\|Cannot find module\|does not provide an export" "$js_out"; then
 		results+=(unloaded)
-	elif [[ $code -ne 0 ]] && grep -qE "Test Files .*[0-9]+ failed" "$js_out"; then
+	elif [[ $code -ne 0 ]] && grep -qE "^ *Tests +.*[0-9]+ failed" "$js_out"; then
+		# A test ran and failed ("Tests  1 failed"); a file that threw before
+		# any test shows "Test Files  1 failed" with "Tests  no tests".
 		results+=(failed)
-	elif [[ $code -eq 0 ]] && grep -qE "Test Files .*[0-9]+ passed" "$js_out"; then
+	elif [[ $code -eq 0 ]] && grep -qE "^ *Tests +.*[0-9]+ passed" "$js_out"; then
 		results+=(passed)
 	else
 		results+=(norun)
