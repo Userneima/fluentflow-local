@@ -41,7 +41,11 @@ WIN_HELPER = ROOT / "launchers" / "windows" / "fluentflow-env.ps1"
 REGISTRY = ROOT / "launchers" / "data-folder-contents.txt"
 POSIX = sys.platform != "win32"
 _BASHES = sorted({b for b in ("/bin/bash", "/opt/homebrew/bin/bash", "/usr/local/bin/bash", shutil.which("bash")) if b and os.path.isfile(b)})
-_POWERSHELL = shutil.which("powershell") if sys.platform == "win32" else None
+# Windows PowerShell on Windows; elsewhere PowerShell 7 (`brew install powershell`)
+# runs the helpers whose answers do not depend on Windows paths and drives.
+_POWERSHELL = shutil.which("powershell") if sys.platform == "win32" else shutil.which("pwsh")
+windows_powershell = pytest.mark.skipif(sys.platform != "win32" or not _POWERSHELL,
+                                        reason="Windows paths and drives, run by Windows PowerShell")
 
 
 def _read(path: Path) -> str:
@@ -196,7 +200,7 @@ def _powershell(script: str, env: dict | None = None) -> subprocess.CompletedPro
                           capture_output=True, text=True, encoding="utf-8", env={**base, **(env or {})})
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@windows_powershell
 def test_the_windows_helpers_place_settings_where_the_service_does(tmp_path):
     repo, home, other = tmp_path / "app", tmp_path / "home", tmp_path / "elsewhere"
     repo.mkdir()
@@ -219,9 +223,9 @@ def test_the_windows_helpers_place_settings_where_the_service_does(tmp_path):
         assert result.stdout.strip().lower() == expected.replace("/", "\\").lower(), line
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 @pytest.mark.parametrize(("raw", "expected"), [
-    (b"\xef\xbb\xbfFLUENTFLOW_DATA_DIR=data\r\n", "inside"),
+    pytest.param(b"\xef\xbb\xbfFLUENTFLOW_DATA_DIR=data\r\n", "inside", marks=windows_powershell),
     (b"FLUENTFLOW_DATA_DIR='C:\\\xff\xfe\\data'\r\n", "unsure"),  # read as U+FFFD
 ])
 def test_the_windows_helpers_read_the_file_as_the_service_does(tmp_path, raw, expected):
@@ -248,7 +252,7 @@ def _install_root_script() -> str:
         parts.append(function)
     return "\n".join(parts)
 
-@pytest.mark.skipif(not _POWERSHELL, reason="install.ps1, run by Windows PowerShell")
+@windows_powershell
 @pytest.mark.parametrize("asked", ["{tmp}\\FF\\", "{tmp}\\FF", "$env:FF_TEST_BASE\\FF", "%FF_TEST_BASE%\\FF", "FF\\"])
 def test_the_install_folder_is_absolute_without_a_trailing_separator(tmp_path, asked):
     script = f"Set-Location '{tmp_path}'; {_install_root_script()}\nGet-FluentFlowInstallRoot '{asked.format(tmp=tmp_path)}'"
@@ -257,7 +261,7 @@ def test_the_install_folder_is_absolute_without_a_trailing_separator(tmp_path, a
     assert result.stdout.strip().lower() == str(tmp_path / "FF").lower()
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="install.ps1, run by Windows PowerShell")
+@windows_powershell
 def test_a_drive_root_is_not_an_install_folder():
     result = _powershell(f"{_install_root_script()}\nGet-FluentFlowInstallRoot 'D:\\'")
     assert result.returncode != 0
@@ -883,7 +887,7 @@ def _win_helper_script(*needs: str) -> str:
         assert function, f"{name} missing from fluentflow-env.ps1"
         parts.append(function)
     return "\n".join(parts)
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@windows_powershell
 def test_a_moved_folder_points_its_env_at_itself_again(tmp_path):
     """The whole FluentFlow folder moved to another drive: .env still names the
     old place, and the service would start on an empty data folder. The folder
@@ -920,7 +924,7 @@ def test_a_moved_folder_points_its_env_at_itself_again(tmp_path):
     assert "FLUENTFLOW_HOME" in lines["changed"] and "FLUENTFLOW_DATA_DIR" in lines["changed"]
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_a_folder_still_in_its_old_place_is_left_alone(tmp_path):
     """The old place still holds an install the user keeps: its data is not this
     copy's to take over."""
@@ -943,7 +947,7 @@ def test_a_folder_still_in_its_old_place_is_left_alone(tmp_path):
     assert f"home={old}".lower() in result.stdout.lower()
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_the_folder_lines_follow_fluentflow_home(tmp_path):
     """A one-folder install writes its data, models and caches under
     ${FLUENTFLOW_HOME}, so the repair above moves them all; an older layout's
@@ -974,7 +978,7 @@ def test_the_folder_lines_follow_fluentflow_home(tmp_path):
     assert str(tmp_path / "Roaming" / "FluentFlow" / "cache" / "uv") in legacy_text
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@windows_powershell
 def test_a_junction_before_a_dotdot_lands_where_the_system_puts_it(tmp_path):
     """A data folder written as a junction, then .., then data: the system
     follows the junction and backs up from its target, so the setup must place
@@ -995,7 +999,7 @@ def test_a_junction_before_a_dotdot_lands_where_the_system_puts_it(tmp_path):
     assert f"path={tmp_path / 'outside' / 'data'}".lower() in result.stdout.lower(), result.stdout
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows uninstaller, run by Windows PowerShell")
+@windows_powershell
 def test_the_uninstaller_asks_the_code_for_a_chinese_data_folder(tmp_path):
     """The uninstaller asks the code where the data lives. Python's output was
     read in the system code page, so a Chinese path came back wrong (or, on an
@@ -1266,7 +1270,7 @@ def test_unregistering_uses_the_user_scope_when_that_is_where_it_was(tmp_path):
     assert "mcp remove --scope user" in calls.read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_a_folder_on_a_drive_that_is_not_there_is_not_a_move(tmp_path):
     """A folder can be missing because the disk or share holding it is
     unplugged. Repointing .env then would abandon the data on it the moment it
@@ -1293,7 +1297,7 @@ def test_a_folder_on_a_drive_that_is_not_there_is_not_a_move(tmp_path):
     assert "is not available right now" in result.stdout
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@windows_powershell
 def test_the_env_file_is_never_seen_half_written(tmp_path):
     """Set-FluentFlowEnvLine used to truncate the file and write it again: a
     launcher or a service starting at that moment read an empty .env and ran on
@@ -1341,7 +1345,7 @@ def test_the_env_file_is_never_seen_half_written(tmp_path):
     assert env_file.read_bytes().decode("utf-8") in (old, new)
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_the_old_version_marker_is_written_before_the_move(tmp_path):
     """Losing power between the two moves must leave a marker that names where
     the copy went, or the next run installs fresh over the settings."""
@@ -1360,7 +1364,7 @@ def test_the_old_version_marker_is_written_before_the_move(tmp_path):
     assert "before=False" in result.stdout and "after=True" in result.stdout, result.stdout
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_the_updating_marker_is_created_and_removed(tmp_path):
     root = tmp_path / "FluentFlow"
     (root / "app").mkdir(parents=True)
@@ -1523,7 +1527,7 @@ def test_a_downloaded_update_leaves_no_temporary_folder(tmp_path):
     assert left == [], (left, result.stdout + result.stderr)
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_the_windows_parser_reads_the_real_entry_shape(tmp_path):
     """`claude mcp get` on Windows prints Command: with the interpreter and Args:
     with the script alone; a folder with a space must not be cut (2026-11-27)."""
@@ -1547,7 +1551,7 @@ foreach ($c in $cases) { "got=" + (Get-FluentFlowEntryScript $c[0]); "want=" + $
         assert got.lower() == want.lower(), (got, want, result.stdout)
 
 
-@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by Windows PowerShell")
+@pytest.mark.skipif(not _POWERSHELL, reason="the Windows helpers, run by PowerShell")
 def test_only_one_of_several_updates_gets_the_marker_on_windows(tmp_path):
     root = tmp_path / "FluentFlow"
     (root / "app").mkdir(parents=True)

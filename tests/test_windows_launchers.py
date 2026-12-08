@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -104,7 +105,12 @@ def test_the_service_starts_in_python_utf8_mode():
     assert '$env:PYTHONUTF8 = "1"' in launcher[: launcher.index("check_local_readiness.py")]
 
 
-@pytest.mark.skipif(shutil.which("powershell") is None, reason="needs Windows PowerShell to parse the scripts")
+# Windows PowerShell on Windows; PowerShell 7 elsewhere (`brew install powershell`
+# on a Mac, scripts/check_powershell.sh), whose parser reads the same language.
+_POWERSHELL = shutil.which("powershell") if sys.platform == "win32" else shutil.which("pwsh")
+
+
+@pytest.mark.skipif(_POWERSHELL is None, reason="needs PowerShell to parse the scripts")
 def test_every_powershell_script_parses():
     """CI cannot run these scripts. On a machine that can, PowerShell's own
     parser catches what reading them does not, such as a quote that ends a
@@ -113,11 +119,11 @@ def test_every_powershell_script_parses():
     check = (
         "$errors = $null; "
         "[System.Management.Automation.Language.Parser]::ParseFile($env:FFPARSE_SCRIPT, [ref]$null, [ref]$errors) | Out-Null; "
-        "$errors | ForEach-Object { $_.Message }"
+        "$errors | ForEach-Object { 'line ' + $_.Extent.StartLineNumber + ': ' + $_.Message }"
     )
     for script in scripts:
         done = subprocess.run(
-            [shutil.which("powershell"), "-NoProfile", "-NonInteractive", "-Command", check],
+            [_POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", check],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
             env={**os.environ, "FFPARSE_SCRIPT": str(script)},
         )
