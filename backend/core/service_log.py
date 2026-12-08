@@ -3,8 +3,9 @@
 The launchers send the service's output to ``local.log``. Uvicorn's request
 lines and FluentFlow's own warnings carried no time, so a slow step could not
 be lined up with what else ran on the machine then (decision 8.38). Uvicorn
-sets up its logging before it loads the app, so ``stamp_times`` runs when the
-service starts and wraps whatever formatters are there.
+sets up its logging before it loads the app, so ``stamp_times`` runs first
+thing when ``backend.local_main`` is loaded and wraps whatever formatters are
+there. Every line of a record gets the time, a traceback's too.
 """
 
 from __future__ import annotations
@@ -15,14 +16,15 @@ _STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class _Stamped(logging.Formatter):
-    """The wrapped formatter's line, with the local time in front."""
+    """The wrapped formatter's lines, each with the local time in front."""
 
     def __init__(self, inner: logging.Formatter | None) -> None:
         super().__init__()
         self.inner = inner or logging.Formatter("%(levelname)s: %(message)s")
 
     def format(self, record: logging.LogRecord) -> str:
-        return f"{self.formatTime(record, _STAMP_FORMAT)} {self.inner.format(record)}"
+        stamp = self.formatTime(record, _STAMP_FORMAT)
+        return "\n".join(f"{stamp} {line}" for line in self.inner.format(record).split("\n"))
 
 
 def _stamp(handler: logging.Handler) -> None:

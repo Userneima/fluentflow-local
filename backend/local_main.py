@@ -22,9 +22,14 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 
-from backend.core import hf_endpoint, onnx_quiet
-from backend.core.local_config import load_project_env
-from backend.core.runtime_paths import pin_running_paths, put_bundled_tools_on_path
+from backend.core import service_log
+
+# The time in front of every log line, before anything below can log.
+service_log.stamp_times()
+
+from backend.core import hf_endpoint, onnx_quiet  # noqa: E402
+from backend.core.local_config import load_project_env  # noqa: E402
+from backend.core.runtime_paths import pin_running_paths, put_bundled_tools_on_path  # noqa: E402
 
 # Load repository-local configuration before modules freeze default DB/event paths.
 load_project_env()
@@ -62,7 +67,7 @@ hf_endpoint.apply_at_startup()
 onnx_quiet.quiet()
 
 from backend.core.app_factory import create_app
-from backend.core import claude_code_note, service_log, task_steps, task_stop, test_copy, visual_note_channel  # noqa: E402
+from backend.core import claude_code_note, task_steps, task_stop, test_copy, visual_note_channel  # noqa: E402
 from backend.core.event_context import event_metadata  # noqa: E402
 from backend.core.event_logger import log_event  # noqa: E402
 from backend.core.claude_code_note import stop_running_notes
@@ -434,8 +439,6 @@ def create_local_app() -> FastAPI:
 
 
 app = create_local_app()
-# Uvicorn has set up its logging by the time it imports this module.
-service_log.stamp_times()
 
 
 if __name__ == "__main__":
