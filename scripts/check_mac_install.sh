@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Run the macOS install, a failed update, an update and the uninstall in a
+# sandbox, without touching the real installation: everything runs under
+# `env -i` with its own HOME and CODEX_HOME (so the Claude Code, Codex and
+# OpenCode registrations land in the sandbox), on its own port, from release
+# folders made here with `git archive`, without the speech model or the desktop
+# icon. At the end it says which steps held and what the uninstall left behind.
+#
+#   scripts/check_mac_install.sh [--from <ref>] [--to <ref>] [--port <port>] [--keep]
+#
+#   --from   the release installed first (default: the latest tag before --to)
+#   --to     the release updated to (default: HEAD; committed code only). When
+#            its VERSION is not newer than --from's, the sandbox copy gets
+#            <from version>.1 so the installer sees an update.
+#   --port   the sandbox service's port (default 8019; never 8000)
+#   --keep   leave the sandbox folder for a look afterwards
+#
+# The failed update points the package index at an address nothing answers
+# (PIP_INDEX_URL=http://127.0.0.1:9/simple), as the 2026-11-25 check did.
+# The first install downloads Python packages (about 1.4 GB, into the sandbox)
+# and takes a few minutes. Needs node_modules (scripts/dev_env.sh) to build
+# the page once; both releases are given that build.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+FROM=""
+TO="HEAD"
+PORT=8019
+KEEP=0
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--from) FROM="$2"; shift 2 ;;
+	--to) TO="$2"; shift 2 ;;
+	--port) PORT="$2"; shift 2 ;;
+	--keep) KEEP=1; shift ;;
+	*) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
+	esac
+done
+[[ "$PORT" =~ ^[0-9]+$ && "$PORT" != 8000 ]] || { echo "端口要是 8000 以外的数字" >&2; exit 64; }
+TO_COMMIT="$(git -C "$ROOT" rev-parse --verify "${TO}^{commit}")"
+[[ -n "$FROM" ]] || FROM="$(git -C "$ROOT" describe --tags --abbrev=0 "$TO_COMMIT")"
+FROM_COMMIT="$(git -C "$ROOT" rev-parse --verify "${FROM}^{commit}")"
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1; then
+	echo "端口 ${PORT} 已被占用，换一个：--port <端口>" >&2
+	exit 1
+fi
+
+SANDBOX=""
+H=""
+cleanup() {
+	[[ -n "$SANDBOX" ]] || return 0
+	# Whatever still runs from the sandbox (a service left by a failed step).
+	local pids
+	pids="$(pgrep -f "${SANDBOX}/" 2>/dev/null || true)"
+	[[ -z "$pids" ]] || kill $pids 2>/dev/null || true
+	if [[ "$KEEP" -eq 1 ]]; then
+		echo "沙箱留在：${SANDBOX}"
+	else
+		chmod -R u+w "$SANDBOX" 2>/dev/null || true
+		rm -rf "$SANDBOX"
+	fi
+}
+trap cleanup EXIT
+
+# The real path (/var is a link to /private/var on macOS): the installer
+# records real paths, and the uninstaller compares them with this one.
+SANDBOX="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/fluentflow-install-check.XXXXXXXX")" && pwd -P)"
+H="${SANDBOX}/home"
+DIR="${H}/fluentflow-local"
+mkdir -p "$H" "${SANDBOX}/tmp" "${SANDBOX}/logs" "${SANDBOX}/bin"
+
+# The agents' command lines (and node, which claude runs on), and nothing else
+# from this machine's PATH, so the installer finds its own Python and tools.
+for tool in claude codex opencode node; do
+	found="$(command -v "$tool" 2>/dev/null || true)"
+	[[ -n "$found" ]] && ln -s "$found" "${SANDBOX}/bin/${tool}"
+done
+SANDBOX_PATH="${SANDBOX}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+echo "沙箱：${SANDBOX}，端口 ${PORT}"
+echo "构建界面…"
+[[ -d "${ROOT}/node_modules" ]] || "${ROOT}/scripts/dev_env.sh" "$ROOT" >/dev/null
+(cd "$ROOT" && node scripts/write_frontend_config.js >/dev/null &&
+	npx vite build --config vite.local.config.mjs --outDir "${SANDBOX}/ui" --emptyOutDir --logLevel warn) \
+	>"${SANDBOX}/logs/ui.log" 2>&1 || { tail -20 "${SANDBOX}/logs/ui.log"; exit 1; }
+
+release() { # <commit> <folder> [<version>]
+	mkdir -p "$2"
+	git -C "$ROOT" archive "$1" | tar -x -C "$2"
+	[[ -z "${3:-}" ]] || printf '%s\n' "$3" >"$2/VERSION"
+	cp -R "${SANDBOX}/ui" "$2/frontend/dist-local"
+	cp "$2/VERSION" "$2/frontend/dist-local/.release-version"
+}
+FROM_V="$(git -C "$ROOT" show "${FROM_COMMIT}:VERSION" | tr -d '[:space:]')"
+TO_V="$(git -C "$ROOT" show "${TO_COMMIT}:VERSION" | tr -d '[:space:]')"
+if [[ "$TO_V" == "$FROM_V" || "$(printf '%s\n%s\n' "$FROM_V" "$TO_V" | sort -V | tail -n 1)" != "$TO_V" ]]; then
+	TO_V="${FROM_V}.1"
+fi
+release "$FROM_COMMIT" "${SANDBOX}/release-from"
+release "$TO_COMMIT" "${SANDBOX}/release-to" "$TO_V"
+echo "从 ${FROM}（${FROM_V}）装起，更新到 ${TO_COMMIT:0:12}（沙箱里记为 ${TO_V}）"
+
+# The installer from --to, as users run the one on main against a release.
+run_install() { # <log name> <release folder> [VAR=value …]
+	local log="${SANDBOX}/logs/$1.log" source="$2"
+	shift 2
+	env -i HOME="$H" CODEX_HOME="${H}/.codex" PATH="$SANDBOX_PATH" TMPDIR="${SANDBOX}/tmp" LANG=en_US.UTF-8 \
+		FLUENTFLOW_LOCAL_PORT="$PORT" FLUENTFLOW_INSTALL_DIR="$DIR" FLUENTFLOW_INSTALL_SOURCE="$source" "$@" \
+		bash "${SANDBOX}/release-to/install.sh" --skip-model --skip-desktop >"$log" 2>&1
+}
+# The version the service answers with, waiting up to a minute: after a failed
+# update the installer starts the old service in the background and exits.
+health_version() {
+	local version="" tries=0
+	while [[ -z "$version" && $tries -lt 30 ]]; do
+		version="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/health" 2>/dev/null |
+			sed -n 's/.*"app_version":"\([^"]*\)".*/\1/p' || true)"
+		[[ -n "$version" ]] || { sleep 2; tries=$((tries + 1)); }
+	done
+	printf '%s' "$version"
+}
+token() { grep -E '^FLUENTFLOW_ACCESS_TOKEN=' "${DIR}/.env" 2>/dev/null | tail -n 1; }
+
+FAILED=0
+check() { # <what> <condition result 0/1>
+	if [[ "$2" -eq 0 ]]; then echo "  ✓ $1"; else echo "  ✗ $1"; FAILED=$((FAILED + 1)); fi
+}
+step() { # <name> <log name>
+	echo
+	echo "== $1（日志 ${SANDBOX}/logs/$2.log）"
+}
+ok() { "$@" >/dev/null 2>&1 && echo 0 || echo 1; }
+
+step "1/4 从头装 ${FROM_V}" install
+started=$SECONDS
+code=0; run_install install "${SANDBOX}/release-from" || code=$?
+echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
+check "安装成功" "$code"
+check "服务在 ${PORT} 上回答，版本 ${FROM_V}" "$(ok test "$(health_version)" == "$FROM_V")"
+TOKEN_BEFORE="$(token)"
+check ".env 里有访问令牌" "$(ok test -n "$TOKEN_BEFORE")"
+
+step "2/4 更新失败（包索引连不上），换回 ${FROM_V}" update-fails
+started=$SECONDS
+code=0; run_install update-fails "${SANDBOX}/release-to" PIP_INDEX_URL=http://127.0.0.1:9/simple || code=$?
+echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
+check "安装命令报失败" "$(ok test "$code" -ne 0)"
+check "代码换回 ${FROM_V}" "$(ok test "$(tr -d '[:space:]' <"${DIR}/VERSION" 2>/dev/null)" == "$FROM_V")"
+check "失败的那份留在 fluentflow-local.failed" "$(ok test -d "${DIR}.failed")"
+check "服务照常回答，版本 ${FROM_V}" "$(ok test "$(health_version)" == "$FROM_V")"
+
+step "3/4 更新到 ${TO_V}" update
+started=$SECONDS
+code=0; run_install update "${SANDBOX}/release-to" || code=$?
+echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
+check "更新成功" "$code"
+check "服务在 ${PORT} 上回答，版本 ${TO_V}" "$(ok test "$(health_version)" == "$TO_V")"
+check "访问令牌没变" "$(ok test -n "$TOKEN_BEFORE" -a "$(token)" == "$TOKEN_BEFORE")"
+
+step "4/4 卸载（--all）" uninstall
+started=$SECONDS
+code=0
+env -i HOME="$H" CODEX_HOME="${H}/.codex" PATH="$SANDBOX_PATH" TMPDIR="${SANDBOX}/tmp" LANG=en_US.UTF-8 \
+	FLUENTFLOW_LOCAL_PORT="$PORT" bash "${DIR}/launchers/macos/uninstall-local.sh" --all --yes \
+	>"${SANDBOX}/logs/uninstall.log" 2>&1 || code=$?
+echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
+check "卸载成功" "$code"
+check "端口 ${PORT} 上没有服务了" "$(ok test -z "$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)")"
+check "代码目录和失败那份都删了" "$(ok test ! -e "$DIR" -a ! -e "${DIR}.failed")"
+registered="$(grep -rl "fluentflow-local" "${H}/.claude.json" "${H}/.codex" "${H}/.config/opencode" 2>/dev/null || true)"
+check "Claude Code、Codex、OpenCode 里没有 fluentflow-local 了" "$(ok test -z "$registered")"
+[[ -z "$registered" ]] || echo "    还提到它的：${registered//${H}/~}"
+
+echo
+echo "卸载后沙箱 HOME 里还剩（agent 自己的配置除外）："
+left="$(cd "$H" && find . -mindepth 1 \( -path ./.claude -o -path ./.claude.json -o -path './.claude.json.*' -o -path ./.codex -o -path ./.config/opencode -o -path ./.local/share/opencode -o -path ./.local/state/opencode -o -path ./.cache/opencode \) -prune -o -type f -print | sort)"
+if [[ -z "$left" ]]; then echo "  （没有文件）"; else printf '%s\n' "$left" | head -n 40 | sed 's/^\./  ~/'; fi
+
+echo
+if [[ "$FAILED" -eq 0 ]]; then
+	echo "结果：四步都通过。"
+else
+	echo "结果：${FAILED} 项没通过，看上面打 ✗ 的和对应日志；沙箱留着，看完自己删。"
+	KEEP=1
+	exit 1
+fi
