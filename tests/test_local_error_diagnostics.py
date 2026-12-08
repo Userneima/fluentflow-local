@@ -1,3 +1,5 @@
+import pytest
+
 from backend.core.local_error_diagnostics import diagnose_error
 
 
@@ -58,3 +60,43 @@ def test_a_permission_error_points_at_what_exists_on_this_system(monkeypatch):
     monkeypatch.setattr(led.sys, "platform", "darwin")
     mac = diagnose_error("[Errno 1] Operation not permitted: '/Users/a/Downloads/会.mp4'")
     assert "完全磁盘访问权限" in mac["next_action"]
+
+
+# Delivery review of the merged rule chain (2026-12-08).
+
+
+@pytest.mark.parametrize(("raw", "context", "code"), [
+    # A 404 from a model service or a website is not a missing task.
+    ("Error code: 404 - {'error': {'message': 'The model `gpt-5` does not exist'}}", {}, "unknown_error"),
+    ("HTTP Error 404: Not Found", {}, "unknown_error"),
+    ("任务不存在", {}, "job_not_found"),
+    # On a link task, the AI service limiting the note is not the platform.
+    ("DeepSeek 请求过于频繁，请稍后重试", {"provider": "deepseek", "source_type": "video_link"}, "ai_rate_limited"),
+    ("AI 笔记没有生成：AI 服务说请求过于频繁或额度用完，暂时被限流，转录和字幕仍会保留。",
+     {"source_type": "video_link"}, "ai_rate_limited"),
+    ("抖音限制了请求，请稍后再试", {"provider": "deepseek", "source_type": "video_link"}, "video_link_rate_limited"),
+    # Words the backend recognised before the merge.
+    ("Authentication Fails, Your api key: ****abcd is invalid", {}, "invalid_api_key"),
+    ("lark-cli CreateWikiNodeInSpace failed", {}, "feishu_missing_scope"),
+    ("lark-cli failed code=99991668", {}, "lark_cli_login_required"),
+    ("lark-cli failed code=99991677", {}, "lark_cli_login_required"),
+    ("Feishu error: invalid app_secret", {}, "feishu_app_credentials_invalid"),
+    ("Feishu error: app_secret invalid", {}, "feishu_app_credentials_invalid"),
+    # The service's own refusals of a request from elsewhere.
+    ("请求来源不是本机页面，已拒绝。", {}, "non_local_request_refused"),
+    ("请求的地址不是这台电脑，已拒绝。请用 http://127.0.0.1 打开 FluentFlow。", {}, "non_local_request_refused"),
+])
+def test_the_merged_chain_names_these_causes(raw, context, code):
+    assert diagnose_error(raw, **context)["code"] == code
+
+
+def test_a_bare_scope_in_a_lark_refusal_becomes_the_login_command():
+    out = diagnose_error("lark-cli 失败 [type=authorization code=99991679]：需要 wiki:node:create 权限")
+    assert 'lark-cli auth login --scope "wiki:node:create"' in out["next_action"]
+
+
+def test_every_english_detail_says_more_than_its_next_step():
+    out = diagnose_error("这个 B 站链接打不开")
+    assert out["en"]["detail"] != out["en"]["next_action"]
+    refused = diagnose_error("请求来源不是本机页面，已拒绝。")
+    assert not any("一" <= ch <= "鿿" for ch in refused["en"]["detail"])

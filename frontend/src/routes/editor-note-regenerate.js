@@ -5,6 +5,8 @@
 // text model at once.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {API_BASE, apiFetch} from '../app/shared.jsx';
+import {apiError} from '../app/apiConfig.js';
+import {friendlyTaskError} from '../lib/format.js';
 import {noteWriterLabel, resolveNoteWriter} from '../lib/noteWriter.js';
 import {mergeNoteFields, regenerateDialogCopy, visualNoteStartErrorMessage} from './editor-helpers.js';
 
@@ -136,7 +138,7 @@ export const useNoteRegeneration = ({
             if(settings.noteMode) fd.append('note_mode', settings.noteMode);
             // Written the default way; no prompt from this browser (decision 6.33).
             const r = await apiFetch(`${API_BASE}/regenerate-summary`, {method:'POST', body:fd});
-            if(!r.ok) throw new Error((await r.json().catch(()=>({}))).detail||'Regeneration failed');
+            if(!r.ok) throw apiError(await r.json().catch(()=>({detail: 'Regeneration failed'})), r.status);
             const data = await r.json();
                     setLastResult({
                         ...result,
@@ -176,7 +178,7 @@ export const useNoteRegeneration = ({
                 })
                 .catch(() => setHydrationFailed(true));
             showToast(t('edit.regenDone'));
-        } catch(err) { showToast(err.message, false); }
+        } catch(err) { showToast(friendlyTaskError(err, lang), false); }
         finally { setRegenerating(false); }
     };
 

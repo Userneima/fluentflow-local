@@ -95,3 +95,12 @@ def test_a_row_a_button_sends_back_carries_the_diagnosis_too(monkeypatch):
                         lambda job: type("A", (), {"as_dict": lambda self: {}})())
     row = local_job_mutation._task_row({"task_id": "t5", "status": "failed", "error_reason": "没人声"}, None)
     assert row["error_diagnosis"]["detail"] == "诊断：没人声"
+
+
+def test_a_notes_failure_is_judged_with_the_tasks_provider():
+    job = {"task_id": "t1", "status": "completed", "source_type": "video_link",
+           "metadata": {"queue_options": {"ai_provider": "deepseek"}},
+           "result": {"summary_status": "failed", "summary_error": "Error code: 401 - Incorrect API key provided"}}
+    out = error_diagnosis_fields.with_error_diagnoses(job)
+    assert out["result"]["summary_error_diagnosis"]["title"] == out["error_diagnosis"]["title"]
+    assert "DeepSeek" in out["result"]["summary_error_diagnosis"]["title"]

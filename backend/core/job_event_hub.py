@@ -7,6 +7,8 @@ import functools
 import json
 from typing import Any, AsyncGenerator, Optional
 
+from backend.core.local_error_diagnostics import diagnose_error
+
 
 def _sse(data: dict) -> str:
     return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -188,8 +190,10 @@ class JobEventHub:
         result = job.get("result")
         if status == "completed" or result:
             return {"stage": "done", "progress": 100, "result": result or {}}
+        error = job.get("error_reason") or f"Job {status or 'failed'}"
         return {
             "stage": "error",
             "progress": job.get("progress") or 0,
-            "error": job.get("error_reason") or f"Job {status or 'failed'}",
+            "error": error,
+            "diagnosis": diagnose_error(error, source_type=str(job.get("source_type") or "")),
         }

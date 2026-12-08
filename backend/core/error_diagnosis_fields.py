@@ -46,7 +46,7 @@ def with_error_diagnoses(job: dict[str, Any]) -> dict[str, Any]:
         out["error_diagnosis"] = diagnose_error(raw, **_job_context(job, result))
     if summary_error:
         out["result"] = {**result, "summary_error_diagnosis": diagnose_error(
-            summary_error, provider=_text(result.get("ai_provider")), source_type=_text(result.get("source")))}
+            summary_error, **_job_context(job, result))}
     return out
 
 

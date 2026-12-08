@@ -148,7 +148,8 @@ def _feishu_scopes(raw: str) -> list[str]:
             for part in listed.group(1).split(",")
             if part.strip().strip("'\"")
         ]
-    return []
+    return [scope for scope in re.findall(r"\b[a-z_]+(?::[a-z_.]+)+\b", raw)
+            if scope.split(":")[0] in {"wiki", "docx", "docs", "drive", "space"}]
 
 
 def _youtube_sign_in_words(raw: str = "") -> dict[str, Any]:
@@ -162,6 +163,13 @@ def _youtube_sign_in_words(raw: str = "") -> dict[str, Any]:
         + ' In Settings → "Video link login", pick a browser where you are signed into YouTube, then retry.',
         'Enable "Video link login" in Settings (pick a browser signed into YouTube) and retry.',
     )
+
+
+def _about_ai_note(raw: str, provider_key: str) -> bool:
+    """A rate limit on a link task that came from the AI service writing the
+    note, not from the video platform."""
+    return ("AI" in raw or "笔记" in raw or "模型" in raw
+            or bool(provider_key and _provider_name(provider_key, "en") in raw))
 
 
 def diagnose_error(
@@ -262,6 +270,7 @@ def diagnose_error(
             or "99991679" in lower
             or "99991672" in lower
             or re.search(r"scopes?\s+(?:is\s+|are\s+)?required", raw, re.IGNORECASE)
+            or "createwikinodeinspace" in lower
             or "缺少导出需要的权限" in raw
             or "没有开通导出需要的权限" in raw
         ):
@@ -290,6 +299,7 @@ def diagnose_error(
             any(token in lower for token in (
                 "not logged in", "not login", "auth login", "token expired", "token_expired",
                 "need_user_authorization", "type=authentication", "unauthorized", "refresh token", "auth failed",
+                "99991668", "99991677",
             ))
             or "没有可用的登录身份" in raw
             or "未登录" in raw
@@ -317,6 +327,8 @@ def diagnose_error(
         if (
             "tenant token error" in lower
             or "app secret invalid" in lower
+            or "invalid app_secret" in lower
+            or "app_secret invalid" in lower
             or re.search(r"code['\"]?\s*[=:]\s*(10003|10014|99991663|99991664)\b", lower)
             or "不接受当前的 App ID" in raw
         ):
@@ -480,6 +492,16 @@ def diagnose_error(
         )
     if "YouTube" in raw and ("登录" in raw or "机器人" in raw or "年龄" in raw):
         return _youtube_sign_in_words(raw)
+    if "已拒绝" in raw and ("不是这台电脑" in raw or "不是本机页面" in raw or "仅接受本机请求" in raw):
+        return _diagnosis(
+            "non_local_request_refused", "不是本机的请求，已拒绝",
+            raw,
+            "在运行 FluentFlow 的这台电脑上用 http://127.0.0.1 打开它。",
+            "Refused: not a request from this computer",
+            "FluentFlow only answers pages opened on the computer that runs it.",
+            "Open FluentFlow at http://127.0.0.1 on the computer that runs it.",
+            retryable=False,
+        )
     if "从其他设备访问需要访问令牌" in raw or "从局域网里的其他设备打开 FluentFlow" in raw:
         return _diagnosis(
             "lan_access_token_missing", "这台设备还没填访问令牌",
@@ -517,7 +539,8 @@ def diagnose_error(
             "The platform requires a signed-in account to download this video.",
             "Pick a browser signed into the platform in Settings and retry, or download it and upload the file.",
         )
-    if about_link and "视频或字幕获取" not in raw and ("限制了请求" in raw or "请求过于频繁" in raw):
+    if (about_link and "视频或字幕获取" not in raw and not _about_ai_note(raw, provider_key)
+            and ("限制了请求" in raw or "请求过于频繁" in raw)):
         return _diagnosis(
             "video_link_rate_limited", "平台暂时限制了请求",
             _zh_or(raw, "平台暂时限制了这台电脑的请求。"),
@@ -657,6 +680,7 @@ def diagnose_error(
     refused_link = "平台拒绝了这个链接" in raw or "平台拒绝下载当前视频" in raw
     explicit_key_failure = any(token in lower for token in (
         "incorrect api key", "invalid_api_key", "apikey-error", "api-key-error", "authentication_error",
+        "authentication fails",
     ))
     key_rejected = (
         "lark" not in lower
@@ -695,6 +719,7 @@ def diagnose_error(
         or "rate_limit_error" in lower
         or "rate limit exceeded" in lower
         or "限流" in lower
+        or ("请求过于频繁" in raw and _about_ai_note(raw, provider_key))
         or "这段时间收到的请求太多" in raw
     ):
         return _diagnosis(
@@ -915,8 +940,10 @@ def diagnose_error(
             ("按提示处理，或改用本机上的视频文件。" if bilibili_link_failed else
              "稍后重试，或改用本机上的视频文件。"),
             "Bilibili link could not be downloaded",
-            "Follow the message, or use a local video file.",
-            "Follow the message, or use a local video file.",
+            ("This Bilibili link cannot be downloaded." if bilibili_link_failed else
+             "Bilibili refused the download."),
+            ("Follow the message, or use a local video file." if bilibili_link_failed else
+             "Retry later, or use a local video file."),
             retryable=False,
         )
     if "这个 YouTube 链接" in raw:
@@ -1060,7 +1087,7 @@ def diagnose_error(
             'This computer cannot safely check the media file right now.',
             'Check the FFmpeg setup and retry.',
         )
-    if "job not found" in lower or "404" in lower or "归属" in raw or "任务记录没有在当前本机任务库中找到" in raw:
+    if "job not found" in lower or "任务不存在" in raw or "归属" in raw or "任务记录没有在当前本机任务库中找到" in raw:
         return _diagnosis(
             "job_not_found", "没有找到任务",
             "任务记录没有在当前本机任务库中找到。",

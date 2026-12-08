@@ -38,7 +38,7 @@ from backend.core.ai_summarizer import (
     summarize_transcript_with_metadata,
     visual_requests_to_frame_segments,
 )
-from backend.core.local_error_diagnostics import NO_SPEECH
+from backend.core.local_error_diagnostics import NO_SPEECH, diagnose_error
 from backend.core.media_probe import media_duration_seconds
 from backend.core.runtime_env import truthy
 from backend.core.ai_client import _chat, _get_client, _normalize_model, _normalize_provider, _provider_api_key
@@ -1994,7 +1994,8 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             ),
             exc,
         )
-        yield _sse({"stage": "error", "progress": 0, "error": friendly_error})
+        yield _sse({"stage": "error", "progress": 0, "error": friendly_error,
+                    "diagnosis": diagnose_error(friendly_error, source_type=ctx.source_type)})
     finally:
         # A job that ends any other way than by taking the cut video (cancelled,
         # failed) stops the render it started instead of leaving it running.

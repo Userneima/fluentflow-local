@@ -189,7 +189,7 @@ const createApi = () => {
                     const data = JSON.parse(dl.slice(6));
                     if(data.stage==='done'){ result=data.result; onProgress?.({stage:'done',progress:100,result:data.result}); }
                     else if(data.stage==='transcript_ready'){ onProgress?.({stage:'transcript_ready',progress:data.progress||60,result:data.result}); }
-                    else if(data.stage==='error'){ throw new Error(data.error||'Processing failed'); }
+                    else if(data.stage==='error'){ throw apiError({detail: data.error||'Processing failed', diagnosis: data.diagnosis}, 200); }
                     else { onProgress?.(data); }
                 }catch(pe){ if(pe.message && !pe.message.startsWith('Unexpected')) throw pe; }
             }
