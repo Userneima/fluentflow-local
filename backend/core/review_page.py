@@ -98,7 +98,6 @@ KEEP_AROUND = 80
 SAY_SPAN_SECONDS = 12.0
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
 LATIN = re.compile(r"[a-z0-9][a-z0-9+#._-]*")
-_SRT_TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
 
 _WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="review-page")
 
@@ -296,29 +295,6 @@ def marks(note: str) -> list[tuple[str, str, str, bool]]:
         after = _cut_after(after)
         found.append((phrase, before, after, tagged))
     return found
-
-
-def _seconds(parts: Any) -> float:
-    hour, minute, second, milli = (int(part) for part in parts)
-    return hour * 3600 + minute * 60 + second + milli / 1000
-
-
-def _srt_rows(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for block in re.split(r"\n\s*\n", path.read_text(encoding="utf-8", errors="replace")):
-        hit = _SRT_TIME.search(block)
-        if not hit:
-            continue
-        words = [
-            line for line in block.strip().split("\n")
-            if line.strip() and not line.strip().isdigit() and "-->" not in line
-        ]
-        rows.append({
-            "start": _seconds(hit.groups()[:4]),
-            "end": _seconds(hit.groups()[4:]),
-            "text": " ".join(words).strip(),
-        })
-    return rows
 
 
 def _timeline(task_id: str, result: dict[str, Any]) -> tuple[list[dict[str, Any]], Optional[Path]]:
@@ -718,7 +694,6 @@ def _sweep_one(task_id: str, every: bool = False) -> None:
     if "sweep" not in page or bool(page.get("sweep")) == done:
         # An unflagged page records the outcome either way, so it is asked once.
         _record(task_id, review_page={**page, "sweep": not done})
-
 
 
 def sweep_leftovers() -> None:
