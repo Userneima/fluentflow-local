@@ -76,3 +76,4 @@ exists and that no other file judges whether a task is still busy.
 - Whether a launcher opens the page once the service is up (`FLUENTFLOW_OPEN_PAGE`; the
   MCP server's own start passes `0`): `open_app` in `launchers/macos/FluentFlowLocal.command`
   and `Open-AppPage` in `launchers/windows/FluentFlowLocal.ps1`
+- What a line of the service's log (`local.log`) starts with (the time): `backend/core/service_log.py`, called once when `backend.local_main` is loaded

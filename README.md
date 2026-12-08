@@ -370,7 +370,7 @@ Windows 同样是 `git pull` 后重新运行 `setup-local.ps1`。
 Windows 上是 `.venv\Scripts\python.exe scripts\check_local_readiness.py`。
 
 服务日志在 `~/Library/Logs/FluentFlow/local.log`（Windows 是
-`%LOCALAPPDATA%\FluentFlow\Logs\local.log`）。单个任务里每一步的判断写在该任务的处理记录里。
+`%LOCALAPPDATA%\FluentFlow\Logs\local.log`），每行开头是当时的时间。单个任务里每一步的判断写在该任务的处理记录里。
 还解决不了，到 [Issues](https://github.com/Userneima/fluentflow-local/issues) 提问，附上检查
 结果和日志末尾几十行；不要附 API Key、`.env` 或你的媒体文件。
 

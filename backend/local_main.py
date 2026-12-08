@@ -62,7 +62,7 @@ hf_endpoint.apply_at_startup()
 onnx_quiet.quiet()
 
 from backend.core.app_factory import create_app
-from backend.core import claude_code_note, task_steps, task_stop, test_copy, visual_note_channel  # noqa: E402
+from backend.core import claude_code_note, service_log, task_steps, task_stop, test_copy, visual_note_channel  # noqa: E402
 from backend.core.event_context import event_metadata  # noqa: E402
 from backend.core.event_logger import log_event  # noqa: E402
 from backend.core.claude_code_note import stop_running_notes
@@ -434,6 +434,8 @@ def create_local_app() -> FastAPI:
 
 
 app = create_local_app()
+# Uvicorn has set up its logging by the time it imports this module.
+service_log.stamp_times()
 
 
 if __name__ == "__main__":
