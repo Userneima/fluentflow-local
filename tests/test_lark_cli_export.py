@@ -271,6 +271,15 @@ def test_missing_lark_cli_is_reported_as_not_installed(monkeypatch):
     assert diagnose_error(caught.value)["code"] == "lark_cli_not_installed"
 
 
+def test_a_login_expiry_code_is_the_local_login_not_the_app_secret():
+    """99991663 also appears when this computer's lark-cli login expires; with no
+    lark-cli auth login hint it still means "sign in again", not "replace the
+    app secret" (the app-credentials rule also matches that code)."""
+    raw = "lark-cli 失败 [type=auth code=99991663]：登录已过期，请重新登录"
+
+    assert diagnose_error(raw)["code"] == "lark_cli_login_required"
+
+
 # ── is lark-cli ready to be the default ─────────────────────────────────────
 
 def _status(user: dict, prefix: str = "") -> object:

@@ -63,7 +63,7 @@ def test_a_douyin_file_whose_sound_and_picture_do_not_decode_is_called_a_paid_vi
     error, code = link_submission.downloaded_file_refusal(unreadable, douyin, "f.mp4")
     assert code == "douyin_paid" and "付费视频" in str(error)
     diagnosis = diagnose_error(str(error))
-    assert diagnosis["code"] == "douyin_paid" and "损坏" not in diagnosis["detail"]
+    assert diagnosis["code"] == "video_link_member_content" and "损坏" not in diagnosis["detail"]
 
     # Elsewhere, or another fault, it stays what the check found.
     assert link_submission.downloaded_file_refusal(

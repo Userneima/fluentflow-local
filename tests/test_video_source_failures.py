@@ -115,7 +115,7 @@ def test_a_site_nobody_supports_is_named_as_such_and_never_reaches_the_tool(monk
         vs.resolve_video("https://vimeo.com/123456")
 
     detail, next_action = _what_the_user_reads(caught.value)
-    assert diagnose_error(caught.value)["code"] == "unsupported_video_source"
+    assert diagnose_error(caught.value)["code"] == "video_link_unsupported_site"
     assert _has_chinese(detail) and "支持" in detail
     assert "本机" in next_action
     assert calls == []

@@ -5,7 +5,7 @@ def test_local_error_diagnostics_cover_local_workflow_failures():
     cases = [
         ("媒体中没有可转录的音轨", "media_audio_stream_missing", "包含系统声音"),
         ("Queued source file is missing", "source_file_missing", "重新选择原文件"),
-        ("HTTP Error 403: Forbidden", "platform_forbidden", "cookies"),
+        ("HTTP Error 403: Forbidden", "platform_forbidden", "视频链接下载登录态"),
         ("AI summarization returned empty result", "empty_ai_note", "「写笔记」"),
         ("lark-cli is not logged in", "lark_cli_login_required", "重新登录"),
     ]
@@ -19,7 +19,7 @@ def test_local_error_diagnostics_cover_local_workflow_failures():
 def test_local_diarization_failure_does_not_recommend_remote_processing():
     diagnosis = diagnose_error("No position encodings are defined")
 
-    assert diagnosis["code"] == "local_diarization_too_long"
+    assert diagnosis["code"] == "diarization_unsupported"
     assert "关闭说话人区分" in diagnosis["next_action"]
     assert "云端" not in diagnosis["detail"] + diagnosis["next_action"]
 

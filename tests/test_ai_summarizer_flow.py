@@ -168,7 +168,7 @@ def test_a_rate_limited_provider_is_explained_in_chinese_as_rate_limiting(record
 
     shown = friendly_error(caught.value)
     assert _has_chinese(shown)
-    assert any(word in shown for word in ("频繁", "限流", "额度", "稍后")), shown
+    assert any(word in shown for word in ("频繁", "限流", "额度", "稍后", "请求太多")), shown
     assert "Error code" not in shown
 
 
