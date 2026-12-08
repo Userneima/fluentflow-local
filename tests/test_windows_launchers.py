@@ -115,7 +115,11 @@ def test_every_powershell_script_parses():
     """CI cannot run these scripts. On a machine that can, PowerShell's own
     parser catches what reading them does not, such as a quote that ends a
     string early."""
-    scripts = sorted(ROOT.glob("*.ps1")) + [ROOT.parents[1] / "install.ps1"]
+    # Every .ps1 git tracks, wherever it sits, so a new script is parsed too.
+    repo = ROOT.parents[1]
+    listed = subprocess.run(["git", "ls-files", "-z", "*.ps1"], cwd=repo, capture_output=True, text=True, check=True)
+    scripts = [repo / name for name in listed.stdout.split("\0") if name]
+    assert repo / "install.ps1" in scripts and len(scripts) > 1, scripts
     check = (
         "$errors = $null; "
         "[System.Management.Automation.Language.Parser]::ParseFile($env:FFPARSE_SCRIPT, [ref]$null, [ref]$errors) | Out-Null; "
