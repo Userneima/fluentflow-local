@@ -46,6 +46,11 @@ from backend.core import env_settings, job_store, local_config, release_check, r
 from scripts import fluentflow_mcp_server as mcp
 from scripts.fluentflow_mcp import core
 
+# A one-folder install's references, with this system's separator as the
+# installers write them (a "/" stays in the expanded path on Windows).
+HOME_DATA = "${FLUENTFLOW_HOME}" + os.sep + "data"
+HOME_MODELS = "${FLUENTFLOW_HOME}" + os.sep + "models"
+
 ROOT = Path(__file__).resolve().parents[1]
 _TOKEN = "environment-token"
 
@@ -122,9 +127,9 @@ def test_a_value_from_the_environment_says_so(client, env_file, monkeypatch):
 
     answer = _environment(client)
 
-    assert answer["data_dir"]["in_effect"] == "/from/shell"
+    assert answer["data_dir"]["in_effect"] == str(Path("/from/shell"))
     assert answer["data_dir"]["source"] == "environment"
-    assert answer["model_dir"]["in_effect"] == "/models/shell"
+    assert answer["model_dir"]["in_effect"] == str(Path("/models/shell"))
     assert answer["model_dir"]["source"] == ".env"  # this process took it from the file
     assert answer["model_dir"]["restart_needed"] is False
 
@@ -147,7 +152,7 @@ def test_a_variable_outside_dotenv_wins_and_the_answer_says_so(client, env_file,
 
     answer = _environment(client)
 
-    assert answer["data_dir"]["in_effect"] == "/from/shell"
+    assert answer["data_dir"]["in_effect"] == str(Path("/from/shell"))
     assert answer["data_dir"]["source"] == "environment"
     assert answer["data_dir"]["in_env_file"] == "/from/file"
     assert answer["data_dir"]["overridden_by_environment"] is True
@@ -257,7 +262,7 @@ def test_an_empty_string_puts_the_default_back(client, env_file, monkeypatch):
     assert body["changed"]["data_dir"]["to"] is None
     assert "FLUENTFLOW_DATA_DIR" not in runtime_paths.read_env_file(env_file)
     assert runtime_paths.read_env_file(env_file)["HF_HOME"] == "/models/old"
-    assert body["in_effect_now"]["data_dir"] == "/old/place"
+    assert body["in_effect_now"]["data_dir"] == str(Path("/old/place"))
     assert body["after_restart"]["data_dir"] == str(runtime_paths.default_app_data_root())
     assert body["how_to_revert"]["data_dir"]["argument"] == "/old/place"
 
@@ -279,7 +284,7 @@ def test_both_folders_in_one_call_and_a_missing_one_is_made(client, env_file, tm
 
 def test_a_line_already_in_dotenv_is_not_written_again(client, env_file, tmp_path):
     target = tmp_path / "same"
-    env_file.write_text(f'FLUENTFLOW_DATA_DIR="{target}"\n', encoding="utf-8")
+    env_file.write_text(f"FLUENTFLOW_DATA_DIR='{target}'\n", encoding="utf-8")
     before = env_file.read_text(encoding="utf-8")
 
     body = _update(client, {"data_dir": str(target)}).json()
@@ -291,7 +296,7 @@ def test_a_line_already_in_dotenv_is_not_written_again(client, env_file, tmp_pat
 
 def test_only_the_folder_that_really_changes_is_reported(client, env_file, tmp_path):
     right = tmp_path / "already"
-    env_file.write_text(f'FLUENTFLOW_DATA_DIR="{right.resolve()}"\n', encoding="utf-8")
+    env_file.write_text(f"FLUENTFLOW_DATA_DIR='{right.resolve()}'\n", encoding="utf-8")
 
     body = _update(client, {"data_dir": str(right), "model_dir": str(tmp_path / "models")}).json()
 
@@ -329,21 +334,21 @@ def test_a_one_folder_install_moves_out_and_back_with_the_answer(client, env_fil
     monkeypatch.setenv("FLUENTFLOW_HOME", str(home))
     assert release_check.install_folder() == home
     env_file.write_text(
-        'FLUENTFLOW_DATA_DIR="${FLUENTFLOW_HOME}/data"\nHF_HOME="${FLUENTFLOW_HOME}/models"\n', encoding="utf-8")
+        f'FLUENTFLOW_DATA_DIR="{HOME_DATA}"\nHF_HOME="{HOME_MODELS}"\n', encoding="utf-8")
 
     first = _update(client, {"data_dir": str(tmp_path / "elsewhere")})
     assert first.status_code == 200, first.text
-    assert first.json()["changed"]["data_dir"]["from"] == "${FLUENTFLOW_HOME}/data"
+    assert first.json()["changed"]["data_dir"]["from"] == HOME_DATA
     back = _update(client, {"data_dir": first.json()["how_to_revert"]["data_dir"]["argument"]})
     assert back.status_code == 200, back.text
-    assert back.json()["changed"]["data_dir"]["to"] == "${FLUENTFLOW_HOME}/data"
+    assert back.json()["changed"]["data_dir"]["to"] == HOME_DATA
 
     # Twice, as the same line has to be accepted again.
     second = _update(client, {"data_dir": str(tmp_path / "elsewhere2")})
     assert second.status_code == 200, second.text
     back_again = _update(client, {"data_dir": second.json()["how_to_revert"]["data_dir"]["argument"]})
     assert back_again.status_code == 200, back_again.text
-    assert runtime_paths.read_env_file(env_file, expand=False)["FLUENTFLOW_DATA_DIR"] == "${FLUENTFLOW_HOME}/data"
+    assert runtime_paths.read_env_file(env_file, expand=False)["FLUENTFLOW_DATA_DIR"] == HOME_DATA
     assert runtime_paths.read_env_file(env_file)["FLUENTFLOW_DATA_DIR"] == str((home / "data").resolve())
 
 
@@ -352,11 +357,11 @@ def test_a_dotenv_reference_is_reported_as_written_and_as_what_it_means(client, 
     (home / "data").mkdir(parents=True)
     monkeypatch.setenv("FLUENTFLOW_HOME", str(home))
     monkeypatch.setattr(runtime_paths, "PROJECT_ROOT", home / "app")
-    env_file.write_text('FLUENTFLOW_DATA_DIR="${FLUENTFLOW_HOME}/data"\n', encoding="utf-8")
+    env_file.write_text(f'FLUENTFLOW_DATA_DIR="{HOME_DATA}"\n', encoding="utf-8")
 
     data_dir = _environment(client)["data_dir"]
 
-    assert data_dir["in_env_file"] == "${FLUENTFLOW_HOME}/data"
+    assert data_dir["in_env_file"] == HOME_DATA
     assert data_dir["in_env_file_resolves_to"] == str((home / "data").resolve())
 
 

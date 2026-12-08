@@ -33,6 +33,7 @@ from typing import Callable
 import backend.core.lark_cli_exporter as cli
 import backend.core.lark_cli_images as lark_cli_images
 import backend.core.lark_cli_run as lark_cli_run
+import backend.core.lark_cli_records as lark_cli_records
 from backend.core import feishu_sync, job_store, note_versions
 
 DOC = "doxDOC"
@@ -824,6 +825,17 @@ def test_a_screenshot_whose_file_is_gone_since_is_told_apart_from_one_in_feishu(
     assert (by_name["b.jpg"]["file_token"], by_name["b.jpg"]["block_id"]) == (b["token"], b["id"])
 
 
+
+def _record_written_after_the_note(tmp_path) -> None:
+    """The record of an older version's export was written after the note it
+    pushed. Two writes in one test can share a timestamp on Windows, which the
+    export reads as "cannot tell" (lark_cli_records.pushed_note_saved_before_record)."""
+    note = lark_cli_records.pushed_note_path(tmp_path, "t1")
+    record = tmp_path / "t1" / cli.CREATED
+    later = note.stat().st_mtime_ns + 2_000_000_000
+    os.utime(record, ns=(later, later))
+
+
 def test_a_cut_off_recorded_by_an_older_version_still_gets_its_pictures(tmp_path):
     """A document recorded before the record kept what the export wrote: the
     note as pushed (saved before the record) says which picture each marker
@@ -835,6 +847,7 @@ def test_a_cut_off_recorded_by_an_older_version_still_gets_its_pictures(tmp_path
     older = json.loads(record.read_text(encoding="utf-8"))
     older.pop("first_push")
     record.write_text(json.dumps(older), encoding="utf-8")
+    _record_written_after_the_note(tmp_path)
     edited = EDITED.replace("开场的话。", f"开场的话。\n\n{_pic('x.jpg')}")
 
     result = cli.export_markdown_via_lark_cli("访谈", edited, task_id="t1", artifact_root=tmp_path, runner=doc)
@@ -1340,6 +1353,7 @@ def test_screenshots_in_a_callout_go_in_for_a_cut_off_recorded_by_an_older_versi
         for picture in kept["first_push"]["pictures"]:
             picture.pop("above", None)
     record.write_text(json.dumps(kept), encoding="utf-8")
+    _record_written_after_the_note(tmp_path)
 
     result = cli.export_markdown_via_lark_cli("访谈", CALLOUT, task_id="t1", artifact_root=tmp_path, runner=doc)
 

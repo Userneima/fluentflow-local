@@ -43,7 +43,10 @@ def _check(raw, context, expected):
 
 
 @pytest.mark.parametrize("case", CASES, ids=[f"{index}:{case['raw'][:40]}" for index, case in enumerate(CASES)])
-def test_every_case_diagnoses_to_the_merged_answer(case):
+def test_every_case_diagnoses_to_the_merged_answer(case, monkeypatch):
+    # The standard answers were recorded on macOS; a permission error words
+    # itself by sys.platform, and the Windows wording is checked below.
+    monkeypatch.setattr(sys, "platform", "darwin")
     _check(case["raw"], case["context"], case["expected"])
 
 
