@@ -12,7 +12,7 @@ cleanup). Neither imports back into this module.
 
 from __future__ import annotations
 
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Callable
 import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -871,11 +871,13 @@ class _TextNote:
 async def _write_text_note(
     ctx: "MediaJobContext", *, note_transcript_text: str, note_segments_payload: list[dict[str, Any]],
     speaker_payload: dict[str, Any], base_result: dict[str, Any], in_path: Path, duration_sec: float,
-    summary_started_at: float,
+    summary_started_at: float, on_text_written: Callable[[Any, str], None],
 ) -> _TextNote:
     """Stage 3: the text model writes the note, then picks screenshots for the
     places it asked for them. Raises when the note itself fails; a failure in
-    the screenshots only leaves ``visual_evidence_error``."""
+    the screenshots only leaves ``visual_evidence_error``. ``on_text_written``
+    hears of the note's text before the screenshots are picked, so a stop
+    during the picking still records the note as written."""
     task_id_value = ctx.task_id_value
     loop = ctx.loop
     source_type = ctx.source_type
@@ -936,6 +938,7 @@ async def _write_text_note(
     summary_md = summary_result.markdown
     if not summary_md.strip():
         raise ValueError("AI summarization returned empty result")
+    on_text_written(summary_result, summary_md)
     if ctx.generate_visuals and source_type == "video" and note_segments_payload:
         try:
             if keyframe_extractor is None:
@@ -1802,15 +1805,19 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
         summary_result = None
         note_mode_plan: dict[str, Any] = {}
         summary_started_at = time.perf_counter()
+
+        def text_written(written_result: Any, written_md: str) -> None:
+            nonlocal summary_result, summary_md, summary_status
+            summary_result, summary_md, summary_status = written_result, written_md, "completed"
+
         try:
             note = await _write_text_note(
                 ctx, note_transcript_text=note_transcript_text, note_segments_payload=note_segments_payload,
                 speaker_payload=speaker_payload, base_result=base_result, in_path=in_path,
                 duration_sec=duration_sec, summary_started_at=summary_started_at,
+                on_text_written=text_written,
             )
-            summary_result = note.summary_result
             summary_md = note.markdown
-            summary_status = "completed"
         except Exception as exc:
             logger.warning("AI summarization failed: %s", exc)
             summary_error = friendly_error_message(exc)

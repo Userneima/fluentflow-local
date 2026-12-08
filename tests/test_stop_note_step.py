@@ -576,6 +576,10 @@ def test_the_pipelines_note_stops_picking_its_pictures(text_model, monkeypatch, 
 
     task_id = f"stop-pictures-{int(time.time() * 1000) % 1_000_000}"
     model = text_model(lambda system, part: part == "挑截图")
+    endings: list = []
+    for name in ("report_cancelled", "report_failed"):
+        monkeypatch.setattr(media_job, name, lambda report, *_a, _real=getattr(media_job, name): (
+            endings.append(report), _real(report, *_a))[1])
 
     async def pipeline_run():
         ctx, checkpoint = _pipeline_note(monkeypatch, tmp_path, task_id, summarize=summarize, visuals=extractor)
@@ -601,6 +605,10 @@ def test_the_pipelines_note_stops_picking_its_pictures(text_model, monkeypatch, 
         model.release.set()
         time.sleep(0.5)
         assert model.sent_after(stopped_at) == [], "pictures are still asked for after the stop"
+        # The note's text was written before the pictures were picked, so the
+        # stopped run still records it as written (Codex review of aedb5de4).
+        assert [(r.summary_status, r.summary_md.startswith("# 笔记")) for r in endings] == [
+            ("completed", True)], endings
     finally:
         model.release.set()
         task_stop.begin(task_id)
