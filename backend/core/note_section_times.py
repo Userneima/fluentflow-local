@@ -56,6 +56,9 @@ QUIET_SECONDS = 60.0
 RETRY_AFTER_SECONDS = 600.0
 # More of the note than this unmatched means it was rewritten: align it all.
 REALIGN_ALL_SHARE = 0.5
+# The states `status` answers when some section still has no time: the editor
+# asks for a match in them, and an agent is told to align in them.
+ASK_STATES = frozenset({"missing", "partial", "failed"})
 
 PART_MARKER = re.compile(r"<!--\s*第\s*\d+/\d+\s*部分.*?-->")
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*#*\s*$")
@@ -483,7 +486,7 @@ def request(result: dict[str, Any]) -> dict[str, Any]:
     current = status(result)
     if not wanted() or uses_agent(result):
         return current
-    if not task_id or current["state"] not in {"missing", "partial", "failed"}:
+    if not task_id or current["state"] not in ASK_STATES:
         return current
     table = stored_table(result) or {}
     if current["state"] == "failed":

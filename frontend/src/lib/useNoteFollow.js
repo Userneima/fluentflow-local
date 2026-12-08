@@ -156,7 +156,7 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
     // them (decision 6.106): the page says whom it is waiting for, instead of
     // showing nothing where the switch would be.
     const waitingForAgent = enabled && !!table && table.wanted !== false
-        && table.executor === 'agent' && ['missing', 'partial', 'failed'].includes(table.state);
+        && table.executor === 'agent' && ASK.has(table.state);
     const wanted = table?.wanted !== false;
     return {
         available,

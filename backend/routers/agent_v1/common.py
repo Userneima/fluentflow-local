@@ -354,7 +354,7 @@ def _alignment_next(job: dict[str, Any]) -> Optional[str]:
     # agent is not asked to spend a subagent on them.
     if not note_section_times.wanted():
         return None
-    if note_section_times.status(result)["state"] not in {"missing", "partial", "failed"}:
+    if note_section_times.status(result)["state"] not in note_section_times.ASK_STATES:
         return None
     return ALIGN_NEXT + (ALIGN_AFTER_DONE if task_activity.activity(job).busy else "")
 
