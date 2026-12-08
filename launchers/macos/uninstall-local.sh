@@ -97,10 +97,11 @@ if [[ "$health" == *'"execution":"local"'* ]]; then
 			*) fail "已取消，什么都没有删除。" ;;
 			esac
 		fi
-		pids="$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)"
-		if [[ -n "$pids" ]]; then
+		# 只停从这个代码目录跑起来的那个，同一端口上别的程序不碰。
+		service_pids="$(ff_port_service_pids "$PORT" "$REPO")"
+		if [[ -n "$service_pids" ]]; then
 			# shellcheck disable=SC2086
-			kill $pids 2>/dev/null || true
+			kill $service_pids 2>/dev/null || true
 			for _ in $(seq 1 40); do
 				curl -s --max-time 1 "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 || break
 				sleep 0.25

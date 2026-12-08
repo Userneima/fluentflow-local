@@ -55,7 +55,8 @@ def _read(path: Path) -> str:
 # --- the helpers' text in the two installers ---------------------------------
 
 SHARED_BASH = ("ff_env_file_value", "ff_unquote", "ff_setting", "ff_normalize", "ff_physical_path", "ff_place", "ff_lower", "ff_physical",
-               "ff_inside", "ff_update_marker_says", "ff_mark_update_copy", "ff_codex_home", "ff_stop_folder_programs")
+               "ff_inside", "ff_update_marker_says", "ff_mark_update_copy", "ff_codex_home", "ff_port_service_pids",
+               "ff_stop_folder_programs")
 SHARED_POWERSHELL = ("Expand-FluentFlowReferences", "ConvertFrom-FluentFlowQuoted", "ConvertFrom-FluentFlowEnvValue", "Get-FluentFlowEnvFileValue",
                      "Get-FluentFlowSetting", "Get-FluentFlowRealPath", "Get-FluentFlowLinkTarget", "Resolve-FluentFlowPlace", "Test-FluentFlowInside",
                      "Test-FluentFlowUpdateCopy", "Set-FluentFlowUpdateCopyAs", "Set-FluentFlowUpdateCopy",

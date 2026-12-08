@@ -14,10 +14,11 @@
 #            its VERSION is not newer than --from's, the sandbox copy gets
 #            <from version>.1 so the installer sees an update.
 #   --port   the sandbox service's port (default: a free one between 20000 and
-#            29999; never 8000). A lock per port keeps two checks apart, and
-#            each step trusts only a service that says it runs from this
-#            sandbox, so another FluentFlow on the port is never updated,
-#            stopped or counted.
+#            29999; never 8000). A kernel lock per port keeps two checks
+#            apart and goes with the run. Each step trusts only a service
+#            that says it runs from this sandbox; the run notes the service
+#            it started (listening on its port, running from its sandbox) and
+#            at the end stops those and nothing else.
 #   --keep   leave the sandbox folder for a look afterwards
 #
 # The failed update points the package index at an address nothing answers
@@ -61,20 +62,13 @@ fi
 
 SANDBOX=""
 DIR=""
-PORT_LOCK=""
 cleanup() {
 	local status=$?
-	[[ -z "$PORT_LOCK" ]] || rm -rf "$PORT_LOCK"
 	[[ -n "$SANDBOX" ]] || return 0
-	# Whatever still runs from the sandbox (a service left by a failed step:
-	# its command line names no folder, so it is known by what it answers).
-	local pids
-	pids="$(ff_pids_under "$SANDBOX")"
-	if [[ -n "${DIR:-}" && "$(ff_service_code_dir "$PORT")" == "$DIR" ]]; then
-		pids="${pids} $(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
-	fi
-	# shellcheck disable=SC2086
-	[[ -z "${pids// /}" ]] || kill $pids 2>/dev/null || true
+	# The services the steps started and this run recorded (a failed step can
+	# leave one running), each only while it still runs from the sandbox.
+	[[ -z "$DIR" ]] || record_service
+	[[ -z "$DIR" ]] || ff_stop_recorded "${SANDBOX}/service.pids" "$DIR"
 	if [[ "$KEEP" -eq 1 || "$status" -ne 0 ]]; then
 		echo "沙箱和日志留在：${SANDBOX}（日志在 logs/），看完自己删"
 	else
@@ -84,12 +78,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The port is held through descriptor 9 until this script ends; programs the
+# steps start get 9>&- so a service left running does not keep it held.
 LOCKS="${TMPDIR:-/tmp}/fluentflow-install-check-ports"
 if [[ -n "$PORT" ]]; then
-	PORT_LOCK="$(ff_claim_port "$PORT" "$LOCKS")" || { echo "端口 ${PORT} 有服务在听或另一次检查占着，换一个或不带 --port" >&2; exit 1; }
+	ff_claim_port "$PORT" "$LOCKS" || { echo "端口 ${PORT} 有服务在听或另一次检查占着，换一个或不带 --port" >&2; exit 1; }
 else
-	read -r PORT PORT_LOCK < <(ff_pick_port "$LOCKS") || true
-	[[ -n "$PORT_LOCK" ]] || { echo "找不到空闲端口" >&2; exit 1; }
+	ff_pick_port "$LOCKS" || { echo "找不到空闲端口" >&2; exit 1; }
 fi
 
 # The real path (/var is a link to /private/var on macOS): the installer
@@ -110,7 +105,7 @@ SANDBOX_PATH="${SANDBOX}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 echo "沙箱：${SANDBOX}，端口 ${PORT}"
 echo "构建界面…"
 ff_build_ui "$ROOT" "$TO_COMMIT" "${SANDBOX}/ui-build" "${SANDBOX}/ui" \
-	>"${SANDBOX}/logs/ui.log" 2>&1 || { tail -20 "${SANDBOX}/logs/ui.log"; exit 1; }
+	>"${SANDBOX}/logs/ui.log" 2>&1 9>&- || { tail -20 "${SANDBOX}/logs/ui.log"; exit 1; }
 
 release() { # <commit> <folder> [<version>]
 	mkdir -p "$2"
@@ -134,7 +129,12 @@ run_install() { # <log name> <release folder> [VAR=value …]
 	shift 2
 	env -i HOME="$H" CODEX_HOME="${H}/.codex" PATH="$SANDBOX_PATH" TMPDIR="${SANDBOX}/tmp" LANG=en_US.UTF-8 \
 		FLUENTFLOW_LOCAL_PORT="$PORT" FLUENTFLOW_INSTALL_DIR="$DIR" FLUENTFLOW_INSTALL_SOURCE="$source" "$@" \
-		bash "${SANDBOX}/release-to/install.sh" --skip-model --skip-desktop >"$log" 2>&1
+		bash "${SANDBOX}/release-to/install.sh" --skip-model --skip-desktop >"$log" 2>&1 9>&-
+}
+# Note the service a step started: what listens on this run's port and runs
+# from the sandbox's code folder. Cleanup stops these and nothing else.
+record_service() {
+	ff_port_service_pids "$PORT" "$DIR" >>"${SANDBOX}/service.pids"
 }
 # The version this sandbox's service answers with, waiting up to a minute:
 # after a failed update the installer starts the old service in the
@@ -144,6 +144,7 @@ health_version() {
 	local version="" tries=0 body
 	while [[ -z "$version" && $tries -lt 30 ]]; do
 		if [[ "$(ff_service_code_dir "$PORT")" == "$DIR" ]]; then
+			record_service
 			body="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/health" 2>/dev/null || true)"
 			version="$(printf '%s' "$body" | sed -n 's/.*"app_version" *: *"\([^"]*\)".*/\1/p')"
 		fi
@@ -206,10 +207,10 @@ started=$SECONDS
 code=0
 env -i HOME="$H" CODEX_HOME="${H}/.codex" PATH="$SANDBOX_PATH" TMPDIR="${SANDBOX}/tmp" LANG=en_US.UTF-8 \
 	FLUENTFLOW_LOCAL_PORT="$PORT" bash "${DIR}/launchers/macos/uninstall-local.sh" --all --yes \
-	>"${SANDBOX}/logs/uninstall.log" 2>&1 || code=$?
+	>"${SANDBOX}/logs/uninstall.log" 2>&1 9>&- || code=$?
 echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
 check "卸载成功" "$code"
-check "端口 ${PORT} 上没有服务了" "$(ok test -z "$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)")"
+check "端口 ${PORT} 上没有这个沙箱的服务了" "$(ok test -z "$(ff_port_service_pids "$PORT" "$DIR")")"
 check "代码目录和失败那份都删了" "$(ok test ! -e "$DIR" -a ! -e "${DIR}.failed")"
 registered="$(grep -rl "fluentflow-local" "${H}/.claude.json" "${H}/.codex" "${H}/.config/opencode" 2>/dev/null || true)"
 check "Claude Code、Codex、OpenCode 里没有 fluentflow-local 了" "$(ok test -z "$registered")"

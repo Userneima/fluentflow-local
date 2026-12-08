@@ -226,6 +226,19 @@ ff_update_marker_says() {
 	[[ -n "$said" && "$(ff_lower "$(ff_physical "$said")")" == "$(ff_lower "$(ff_physical "$1")")" ]]
 }
 
+# 端口上从某个代码目录跑起来的服务的进程号：在这个端口上监听、且工作目录就是这个代码目录
+# （所有启动方式都先进到代码目录再起服务）。同一端口上别的程序（比如另一个程序监听 ::1）
+# 不算，停服务时只停这些。
+ff_port_service_pids() {
+	local port="$1" want pid cwd
+	want="$(ff_lower "$(ff_physical "${2%/}")")"
+	for pid in $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | sort -u); do
+		cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
+		[[ -n "$cwd" && "$(ff_lower "$(ff_physical "$cwd")")" == "$want" ]] && printf '%s\n' "$pid"
+	done
+	return 0
+}
+
 # 停掉从某个代码目录运行的程序：命令行以这个目录里虚拟环境的 python 开头的，或者是一个
 # python 直接跑这个目录里的脚本（Homebrew 的 Python 会换成框架里的 Python 再跑，命令行就不再
 # 以虚拟环境的路径开头）。只在参数别处提到这个目录的程序不算，本脚本自己也不算。
@@ -610,9 +623,10 @@ if [[ "$UPDATING" -eq 1 ]]; then
 		fi
 		echo "停止正在运行的 FluentFlow Local…"
 		STOPPED_OLD=1
-		pids="$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)"
+		# 只停从这个代码目录跑起来的那个，同一端口上别的程序不碰。
+		service_pids="$(ff_port_service_pids "$PORT" "$DIR")"
 		# shellcheck disable=SC2086
-		[[ -n "$pids" ]] && kill $pids 2>/dev/null || true
+		[[ -n "$service_pids" ]] && kill $service_pids 2>/dev/null || true
 	fi
 	stop_folder_programs "$DIR"
 	# 可选的 pyannote 讲话人引擎不在标准依赖里；装过的，更新后照样装上。
