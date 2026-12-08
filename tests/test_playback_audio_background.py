@@ -41,7 +41,7 @@ def _tone(path: Path, seconds: int) -> Path:
 def test_the_transcription_starts_before_the_playback_mp3_is_waited_for():
     source = inspect.getsource(media_job._stream_media_job)
     started = source.index("pending_playback = CompressedMp3InBackground(")
-    transcribing = source.index("start_transcription_process(")
+    transcribing = source.index("_transcribe_stage(")
     waited = source.index("pending_playback.path")
     recorded = source.index("_transcribed_checkpoint(")
     assert started < transcribing < waited < recorded

@@ -688,6 +688,444 @@ def _from_checkpoint(checkpoint: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
+# The stages below stay in this module rather than `media_job_stages`: tests
+# stand in for the recognizer and the text model by replacing this module's
+# names (``start_transcription_process``, ``summarize_transcript_with_metadata``).
+@dataclass
+class _SttRun:
+    """One transcription's child process and what it handed back. Held outside
+    the stage because the pipeline's ``finally`` and its failure report stop
+    and name that process."""
+
+    process: Any = None
+    queue: Any = None
+    result: Any = None
+    elapsed_sec: float = 0.0
+
+
+async def _transcribe_stage(
+    ctx: "MediaJobContext", run: _SttRun, out_audio: Any, duration_estimate_sec: float | None,
+) -> AsyncGenerator[str, None]:
+    """Stage 2: run the recognizer in its child process, writing its progress
+    (22 to 60) onto the job and streaming it, until it hands back the
+    transcription (``run.result``)."""
+    task_id_value = ctx.task_id_value
+    stt_provider_value = ctx.stt_provider_value
+    stt_provider_label = ctx.stt_provider_labeler
+    status_progress_floor = {
+        "starting": 22.0,
+        "downloading_model": 22.0,
+        "loading_model": 23.0,
+        "chunking_audio": 24.0,
+        "preparing_audio": 24.0,
+        "waiting_first_segment": 25.0,
+        "transcribing_chunks": 25.0,
+        "transcribing_segments": 25.0,
+    }
+    progress_state: dict[str, Any] = {
+        "latest": 22.0,
+        "stt_progress": 0.0,
+        "transcribed_seconds": 0.0,
+        "duration_seconds": duration_estimate_sec,
+        "stt_status": "starting",
+    }
+
+    stt_started_at = time.perf_counter()
+    stt_watch = _SttWatch(_stale_job_seconds(), stt_started_at)
+    run.process, run.queue = start_transcription_process(
+        out_audio,
+        model_size=ctx.model_size,
+        speed_profile=ctx.speed_profile,
+        language=ctx.language,
+    )
+    stt_result = None
+    stt_error: str | None = None
+    last_sent_progress = 22.0
+    last_emit_at = time.perf_counter()
+    while True:
+        if stt_watch.stalled(time.perf_counter()):
+            if run.process is not None and run.process.is_alive():
+                run.process.terminate()
+                run.process.join(timeout=5)
+            raise RuntimeError(
+                f"STT processing timed out: no progress for {stt_watch.limit_seconds / 60:.0f} minutes"
+            )
+        for message in drain_queue(run.queue):
+            stt_watch.heard(time.perf_counter())
+            message_type = message.get("type")
+            if message_type == "progress":
+                safe_frac = max(0.0, min(float(message.get("value") or 0), 1.0))
+                progress_state["stt_progress"] = safe_frac
+                progress_state["latest"] = max(
+                    float(progress_state.get("latest") or 22.0),
+                    22 + safe_frac * 38,  # 22–60 range
+                )
+                if duration_estimate_sec:
+                    progress_state["transcribed_seconds"] = safe_frac * duration_estimate_sec
+            elif message_type == "status":
+                status = message.get("status") or progress_state["stt_status"]
+                progress_state["stt_status"] = status
+                progress_state["latest"] = max(
+                    float(progress_state.get("latest") or 22.0),
+                    status_progress_floor.get(str(status), 22.0),
+                )
+            elif message_type == "result":
+                stt_result = message.get("result")
+            elif message_type == "error":
+                stt_error = message.get("error") or "STT worker failed"
+
+        if stt_result is not None:
+            break
+        if stt_error:
+            raise RuntimeError(stt_error)
+        if run.process is not None and not run.process.is_alive():
+            for message in drain_queue(run.queue):
+                if message.get("type") == "result":
+                    stt_result = message.get("result")
+                elif message.get("type") == "error":
+                    stt_error = message.get("error") or "STT worker failed"
+            if stt_result is not None:
+                break
+            if stt_error:
+                raise RuntimeError(stt_error)
+            raise RuntimeError(f"STT worker exited unexpectedly with code {run.process.exitcode}")
+
+        await asyncio.sleep(0.5)
+        latest_progress = float(progress_state.get("latest") or 22.0)
+        now = time.perf_counter()
+        if latest_progress >= last_sent_progress + 1 or now - last_emit_at >= 2:
+            last_sent_progress = max(last_sent_progress, latest_progress)
+            last_emit_at = now
+            upsert_job(
+                task_id=task_id_value,
+                status="running",
+                stage="stt",
+                progress=round(latest_progress, 1),
+                metadata={
+                    "stt_provider": stt_provider_value,
+                    "stt_provider_label": stt_provider_label(stt_provider_value),
+                    "stt_progress": round(float(progress_state.get("stt_progress") or 0), 4),
+                    "transcribed_seconds": round(float(progress_state.get("transcribed_seconds") or 0), 1),
+                    "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
+                    "stt_elapsed_seconds": round(now - stt_started_at, 1),
+                    "stt_status": progress_state.get("stt_status"),
+                },
+            )
+            yield _sse({
+                "stage": "stt",
+                "progress": round(latest_progress, 1),
+                "stt_progress": round(float(progress_state.get("stt_progress") or 0), 4),
+                "transcribed_seconds": round(float(progress_state.get("transcribed_seconds") or 0), 1),
+                "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
+                "stt_elapsed_seconds": round(now - stt_started_at, 1),
+                "stt_status": progress_state.get("stt_status"),
+                "stt_provider": stt_provider_value,
+            })
+    if run.process is not None:
+        run.process.join(timeout=2)
+    run.result = stt_result
+    stt_elapsed_sec = time.perf_counter() - stt_started_at
+    run.elapsed_sec = stt_elapsed_sec
+    upsert_job(
+        task_id=task_id_value,
+        status="running",
+        stage="stt",
+        progress=60,
+        metadata={
+            "stt_provider": stt_provider_value,
+            "stt_provider_label": stt_provider_label(stt_provider_value),
+            "stt_progress": 1,
+            # Written here as well as in the progress loop: the loop only
+            # writes every few seconds, so a short file finished with the
+            # row still saying "preparing_audio" and 0 seconds transcribed.
+            "stt_status": "done",
+            "transcribed_seconds": _transcribed_total(duration_estimate_sec, stt_result),
+            "stt_elapsed_seconds": round(stt_elapsed_sec, 1),
+            "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
+        },
+    )
+    yield _sse({
+        "stage": "stt",
+        "progress": 60,
+        "stt_progress": 1,
+        "transcribed_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
+        "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
+        "stt_provider": stt_provider_value,
+    })
+
+
+@dataclass
+class _TextNote:
+    """What a text model's note produced: the note and the screenshots it asked for."""
+
+    summary_result: Any
+    markdown: str
+    visual_requests: list[dict[str, Any]]
+    visual_selections: list[dict[str, Any]]
+    frame_paths: list[str]
+    frame_metadata: list[dict[str, Any]]
+    visual_evidence_error: str | None
+    visual_plan_covered_until: float | None
+
+
+async def _write_text_note(
+    ctx: "MediaJobContext", *, note_transcript_text: str, note_segments_payload: list[dict[str, Any]],
+    speaker_payload: dict[str, Any], base_result: dict[str, Any], in_path: Path, duration_sec: float,
+    summary_started_at: float,
+) -> _TextNote:
+    """Stage 3: the text model writes the note, then picks screenshots for the
+    places it asked for them. Raises when the note itself fails; a failure in
+    the screenshots only leaves ``visual_evidence_error``."""
+    task_id_value = ctx.task_id_value
+    loop = ctx.loop
+    source_type = ctx.source_type
+    source_filename = ctx.source_filename
+    source_file_size_mb = ctx.source_file_size_mb
+    event_route = ctx.event_route or "/process"
+    ai_provider = ctx.ai_provider
+    ai_model = ctx.ai_model
+    secret_resolver = ctx.secret_resolver
+    keyframe_extractor = ctx.keyframe_extractor
+    friendly_error_message = ctx.friendly_error
+    summary_result = None
+    visual_requests: list[dict[str, Any]] = []
+    visual_selections: list[dict[str, Any]] = []
+    frame_paths: list[str] = []
+    frame_metadata: list[dict[str, Any]] = []
+    visual_evidence_error: str | None = None
+    visual_plan_covered_until: float | None = None
+    kwargs = ctx.ai_kwargs_builder(
+        deepseek_api_key=ctx.deepseek_api_key,
+        openai_api_key=ctx.openai_api_key,
+        qwen_api_key=ctx.qwen_api_key,
+        ai_provider=ai_provider,
+        ai_model=ai_model,
+        system_prompt=ctx.system_prompt,
+        note_mode=ctx.note_mode,
+    )
+    # Mode planning is intentionally a no-op; the summarizer resolves
+    # "auto" from transcript length in the same model call.
+    note_mode_plan: dict[str, Any] = {}
+    # The note is written from one flat string, so a speaker that only
+    # lives in a segment field never reaches the writing model. Build a
+    # prefixed copy for the note call and leave the stored transcript
+    # text alone: downstream consumers read that one.
+    note_speaker_text = build_speaker_annotated_transcript(note_segments_payload)
+    note_input_text = note_speaker_text or note_transcript_text
+    # Same dict the result carries, so whether the note actually saw
+    # speaker labels is answerable from the stored task.
+    speaker_payload["note_input_labeled"] = bool(note_speaker_text)
+    def task_work(work: Any) -> Any:
+        # Bound to the task, so 停下这一步 stops the note's requests
+        # (its chapters, its check, picking its pictures) on the
+        # worker thread too (``model_usage.unless_stopping``), as for
+        # a transcript file's note (``transcript_note``): cancelling
+        # this coroutine alone left the thread asking to the end.
+        def run() -> Any:
+            with task_stop.bound(ctx.task_id_value):
+                return work()
+        return model_usage.carry(run)
+
+    summary_result = await loop.run_in_executor(None, task_work(lambda: summarize_transcript_with_metadata(
+        note_input_text,
+        speaker_labeled=bool(note_speaker_text),
+        task_id=ctx.task_id_value,
+        client_id=ctx.client_id,
+        **kwargs,
+    )))
+    summary_md = summary_result.markdown
+    if not summary_md.strip():
+        raise ValueError("AI summarization returned empty result")
+    if ctx.generate_visuals and source_type == "video" and note_segments_payload:
+        try:
+            if keyframe_extractor is None:
+                raise RuntimeError("Media job context is missing a keyframe extraction policy")
+            visual_plan = await loop.run_in_executor(
+                None,
+                task_work(lambda: plan_visual_evidence_requests(
+                    summary_md,
+                    note_segments_payload,
+                    api_key=kwargs.get("api_key"),
+                    model=kwargs.get("model"),
+                    provider=kwargs.get("provider"),
+                )),
+            )
+            visual_requests = visual_plan.requests
+            if visual_plan.transcript_truncated:
+                visual_plan_covered_until = visual_plan.covered_until_seconds
+            if visual_requests:
+                frames_output_dir = _artifact_storage_dir() / task_id_value / "frames"
+                frames_output_dir.mkdir(parents=True, exist_ok=True)
+                keyframe_result = await loop.run_in_executor(
+                    None,
+                    lambda: keyframe_extractor(
+                        str(in_path),
+                        frames_output_dir,
+                        segments=visual_requests_to_frame_segments(visual_requests),
+                        scene_threshold=0.3,
+                        max_scene_frames=0,
+                        min_gap_seconds=0.8,
+                    ),
+                )
+                frame_paths = [str(f["path"]) for f in keyframe_result.frames]
+                frame_metadata = keyframe_result.frames
+                if keyframe_result.skipped_reason:
+                    visual_evidence_error = keyframe_result.skipped_reason
+                    logger.info(
+                        "Frame extraction skipped for %s via %s: %s",
+                        task_id_value,
+                        keyframe_result.provider,
+                        keyframe_result.skipped_reason,
+                    )
+            if frame_metadata:
+                visual_api_key = secret_resolver(
+                    ctx.qwen_api_key, text_providers.PROVIDERS["qwen"].key_write,
+                )
+                if not visual_api_key and (kwargs.get("provider") == "qwen"):
+                    visual_api_key = kwargs.get("api_key") or ""
+                visual_selection = await loop.run_in_executor(
+                    None,
+                    task_work(lambda: select_visual_evidence_frames(
+                        visual_requests,
+                        frame_metadata,
+                        api_key=visual_api_key or None,
+                        provider="qwen",
+                    )),
+                )
+                visual_selections = visual_selection.selections
+        except Exception as exc:
+            visual_evidence_error = friendly_error_message(exc)
+            logger.warning("Visual evidence planning failed for %s: %s", task_id_value, exc)
+    log_event(
+        task_id=task_id_value,
+        event_name="summary_completed",
+        source_type=source_type,
+        source_filename=source_filename,
+        source_duration_seconds=round(duration_sec, 1),
+        source_file_size_mb=source_file_size_mb,
+        transcript_length=_text_len(note_transcript_text),
+        summary_length=_text_len(summary_md),
+        stage="summary",
+        duration_seconds=round(time.perf_counter() - summary_started_at, 3),
+        success=True,
+        metadata=event_metadata(
+            route=event_route,
+            ai_provider=(ai_provider or "").strip() or None,
+            ai_model=(ai_model or "").strip() or None,
+            requested_note_mode=note_mode_plan.get("requested_note_mode") or (summary_result.requested_mode if summary_result is not None else None),
+            **_summary_result_metadata(summary_result),
+            **{key: value for key, value in note_mode_plan.items() if key.startswith("note_mode_plan_")},
+            visual_request_count=len(visual_requests) if visual_requests else None,
+            visual_selection_count=len(visual_selections) if visual_selections else None,
+            visual_evidence_error=visual_evidence_error,
+            visual_plan_covered_until_seconds=visual_plan_covered_until,
+            frame_count=len(frame_paths) if frame_paths else None,
+            note_generation_transcript_source=base_result.get("note_generation_transcript_source"),
+        ),
+    )
+    return _TextNote(
+        summary_result=summary_result, markdown=summary_md, visual_requests=visual_requests,
+        visual_selections=visual_selections, frame_paths=frame_paths, frame_metadata=frame_metadata,
+        visual_evidence_error=visual_evidence_error, visual_plan_covered_until=visual_plan_covered_until,
+    )
+
+
+def _attach_text_note_pictures(task_id_value: str, result: dict[str, Any], summary_md: str, note: _TextNote) -> str:
+    """Put the screenshots the text model's note asked for onto ``result`` (in
+    place) and into the note; return the note as it now reads."""
+    visual_requests = note.visual_requests
+    visual_selections = note.visual_selections
+    frame_paths = note.frame_paths
+    frame_metadata = note.frame_metadata
+    visual_evidence_error = note.visual_evidence_error
+    visual_plan_covered_until = note.visual_plan_covered_until
+    if visual_requests:
+        result["visual_requests"] = visual_requests
+    if visual_selections:
+        result["visual_frame_selections"] = visual_selections
+        summary_md = inject_visual_evidence_references(summary_md, visual_selections)
+
+    # Register frame files as artifacts
+    if frame_paths:
+        frame_artifacts = []
+        for fm in frame_metadata:
+            frame_name = Path(fm["path"]).name
+            try:
+                art = _write_file_artifact(task_id_value, "frame", f"frames/{frame_name}", fm["path"])
+                for key in (
+                    "timestamp_seconds",
+                    "source",
+                    "provider",
+                    "visual_hash",
+                    "brightness",
+                    "contrast",
+                    "edge_contrast",
+                    "low_information",
+                    "visual_request_id",
+                    "note_section",
+                    "query",
+                    "reason",
+                    "purpose",
+                ):
+                    if fm.get(key) is not None:
+                        art[key] = fm.get(key)
+                art["content_type"] = "image/jpeg"
+                frame_artifacts.append(art)
+            except Exception as exc:
+                logger.warning("Frame artifact write failed for %s: %s", task_id_value, exc)
+        if frame_artifacts:
+            result["frame_artifacts"] = frame_artifacts
+            result["visual_evidence_pipeline"] = "text_plan_qwen_local_window"
+            result["frame_count"] = len(frame_artifacts)
+            summary_md = rewrite_note_image_references(summary_md, frame_artifacts)
+            result["summary_markdown"] = summary_md
+            visual_payload = build_visual_evidence_from_note_images(
+                summary_md,
+                frame_artifacts,
+                provider=frame_artifacts[0].get("provider"),
+            )
+            result.update(visual_payload)
+            result.update(build_visual_key_moments(
+                visual_selections,
+                frame_artifacts,
+                visual_evidence=visual_payload.get("visual_evidence") if isinstance(visual_payload.get("visual_evidence"), list) else [],
+                provider=frame_artifacts[0].get("provider"),
+            ))
+        elif visual_requests:
+            summary_md = str(result.get("summary_markdown") or summary_md)
+            result["visual_evidence"] = []
+            result["visual_artifacts"] = {}
+            result["visual_key_moments"] = []
+            result["visual_key_moments_status"] = "unavailable"
+            result["visual_key_moments_reason"] = "没有成功写入候选帧产物；关键画面候选不可用。"
+            result["visual_evidence_status"] = "unavailable"
+            result["visual_evidence_reason"] = (
+                visual_evidence_error
+                or "截图候选帧没有成功写入产物，最终笔记不插入截图。"
+            )
+    elif visual_requests:
+        result["visual_evidence"] = []
+        result["visual_artifacts"] = {}
+        result["visual_key_moments"] = []
+        result["visual_key_moments_status"] = "unavailable"
+        result["visual_key_moments_reason"] = "文本模型提出了截图需求，但当前任务没有生成可用候选帧。"
+        result["visual_evidence_status"] = "unavailable"
+        result["visual_evidence_reason"] = (
+            visual_evidence_error
+            or "文本模型提出了截图需求，但当前任务没有生成可用候选帧。"
+        )
+
+    if visual_plan_covered_until is not None:
+        # The planner only read the transcript up to this point, so the
+        # note after it has no screenshots. Say so in the task record
+        # instead of leaving the second half silently bare.
+        result["visual_plan_covered_until_seconds"] = round(visual_plan_covered_until, 1)
+        result["visual_plan_coverage_note"] = (
+            f"转录稿太长，截图规划只读到第 {int(visual_plan_covered_until // 60)} 分钟，之后的内容没有配图。"
+        )
+    return summary_md
+
+
 async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
     """Run the full media pipeline for one job, yielding SSE chunks. No FastAPI Request."""
     task_id_value = ctx.task_id_value
@@ -709,20 +1147,17 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
     voice_enhance_requested = bool(ctx.voice_enhance_requested)
     do_lark = ctx.do_lark
     summary_disabled = ctx.summary_disabled
-    generate_visuals = ctx.generate_visuals
     deepseek_api_key = ctx.deepseek_api_key
     openai_api_key = ctx.openai_api_key
     qwen_api_key = ctx.qwen_api_key
     ai_provider = ctx.ai_provider
     ai_model = ctx.ai_model
     note_mode = ctx.note_mode
-    system_prompt = ctx.system_prompt
     prompt_preset = ctx.prompt_preset
     prompt_preset_label = ctx.prompt_preset_label
     duration_limit_seconds = ctx.duration_limit_seconds
     secret_resolver = ctx.secret_resolver
     ai_kwargs_builder = ctx.ai_kwargs_builder
-    keyframe_extractor = ctx.keyframe_extractor
     friendly_error_message = ctx.friendly_error
     stt_provider_label = ctx.stt_provider_labeler
     media_preprocessor = ctx.media_preprocessor
@@ -734,8 +1169,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
     summary_md = ""
     summary_status: str | None = None
     lark_success: bool | None = None
-    stt_process = None
-    stt_queue = None
+    stt_run = _SttRun()
     playback_audio_path: Path | None = None
     enhanced_playback_audio_path: Path | None = None
     voice_presence: dict[str, float] | None = None
@@ -907,15 +1341,6 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             upsert_job(task_id=task_id_value, status="running", stage="audio", progress=20)
             yield _sse({"stage": "audio", "progress": 20})
 
-            # ── Stage 1.5: Visual evidence placeholders ──
-            # Actual frame extraction happens after the text note exists, so the
-            # text model can request only the time windows where screenshots help.
-            frame_paths: list[str] = []
-            frame_metadata: list[dict[str, Any]] = []
-            visual_requests: list[dict[str, Any]] = []
-            visual_selections: list[dict[str, Any]] = []
-            visual_evidence_error: str | None = None
-            visual_plan_covered_until: float | None = None
 
             # ── Stage 2: STT transcription ─────────────────────
             current_stage = "stt"
@@ -927,24 +1352,6 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
                 duration_error = _duration_limit_error(duration_estimate_sec, source_filename, duration_limit_seconds)
                 if duration_error:
                     raise RuntimeError(duration_error)
-            status_progress_floor = {
-                "starting": 22.0,
-                "downloading_model": 22.0,
-                "loading_model": 23.0,
-                "chunking_audio": 24.0,
-                "preparing_audio": 24.0,
-                "waiting_first_segment": 25.0,
-                "transcribing_chunks": 25.0,
-                "transcribing_segments": 25.0,
-            }
-            progress_state: dict[str, Any] = {
-                "latest": 22.0,
-                "stt_progress": 0.0,
-                "transcribed_seconds": 0.0,
-                "duration_seconds": duration_estimate_sec,
-                "stt_status": "starting",
-            }
-
             # An encode that already failed (no MP3 encoder in this ffmpeg, a
             # full disk) fails the task now, in seconds, as it did before the
             # MP3 moved beside the transcription, not after the whole of it.
@@ -952,127 +1359,10 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             if playback_failure is not None:
                 raise playback_failure
 
-            stt_started_at = time.perf_counter()
-            stt_watch = _SttWatch(_stale_job_seconds(), stt_started_at)
-            stt_process, stt_queue = start_transcription_process(
-                out_audio,
-                model_size=model_size,
-                speed_profile=speed_profile,
-                language=language,
-            )
-            stt_result = None
-            stt_error: str | None = None
-            last_sent_progress = 22.0
-            last_emit_at = time.perf_counter()
-            while True:
-                if stt_watch.stalled(time.perf_counter()):
-                    if stt_process is not None and stt_process.is_alive():
-                        stt_process.terminate()
-                        stt_process.join(timeout=5)
-                    raise RuntimeError(
-                        f"STT processing timed out: no progress for {stt_watch.limit_seconds / 60:.0f} minutes"
-                    )
-                for message in drain_queue(stt_queue):
-                    stt_watch.heard(time.perf_counter())
-                    message_type = message.get("type")
-                    if message_type == "progress":
-                        safe_frac = max(0.0, min(float(message.get("value") or 0), 1.0))
-                        progress_state["stt_progress"] = safe_frac
-                        progress_state["latest"] = max(
-                            float(progress_state.get("latest") or 22.0),
-                            22 + safe_frac * 38,  # 22–60 range
-                        )
-                        if duration_estimate_sec:
-                            progress_state["transcribed_seconds"] = safe_frac * duration_estimate_sec
-                    elif message_type == "status":
-                        status = message.get("status") or progress_state["stt_status"]
-                        progress_state["stt_status"] = status
-                        progress_state["latest"] = max(
-                            float(progress_state.get("latest") or 22.0),
-                            status_progress_floor.get(str(status), 22.0),
-                        )
-                    elif message_type == "result":
-                        stt_result = message.get("result")
-                    elif message_type == "error":
-                        stt_error = message.get("error") or "STT worker failed"
-
-                if stt_result is not None:
-                    break
-                if stt_error:
-                    raise RuntimeError(stt_error)
-                if stt_process is not None and not stt_process.is_alive():
-                    for message in drain_queue(stt_queue):
-                        if message.get("type") == "result":
-                            stt_result = message.get("result")
-                        elif message.get("type") == "error":
-                            stt_error = message.get("error") or "STT worker failed"
-                    if stt_result is not None:
-                        break
-                    if stt_error:
-                        raise RuntimeError(stt_error)
-                    raise RuntimeError(f"STT worker exited unexpectedly with code {stt_process.exitcode}")
-
-                await asyncio.sleep(0.5)
-                latest_progress = float(progress_state.get("latest") or 22.0)
-                now = time.perf_counter()
-                if latest_progress >= last_sent_progress + 1 or now - last_emit_at >= 2:
-                    last_sent_progress = max(last_sent_progress, latest_progress)
-                    last_emit_at = now
-                    upsert_job(
-                        task_id=task_id_value,
-                        status="running",
-                        stage="stt",
-                        progress=round(latest_progress, 1),
-                        metadata={
-                            "stt_provider": stt_provider_value,
-                            "stt_provider_label": stt_provider_label(stt_provider_value),
-                            "stt_progress": round(float(progress_state.get("stt_progress") or 0), 4),
-                            "transcribed_seconds": round(float(progress_state.get("transcribed_seconds") or 0), 1),
-                            "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
-                            "stt_elapsed_seconds": round(now - stt_started_at, 1),
-                            "stt_status": progress_state.get("stt_status"),
-                        },
-                    )
-                    yield _sse({
-                        "stage": "stt",
-                        "progress": round(latest_progress, 1),
-                        "stt_progress": round(float(progress_state.get("stt_progress") or 0), 4),
-                        "transcribed_seconds": round(float(progress_state.get("transcribed_seconds") or 0), 1),
-                        "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
-                        "stt_elapsed_seconds": round(now - stt_started_at, 1),
-                        "stt_status": progress_state.get("stt_status"),
-                        "stt_provider": stt_provider_value,
-                    })
-            if stt_process is not None:
-                stt_process.join(timeout=2)
-            tr = stt_result
-            stt_elapsed_sec = time.perf_counter() - stt_started_at
-            upsert_job(
-                task_id=task_id_value,
-                status="running",
-                stage="stt",
-                progress=60,
-                metadata={
-                    "stt_provider": stt_provider_value,
-                    "stt_provider_label": stt_provider_label(stt_provider_value),
-                    "stt_progress": 1,
-                    # Written here as well as in the progress loop: the loop only
-                    # writes every few seconds, so a short file finished with the
-                    # row still saying "preparing_audio" and 0 seconds transcribed.
-                    "stt_status": "done",
-                    "transcribed_seconds": _transcribed_total(duration_estimate_sec, stt_result),
-                    "stt_elapsed_seconds": round(stt_elapsed_sec, 1),
-                    "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
-                },
-            )
-            yield _sse({
-                "stage": "stt",
-                "progress": 60,
-                "stt_progress": 1,
-                "transcribed_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
-                "duration_seconds": round(duration_estimate_sec, 1) if duration_estimate_sec else None,
-                "stt_provider": stt_provider_value,
-            })
+            async for chunk in _transcribe_stage(ctx, stt_run, out_audio, duration_estimate_sec):
+                yield chunk
+            tr = stt_run.result
+            stt_elapsed_sec = stt_run.elapsed_sec
 
             duration_sec = tr.duration or (tr.segments[-1].end if tr.segments else 0)
             stt_realtime_factor = _stt_realtime_factor(stt_elapsed_sec, duration_sec)
@@ -1212,8 +1502,6 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
              enhanced_playback_audio_path, voice_presence, stt_audio_take,
              preprocess_artifacts) = _from_checkpoint(checkpoint)
             require_speech(transcript_text, segments_payload)
-            frame_paths, frame_metadata, visual_requests, visual_selections = [], [], [], []
-            visual_evidence_error, visual_plan_covered_until = None, None
         # A correction that finished before an interruption is not run again:
         # its result is in the checkpoint, segments included.
         subtitle_fields: dict[str, Any] = dict(checkpoint.get("subtitle_fields") or {})
@@ -1515,136 +1803,14 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
         note_mode_plan: dict[str, Any] = {}
         summary_started_at = time.perf_counter()
         try:
-            kwargs = ai_kwargs_builder(
-                deepseek_api_key=deepseek_api_key,
-                openai_api_key=openai_api_key,
-                qwen_api_key=qwen_api_key,
-                ai_provider=ai_provider,
-                ai_model=ai_model,
-                system_prompt=system_prompt,
-                note_mode=note_mode,
+            note = await _write_text_note(
+                ctx, note_transcript_text=note_transcript_text, note_segments_payload=note_segments_payload,
+                speaker_payload=speaker_payload, base_result=base_result, in_path=in_path,
+                duration_sec=duration_sec, summary_started_at=summary_started_at,
             )
-            # Mode planning is intentionally a no-op; the summarizer resolves
-            # "auto" from transcript length in the same model call.
-            note_mode_plan = {}
-            # The note is written from one flat string, so a speaker that only
-            # lives in a segment field never reaches the writing model. Build a
-            # prefixed copy for the note call and leave the stored transcript
-            # text alone: downstream consumers read that one.
-            note_speaker_text = build_speaker_annotated_transcript(note_segments_payload)
-            note_input_text = note_speaker_text or note_transcript_text
-            # Same dict the result carries, so whether the note actually saw
-            # speaker labels is answerable from the stored task.
-            speaker_payload["note_input_labeled"] = bool(note_speaker_text)
-            def task_work(work: Any) -> Any:
-                # Bound to the task, so 停下这一步 stops the note's requests
-                # (its chapters, its check, picking its pictures) on the
-                # worker thread too (``model_usage.unless_stopping``), as for
-                # a transcript file's note (``transcript_note``): cancelling
-                # this coroutine alone left the thread asking to the end.
-                def run() -> Any:
-                    with task_stop.bound(ctx.task_id_value):
-                        return work()
-                return model_usage.carry(run)
-
-            summary_result = await loop.run_in_executor(None, task_work(lambda: summarize_transcript_with_metadata(
-                note_input_text,
-                speaker_labeled=bool(note_speaker_text),
-                task_id=ctx.task_id_value,
-                client_id=ctx.client_id,
-                **kwargs,
-            )))
-            summary_md = summary_result.markdown
-            if not summary_md.strip():
-                raise ValueError("AI summarization returned empty result")
+            summary_result = note.summary_result
+            summary_md = note.markdown
             summary_status = "completed"
-            if generate_visuals and source_type == "video" and note_segments_payload:
-                try:
-                    if keyframe_extractor is None:
-                        raise RuntimeError("Media job context is missing a keyframe extraction policy")
-                    visual_plan = await loop.run_in_executor(
-                        None,
-                        task_work(lambda: plan_visual_evidence_requests(
-                            summary_md,
-                            note_segments_payload,
-                            api_key=kwargs.get("api_key"),
-                            model=kwargs.get("model"),
-                            provider=kwargs.get("provider"),
-                        )),
-                    )
-                    visual_requests = visual_plan.requests
-                    if visual_plan.transcript_truncated:
-                        visual_plan_covered_until = visual_plan.covered_until_seconds
-                    if visual_requests:
-                        frames_output_dir = _artifact_storage_dir() / task_id_value / "frames"
-                        frames_output_dir.mkdir(parents=True, exist_ok=True)
-                        keyframe_result = await loop.run_in_executor(
-                            None,
-                            lambda: keyframe_extractor(
-                                str(in_path),
-                                frames_output_dir,
-                                segments=visual_requests_to_frame_segments(visual_requests),
-                                scene_threshold=0.3,
-                                max_scene_frames=0,
-                                min_gap_seconds=0.8,
-                            ),
-                        )
-                        frame_paths = [str(f["path"]) for f in keyframe_result.frames]
-                        frame_metadata = keyframe_result.frames
-                        if keyframe_result.skipped_reason:
-                            visual_evidence_error = keyframe_result.skipped_reason
-                            logger.info(
-                                "Frame extraction skipped for %s via %s: %s",
-                                task_id_value,
-                                keyframe_result.provider,
-                                keyframe_result.skipped_reason,
-                            )
-                    if frame_metadata:
-                        visual_api_key = secret_resolver(
-                            qwen_api_key, text_providers.PROVIDERS["qwen"].key_write,
-                        )
-                        if not visual_api_key and (kwargs.get("provider") == "qwen"):
-                            visual_api_key = kwargs.get("api_key") or ""
-                        visual_selection = await loop.run_in_executor(
-                            None,
-                            task_work(lambda: select_visual_evidence_frames(
-                                visual_requests,
-                                frame_metadata,
-                                api_key=visual_api_key or None,
-                                provider="qwen",
-                            )),
-                        )
-                        visual_selections = visual_selection.selections
-                except Exception as exc:
-                    visual_evidence_error = friendly_error_message(exc)
-                    logger.warning("Visual evidence planning failed for %s: %s", task_id_value, exc)
-            log_event(
-                task_id=task_id_value,
-                event_name="summary_completed",
-                source_type=source_type,
-                source_filename=source_filename,
-                source_duration_seconds=round(duration_sec, 1),
-                source_file_size_mb=source_file_size_mb,
-                transcript_length=_text_len(note_transcript_text),
-                summary_length=_text_len(summary_md),
-                stage="summary",
-                duration_seconds=round(time.perf_counter() - summary_started_at, 3),
-                success=True,
-                metadata=event_metadata(
-                    route=event_route,
-                    ai_provider=(ai_provider or "").strip() or None,
-                    ai_model=(ai_model or "").strip() or None,
-                    requested_note_mode=note_mode_plan.get("requested_note_mode") or (summary_result.requested_mode if summary_result is not None else None),
-                    **_summary_result_metadata(summary_result),
-                    **{key: value for key, value in note_mode_plan.items() if key.startswith("note_mode_plan_")},
-                    visual_request_count=len(visual_requests) if visual_requests else None,
-                    visual_selection_count=len(visual_selections) if visual_selections else None,
-                    visual_evidence_error=visual_evidence_error,
-                    visual_plan_covered_until_seconds=visual_plan_covered_until,
-                    frame_count=len(frame_paths) if frame_paths else None,
-                    note_generation_transcript_source=base_result.get("note_generation_transcript_source"),
-                ),
-            )
         except Exception as exc:
             logger.warning("AI summarization failed: %s", exc)
             summary_error = friendly_error_message(exc)
@@ -1742,90 +1908,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
                 "summary_written_from": "text_fallback",
                 "note_fallback_reason": ctx.note_fallback_reason,
             })
-        if visual_requests:
-            result["visual_requests"] = visual_requests
-        if visual_selections:
-            result["visual_frame_selections"] = visual_selections
-            summary_md = inject_visual_evidence_references(summary_md, visual_selections)
-
-        # Register frame files as artifacts
-        if frame_paths:
-            frame_artifacts = []
-            for fm in frame_metadata:
-                frame_name = Path(fm["path"]).name
-                try:
-                    art = _write_file_artifact(task_id_value, "frame", f"frames/{frame_name}", fm["path"])
-                    for key in (
-                        "timestamp_seconds",
-                        "source",
-                        "provider",
-                        "visual_hash",
-                        "brightness",
-                        "contrast",
-                        "edge_contrast",
-                        "low_information",
-                        "visual_request_id",
-                        "note_section",
-                        "query",
-                        "reason",
-                        "purpose",
-                    ):
-                        if fm.get(key) is not None:
-                            art[key] = fm.get(key)
-                    art["content_type"] = "image/jpeg"
-                    frame_artifacts.append(art)
-                except Exception as exc:
-                    logger.warning("Frame artifact write failed for %s: %s", task_id_value, exc)
-            if frame_artifacts:
-                result["frame_artifacts"] = frame_artifacts
-                result["visual_evidence_pipeline"] = "text_plan_qwen_local_window"
-                result["frame_count"] = len(frame_artifacts)
-                summary_md = rewrite_note_image_references(summary_md, frame_artifacts)
-                result["summary_markdown"] = summary_md
-                visual_payload = build_visual_evidence_from_note_images(
-                    summary_md,
-                    frame_artifacts,
-                    provider=frame_artifacts[0].get("provider"),
-                )
-                result.update(visual_payload)
-                result.update(build_visual_key_moments(
-                    visual_selections,
-                    frame_artifacts,
-                    visual_evidence=visual_payload.get("visual_evidence") if isinstance(visual_payload.get("visual_evidence"), list) else [],
-                    provider=frame_artifacts[0].get("provider"),
-                ))
-            elif visual_requests:
-                summary_md = str(result.get("summary_markdown") or summary_md)
-                result["visual_evidence"] = []
-                result["visual_artifacts"] = {}
-                result["visual_key_moments"] = []
-                result["visual_key_moments_status"] = "unavailable"
-                result["visual_key_moments_reason"] = "没有成功写入候选帧产物；关键画面候选不可用。"
-                result["visual_evidence_status"] = "unavailable"
-                result["visual_evidence_reason"] = (
-                    visual_evidence_error
-                    or "截图候选帧没有成功写入产物，最终笔记不插入截图。"
-                )
-        elif visual_requests:
-            result["visual_evidence"] = []
-            result["visual_artifacts"] = {}
-            result["visual_key_moments"] = []
-            result["visual_key_moments_status"] = "unavailable"
-            result["visual_key_moments_reason"] = "文本模型提出了截图需求，但当前任务没有生成可用候选帧。"
-            result["visual_evidence_status"] = "unavailable"
-            result["visual_evidence_reason"] = (
-                visual_evidence_error
-                or "文本模型提出了截图需求，但当前任务没有生成可用候选帧。"
-            )
-
-        if visual_plan_covered_until is not None:
-            # The planner only read the transcript up to this point, so the
-            # note after it has no screenshots. Say so in the task record
-            # instead of leaving the second half silently bare.
-            result["visual_plan_covered_until_seconds"] = round(visual_plan_covered_until, 1)
-            result["visual_plan_coverage_note"] = (
-                f"转录稿太长，截图规划只读到第 {int(visual_plan_covered_until // 60)} 分钟，之后的内容没有配图。"
-            )
+        summary_md = _attach_text_note_pictures(task_id_value, result, summary_md, note)
 
         # ── Stage 4: Lark export (optional) ───────────────
         if do_lark:
@@ -1879,7 +1962,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             TerminalReport(
                 ctx=ctx,
                 current_stage=current_stage,
-                stt_process=stt_process,
+                stt_process=stt_run.process,
                 duration_sec=duration_sec,
                 duration_estimate_sec=duration_estimate_sec,
                 transcript_text=transcript_text,
@@ -1894,7 +1977,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             TerminalReport(
                 ctx=ctx,
                 current_stage=current_stage,
-                stt_process=stt_process,
+                stt_process=stt_run.process,
                 duration_sec=duration_sec,
                 duration_estimate_sec=duration_estimate_sec,
                 transcript_text=transcript_text,
@@ -1914,12 +1997,12 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             prepare_watch.cancel()
         if pending_playback is not None:
             pending_playback.stop()
-        if stt_process is not None and stt_process.is_alive():
-            terminate_process(stt_process)
-        if stt_queue is not None:
+        if stt_run.process is not None and stt_run.process.is_alive():
+            terminate_process(stt_run.process)
+        if stt_run.queue is not None:
             try:
-                stt_queue.close()
-                stt_queue.join_thread()
+                stt_run.queue.close()
+                stt_run.queue.join_thread()
             except Exception:
                 pass
         shutil.rmtree(td, ignore_errors=True)

@@ -599,7 +599,7 @@ def test_it_runs_after_the_subtitle_check_and_before_the_note():
     subtitle = source.index("_run_subtitle_correction_stage(")
     glossary = source.index("_run_glossary_correction_stage(")
     stored = source.index('"raw_segments": segments_payload')
-    note = source.index("note_input_text =")
+    note = source.index("_write_text_note(")
     assert subtitle < glossary < stored < note
 
 
