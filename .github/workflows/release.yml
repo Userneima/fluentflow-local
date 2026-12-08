@@ -99,7 +99,8 @@ jobs:
             unset NPM_CONFIG_USERCONFIG NODE_AUTH_TOKEN
           fi
           # ./ makes it a local folder; a bare build/npm is read as a GitHub repository.
-          npm publish ./build/npm --access public --provenance
+          # verbose: an OIDC exchange npm turns down is only said at this level.
+          npm publish ./build/npm --access public --provenance --loglevel verbose
       - name: Ask npmmirror to copy it now
         if: env.HAS_TOKEN == 'true'
         # npmmirror also copies on its own within minutes; this only shortens the wait.
