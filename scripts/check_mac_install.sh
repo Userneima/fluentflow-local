@@ -8,24 +8,34 @@
 #
 #   scripts/check_mac_install.sh [--from <ref>] [--to <ref>] [--port <port>] [--keep]
 #
-#   --from   the release installed first (default: the latest tag before --to)
+#   --from   the release installed first (default: the newest tag before
+#            --to; before --to's own tag when --to is a release)
 #   --to     the release updated to (default: HEAD; committed code only). When
 #            its VERSION is not newer than --from's, the sandbox copy gets
 #            <from version>.1 so the installer sees an update.
-#   --port   the sandbox service's port (default 8019; never 8000)
+#   --port   the sandbox service's port (default: a free one between 20000 and
+#            29999; never 8000). A lock per port keeps two checks apart, and
+#            each step trusts only a service that says it runs from this
+#            sandbox, so another FluentFlow on the port is never updated,
+#            stopped or counted.
 #   --keep   leave the sandbox folder for a look afterwards
 #
 # The failed update points the package index at an address nothing answers
 # (PIP_INDEX_URL=http://127.0.0.1:9/simple), as the 2026-11-25 check did.
 # The first install downloads Python packages (about 1.4 GB, into the sandbox)
-# and takes a few minutes. Needs node_modules (scripts/dev_env.sh) to build
-# the page once; both releases are given that build.
+# and takes a few minutes. The page is built once, from --to's committed code
+# in a copy inside the sandbox, with no FLUENTFLOW_* setting of the caller's
+# and nothing written to the calling checkout; it needs the main checkout's
+# node_modules. Both releases are given that build. When a step fails the
+# sandbox and its logs are kept and their place printed.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/check_mac_install_lib.sh
+source "${ROOT}/scripts/check_mac_install_lib.sh"
 FROM=""
 TO="HEAD"
-PORT=8019
+PORT=""
 KEEP=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -33,34 +43,54 @@ while [[ $# -gt 0 ]]; do
 	--to) TO="$2"; shift 2 ;;
 	--port) PORT="$2"; shift 2 ;;
 	--keep) KEEP=1; shift ;;
-	*) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
+	*) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
 	esac
 done
-[[ "$PORT" =~ ^[0-9]+$ && "$PORT" != 8000 ]] || { echo "端口要是 8000 以外的数字" >&2; exit 64; }
+if [[ -n "$PORT" ]]; then
+	PORT="$(ff_check_port "$PORT")" || { echo "端口要是 1024–65535 之间、8000 以外的数字" >&2; exit 64; }
+fi
 TO_COMMIT="$(git -C "$ROOT" rev-parse --verify "${TO}^{commit}")"
-[[ -n "$FROM" ]] || FROM="$(git -C "$ROOT" describe --tags --abbrev=0 "$TO_COMMIT")"
+if [[ -z "$FROM" ]]; then
+	FROM="$(ff_default_from "$ROOT" "$TO_COMMIT")" || { echo "${TO} 之前没有发布版，用 --from 指定" >&2; exit 64; }
+fi
 FROM_COMMIT="$(git -C "$ROOT" rev-parse --verify "${FROM}^{commit}")"
-if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1; then
-	echo "端口 ${PORT} 已被占用，换一个：--port <端口>" >&2
-	exit 1
+if [[ "$FROM_COMMIT" == "$TO_COMMIT" ]]; then
+	echo "--from 和 --to 是同一个提交（${FROM_COMMIT:0:12}），测不出更新；换一个 --from" >&2
+	exit 64
 fi
 
 SANDBOX=""
-H=""
+DIR=""
+PORT_LOCK=""
 cleanup() {
+	local status=$?
+	[[ -z "$PORT_LOCK" ]] || rm -rf "$PORT_LOCK"
 	[[ -n "$SANDBOX" ]] || return 0
-	# Whatever still runs from the sandbox (a service left by a failed step).
+	# Whatever still runs from the sandbox (a service left by a failed step:
+	# its command line names no folder, so it is known by what it answers).
 	local pids
-	pids="$(pgrep -f "${SANDBOX}/" 2>/dev/null || true)"
-	[[ -z "$pids" ]] || kill $pids 2>/dev/null || true
-	if [[ "$KEEP" -eq 1 ]]; then
-		echo "沙箱留在：${SANDBOX}"
+	pids="$(ff_pids_under "$SANDBOX")"
+	if [[ -n "${DIR:-}" && "$(ff_service_code_dir "$PORT")" == "$DIR" ]]; then
+		pids="${pids} $(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
+	fi
+	# shellcheck disable=SC2086
+	[[ -z "${pids// /}" ]] || kill $pids 2>/dev/null || true
+	if [[ "$KEEP" -eq 1 || "$status" -ne 0 ]]; then
+		echo "沙箱和日志留在：${SANDBOX}（日志在 logs/），看完自己删"
 	else
 		chmod -R u+w "$SANDBOX" 2>/dev/null || true
 		rm -rf "$SANDBOX"
 	fi
 }
 trap cleanup EXIT
+
+LOCKS="${TMPDIR:-/tmp}/fluentflow-install-check-ports"
+if [[ -n "$PORT" ]]; then
+	PORT_LOCK="$(ff_claim_port "$PORT" "$LOCKS")" || { echo "端口 ${PORT} 有服务在听或另一次检查占着，换一个或不带 --port" >&2; exit 1; }
+else
+	read -r PORT PORT_LOCK < <(ff_pick_port "$LOCKS") || true
+	[[ -n "$PORT_LOCK" ]] || { echo "找不到空闲端口" >&2; exit 1; }
+fi
 
 # The real path (/var is a link to /private/var on macOS): the installer
 # records real paths, and the uninstaller compares them with this one.
@@ -79,9 +109,7 @@ SANDBOX_PATH="${SANDBOX}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 echo "沙箱：${SANDBOX}，端口 ${PORT}"
 echo "构建界面…"
-[[ -d "${ROOT}/node_modules" ]] || "${ROOT}/scripts/dev_env.sh" "$ROOT" >/dev/null
-(cd "$ROOT" && node scripts/write_frontend_config.js >/dev/null &&
-	npx vite build --config vite.local.config.mjs --outDir "${SANDBOX}/ui" --emptyOutDir --logLevel warn) \
+ff_build_ui "$ROOT" "$TO_COMMIT" "${SANDBOX}/ui-build" "${SANDBOX}/ui" \
 	>"${SANDBOX}/logs/ui.log" 2>&1 || { tail -20 "${SANDBOX}/logs/ui.log"; exit 1; }
 
 release() { # <commit> <folder> [<version>]
@@ -108,18 +136,31 @@ run_install() { # <log name> <release folder> [VAR=value …]
 		FLUENTFLOW_LOCAL_PORT="$PORT" FLUENTFLOW_INSTALL_DIR="$DIR" FLUENTFLOW_INSTALL_SOURCE="$source" "$@" \
 		bash "${SANDBOX}/release-to/install.sh" --skip-model --skip-desktop >"$log" 2>&1
 }
-# The version the service answers with, waiting up to a minute: after a failed
-# update the installer starts the old service in the background and exits.
+# The version this sandbox's service answers with, waiting up to a minute:
+# after a failed update the installer starts the old service in the
+# background and exits. A service on the port that runs from anywhere else
+# is not this run's, and its version is not taken.
 health_version() {
-	local version="" tries=0
+	local version="" tries=0 body
 	while [[ -z "$version" && $tries -lt 30 ]]; do
-		version="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/health" 2>/dev/null |
-			sed -n 's/.*"app_version":"\([^"]*\)".*/\1/p' || true)"
+		if [[ "$(ff_service_code_dir "$PORT")" == "$DIR" ]]; then
+			body="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/health" 2>/dev/null || true)"
+			version="$(printf '%s' "$body" | sed -n 's/.*"app_version" *: *"\([^"]*\)".*/\1/p')"
+		fi
 		[[ -n "$version" ]] || { sleep 2; tries=$((tries + 1)); }
 	done
 	printf '%s' "$version"
 }
-token() { grep -E '^FLUENTFLOW_ACCESS_TOKEN=' "${DIR}/.env" 2>/dev/null | tail -n 1; }
+# Stop when the port answers for some other FluentFlow before a step that
+# would update or uninstall what listens there.
+only_ours() { # <step>
+	local there
+	there="$(ff_service_code_dir "$PORT")"
+	[[ -z "$there" || "$there" == "$DIR" ]] && return 0
+	echo "端口 ${PORT} 上回答的是 ${there} 的服务，不是这个沙箱的；$1 不做了" >&2
+	exit 1
+}
+token() { grep -E '^FLUENTFLOW_ACCESS_TOKEN=' "${DIR}/.env" 2>/dev/null | tail -n 1 || true; }
 
 FAILED=0
 check() { # <what> <condition result 0/1>
@@ -140,6 +181,7 @@ check "服务在 ${PORT} 上回答，版本 ${FROM_V}" "$(ok test "$(health_vers
 TOKEN_BEFORE="$(token)"
 check ".env 里有访问令牌" "$(ok test -n "$TOKEN_BEFORE")"
 
+only_ours "更新"
 step "2/4 更新失败（包索引连不上），换回 ${FROM_V}" update-fails
 started=$SECONDS
 code=0; run_install update-fails "${SANDBOX}/release-to" PIP_INDEX_URL=http://127.0.0.1:9/simple || code=$?
@@ -149,6 +191,7 @@ check "代码换回 ${FROM_V}" "$(ok test "$(tr -d '[:space:]' <"${DIR}/VERSION"
 check "失败的那份留在 fluentflow-local.failed" "$(ok test -d "${DIR}.failed")"
 check "服务照常回答，版本 ${FROM_V}" "$(ok test "$(health_version)" == "$FROM_V")"
 
+only_ours "更新"
 step "3/4 更新到 ${TO_V}" update
 started=$SECONDS
 code=0; run_install update "${SANDBOX}/release-to" || code=$?
@@ -157,6 +200,7 @@ check "更新成功" "$code"
 check "服务在 ${PORT} 上回答，版本 ${TO_V}" "$(ok test "$(health_version)" == "$TO_V")"
 check "访问令牌没变" "$(ok test -n "$TOKEN_BEFORE" -a "$(token)" == "$TOKEN_BEFORE")"
 
+only_ours "卸载"
 step "4/4 卸载（--all）" uninstall
 started=$SECONDS
 code=0
@@ -180,7 +224,6 @@ echo
 if [[ "$FAILED" -eq 0 ]]; then
 	echo "结果：四步都通过。"
 else
-	echo "结果：${FAILED} 项没通过，看上面打 ✗ 的和对应日志；沙箱留着，看完自己删。"
-	KEEP=1
+	echo "结果：${FAILED} 项没通过，看上面打 ✗ 的和对应日志。"
 	exit 1
 fi
