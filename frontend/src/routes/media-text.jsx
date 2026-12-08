@@ -346,7 +346,7 @@ const MediaText = () => {
             }
             reportBackendError?.(err);
             const submitError = err?.status
-                ? friendlyTaskError(err.message || 'Queue failed.', lang)
+                ? friendlyTaskError(err, lang, 'Queue failed.')
                 : (lang === 'zh'
                     ? '上传失败或中断，请重新提交。'
                     : 'Upload failed or was interrupted. Please submit again.');
@@ -428,7 +428,7 @@ const MediaText = () => {
             if (queued) navigate('/agent');
         } catch (error) {
             reportBackendError?.(error);
-            setUploadError(friendlyTaskError(error?.message || (lang === 'zh' ? '处理失败' : 'Could not start processing'), lang));
+            setUploadError(friendlyTaskError(error, lang, lang === 'zh' ? '处理失败' : 'Could not start processing'));
         }
     };
 
@@ -465,7 +465,7 @@ const MediaText = () => {
             navigate('/agent');
         } catch (error) {
             reportBackendError?.(error);
-            setUploadError(friendlyTaskError(error?.message || (lang === 'zh' ? '选择文件失败' : 'Could not choose a file'), lang));
+            setUploadError(friendlyTaskError(error, lang, lang === 'zh' ? '选择文件失败' : 'Could not choose a file'));
         } finally {
             setChoosing(false);
         }
@@ -532,7 +532,7 @@ const MediaText = () => {
             navigate('/agent');
         } catch (error) {
             reportBackendError?.(error);
-            setUploadError(friendlyTaskError(error?.message || (lang === 'zh' ? '选择文件夹失败' : 'Could not choose a folder'), lang));
+            setUploadError(friendlyTaskError(error, lang, lang === 'zh' ? '选择文件夹失败' : 'Could not choose a folder'));
         } finally {
             setChoosing(false);
         }
@@ -597,7 +597,7 @@ const MediaText = () => {
                 setDuplicateLink({input, downloadOnly, ...duplicate});
             } else {
                 reportBackendError?.(err);
-                setUploadError(friendlyTaskError(err?.message || 'Video link fetch failed.', lang));
+                setUploadError(friendlyTaskError(err, lang, 'Video link fetch failed.'));
             }
         }
         if (abortRef.current === ac) abortRef.current = null;
@@ -684,7 +684,7 @@ const MediaText = () => {
         } catch (err) {
             if (err.name !== 'AbortError') {
                 reportBackendError?.(err);
-                setUploadError(friendlyTaskError(err?.message || 'Summary generation failed.', lang));
+                setUploadError(friendlyTaskError(err, lang, 'Summary generation failed.'));
                 addToHistory({id: Date.now(), taskId, name: file.name, timestamp: Date.now(), durationMin: 0, status: 'failed'});
             }
             setCurrentJob(null);
@@ -716,7 +716,7 @@ const MediaText = () => {
         abortPendingUpload();
         abortRef.current = null;
         if (currentJob?.taskId) {
-            try { await cancelJob(currentJob.taskId, {sttProvider: currentJob.sttProvider}); } catch (err) { setUploadError(friendlyTaskError(err.message || String(err), lang)); }
+            try { await cancelJob(currentJob.taskId, {sttProvider: currentJob.sttProvider}); } catch (err) { setUploadError(friendlyTaskError(err, lang)); }
         }
         setCurrentJob(null);
         setSubmitting(false);

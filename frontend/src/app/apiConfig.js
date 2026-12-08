@@ -78,6 +78,15 @@ export const apiFetch = (input, init={}) => {
     }
     return fetch(input, {...init, credentials: init.credentials || 'include', headers});
 };
+// The error a failed request throws: the service's message, its status, and
+// the diagnosis it sent with it, which friendlyTaskError shows.
+export const apiError = (payload, status) => {
+    const error = new Error(apiErrorMessage(payload, `HTTP ${status}`));
+    error.status = status;
+    error.payload = payload;
+    if (payload?.diagnosis && typeof payload.diagnosis === 'object') error.diagnosis = payload.diagnosis;
+    return error;
+};
 export const apiErrorMessage = (payload, fallback='Request failed') => {
     const detail = payload?.detail;
     if (typeof detail === 'string') return detail;

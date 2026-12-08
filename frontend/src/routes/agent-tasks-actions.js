@@ -59,7 +59,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             await loadJobs();
         } catch (err) {
             revertCancelled(taskId);
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
             await loadJobs();
         } finally {
             setCancellingTaskId('');
@@ -92,7 +92,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
                 return;
             }
             restoreTask(taskId);
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
             await loadJobs();
         } finally {
             setDeletingTaskId('');
@@ -110,7 +110,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             await resumeJob(taskId, isLocalJob(job) ? {sttProvider: 'local'} : {});
             await loadJobs();
         } catch (err) {
-            setRetryError({taskId, message: friendlyTaskError(err.message || String(err), lang)});
+            setRetryError({taskId, message: friendlyTaskError(err, lang)});
         } finally {
             setResumingTaskId('');
         }
@@ -129,7 +129,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
             setError(null);
         } catch (err) {
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
         } finally {
             setChatUseTaskId('');
         }
@@ -147,7 +147,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
             setError(null);
         } catch (err) {
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
         } finally {
             setProblemTaskId('');
         }
@@ -162,7 +162,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             if (updated?.task_id) ingestJobs([markBackendJob(updated)]);
             setError(null);
         } catch (err) {
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
         } finally {
             setPinningTaskId('');
         }
@@ -177,7 +177,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             setError(null);
             await loadJobs();
         } catch (err) {
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
         } finally {
             setStoppingTaskId('');
         }
@@ -237,7 +237,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             }
             throw new Error(lang === 'zh' ? '这条记录的来源暂不支持直接重新提交，请从开始处理页重新提交。' : 'This record source cannot be resubmitted directly yet. Submit it again from the start page.');
         } catch (err) {
-            setRetryError({taskId, message: friendlyTaskError(err.message || String(err), lang)});
+            setRetryError({taskId, message: friendlyTaskError(err, lang)});
         } finally {
             setRetryingTaskId('');
         }
@@ -304,7 +304,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             }
             setError(lang === 'zh' ? '这条记录暂时没有可打开的结果。请刷新后再试。' : 'This record does not have an openable result yet. Refresh and try again.');
         } catch (err) {
-            setError(friendlyTaskError(err.message || String(err), lang));
+            setError(friendlyTaskError(err, lang));
         } finally {
             setOpeningTaskId('');
         }

@@ -179,7 +179,7 @@ const InterruptedTasksDialog = () => {
                 if (response?.job) ingestJobs([markBackendJob(response.job)]);
                 next[task.task_id] = {ok: true};
             } catch (err) {
-                next[task.task_id] = {ok: false, message: friendlyTaskError(err?.message || String(err), lang)};
+                next[task.task_id] = {ok: false, message: friendlyTaskError(err, lang)};
             }
             setOutcomes({...next});
         }

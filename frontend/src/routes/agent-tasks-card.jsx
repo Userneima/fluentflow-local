@@ -12,7 +12,6 @@ import {noteFallbackSentence} from '../lib/noteWriter.js';
 import {
     fmtBytes,
     diagnoseTaskError,
-    taskErrorContextForJob,
     isSttProgressUnmeasured,
     isDownloadProgressUnmeasured,
     jobDisplayTitle,
@@ -83,7 +82,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     const downloadedBytes = Number(job?.metadata?.video_source_progress?.loaded_bytes) || 0;
     const displayTitle = jobDisplayTitle(job, lang);
     const diagnosis = failed
-        ? diagnoseTaskError(job?.error_reason || job?.result?.summary_error || '', lang, taskErrorContextForJob(job))
+        ? diagnoseTaskError(job?.error_reason || job?.result?.summary_error || '', lang, job?.error_diagnosis)
         : null;
     // A transcript file has no recording to run again: its retry always answered 404 (10-18 review, item 16).
     const retryUseless = failedTerminal && (mediaSourceForJob(job) === 'transcript_file'

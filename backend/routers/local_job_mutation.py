@@ -11,6 +11,7 @@ from backend.core.job_store import get_job, list_job_summaries
 from backend.core.local_request_scope import request_client_id
 from backend.core.local_task_detail import build_task_snapshot
 from backend.core import problem_records
+from backend.core.error_diagnosis_fields import with_error_diagnoses
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ def _task_row(job: dict[str, Any], client_id: Optional[str]) -> dict[str, Any]:
     not from this task alone."""
     problems = problem_records.report(list_job_summaries(limit=None, client_id=client_id))
     return {
-        **job,
+        **with_error_diagnoses(job),
         "task_snapshot": build_task_snapshot(job),
         "activity": task_activity.activity(job).as_dict(),
         "problem": problems.get(str(job.get("task_id") or ""), {

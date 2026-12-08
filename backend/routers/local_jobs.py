@@ -10,6 +10,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.core import cut_trust, note_progress, problem_records, task_activity, task_steps
+from backend.core.error_diagnosis_fields import with_error_diagnoses
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
 from backend.core.job_store import (
     acknowledge_restart_interruptions,
@@ -77,7 +78,7 @@ def get_jobs(
     no_problem = {"kind": "", "base": False, "open": False, "reason": "", "dismissed_at": "", "resolved_by": ""}
     return {"jobs": [
         {
-            **(job if include_result else _list_row(job)),
+            **with_error_diagnoses(job if include_result else _list_row(job)),
             "task_snapshot": build_task_snapshot(job) if include_result else _list_snapshot(build_task_snapshot(job)),
             "activity": task_activity.activity(job, steps.get(str(job.get("task_id") or ""), [])).as_dict(),
             "problem": problems.get(str(job.get("task_id") or ""), no_problem),
@@ -167,7 +168,7 @@ def get_job_detail(request: Request, task_id: str) -> dict[str, Any]:
             result = {**result, "playback_audio_problem": problem}
         job = {**job, "result": result}
     return {
-        **job, "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict(),
+        **with_error_diagnoses(job), "task_snapshot": build_task_snapshot(job), "activity": task_activity.activity(job).as_dict(),
         # Whether the cut report still asks the user about its judge's places.
         "cut_standing": cut_trust.of_job(job),
     }

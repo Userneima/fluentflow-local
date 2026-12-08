@@ -78,6 +78,8 @@ from backend.core.job_store import (
     upsert_job,
 )
 from backend.core.local_http_boundary import local_boundary_middleware
+from backend.core.error_diagnosis_fields import http_error_with_diagnosis
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.core.local_readiness import (
     failed_required_checks,
@@ -418,7 +420,7 @@ async def lifespan(app: FastAPI):
 
 
 def create_local_app() -> FastAPI:
-    return create_app(
+    app = create_app(
         title="FluentFlow Local",
         api_routers=LOCAL_API_ROUTERS,
         spa_router=create_local_spa_router(),
@@ -426,6 +428,9 @@ def create_local_app() -> FastAPI:
         lifespan=lifespan,
         http_middleware=(local_boundary_middleware, test_copy.middleware),
     )
+    # The page shows a failed request's diagnosis from the service's answer.
+    app.add_exception_handler(StarletteHTTPException, http_error_with_diagnosis)
+    return app
 
 
 app = create_local_app()

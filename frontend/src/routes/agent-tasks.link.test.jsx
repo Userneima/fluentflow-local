@@ -93,7 +93,12 @@ describe('submitting a failed link again', () => {
     });
 
     it('offers no retry when retrying cannot change the outcome', async () => {
-        tasks = [failedLink({error_reason: '这个抖音链接是图文作品，没有视频可以下载。'})];
+        // As the service sends it (local_error_diagnostics: an image post is final).
+        const reason = '这个抖音链接是图文作品，没有视频可以下载。';
+        tasks = [failedLink({error_reason: reason, error_diagnosis: {
+            code: 'video_link_image_post', retryable: false, title: '这是图文作品', detail: reason, next_action: '换一个视频链接。',
+            en: {title: 'This is an image post', detail: 'This Douyin link is an image post; there is no video to download.', next_action: 'Use a video link instead.'},
+        }})];
         mount();
         expect(await screen.findAllByText('这个抖音链接是图文作品，没有视频可以下载。')).toBeTruthy();
         expect(screen.queryByRole('button', {name: /重新提交/})).toBeNull();

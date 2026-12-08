@@ -536,3 +536,18 @@ def test_lan_mode_accepts_an_ip_address_but_not_a_domain(monkeypatch):
     client = TestClient(create_local_app())
     assert client.get("/health", headers={"host": "192.168.1.5:8000"}).status_code == 200
     assert client.get("/health", headers={"host": "rebind.attacker.example:8000"}).status_code == 403
+
+
+def test_a_lan_device_without_the_token_is_told_why_in_both_languages(monkeypatch):
+    """The refusal is answered before the app's error handler, so it carries
+    its own diagnosis; without it the English page showed the Chinese reason
+    (2026-12-07 delivery review)."""
+    monkeypatch.setenv("FLUENTFLOW_ALLOW_NON_LOOPBACK", "1")
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "lan-secret")
+
+    r = _request_as_peer(_LAN, "POST", _ACK, json={"task_ids": []})
+
+    assert r.status_code == 401
+    diagnosis = r.json()["diagnosis"]
+    assert diagnosis["code"] == "lan_access_token_missing"
+    assert diagnosis["en"]["title"] and not any("一" <= ch <= "鿿" for ch in diagnosis["en"]["title"])

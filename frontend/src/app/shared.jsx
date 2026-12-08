@@ -6,7 +6,7 @@ import {
     sanitizeSettings,
 } from '../lib/settingsModel.js';
 import { _dl } from '../lib/download.js';
-import { API_BASE, getAccessToken, getClientId, apiFetch, apiErrorMessage } from './apiConfig.js';
+import { API_BASE, getAccessToken, getClientId, apiFetch, apiError } from './apiConfig.js';
 
 export { API_BASE, ACCESS_TOKEN_KEY, CLIENT_ID_KEY, LOCAL_SINGLE_USER_CLIENT_ID, getAccessToken, rememberAccessTokenCookie, setAccessToken, createClientId, rememberClientIdCookie, getClientId, apiFetch, apiErrorMessage } from './apiConfig.js';
 export { shouldUseLocalSingleUserClientId } from '../lib/localExecution.js';
@@ -114,7 +114,7 @@ export const useI18n = () => useContext(I18nCtx);
 
 export { accountJobsCacheKey, readCachedAccountJobs, writeCachedAccountJobs, mergeCachedJobs, sortJobsForHistoryView, hasTranscriptResult, historyStatusFromJob, jobVisibleInHistory, resultDisplayTitle, jobDisplayTitle, resultToHistoryEntry, jobToHistoryEntry, jobToCurrentJob, historyEntryToResult, isPinnedJob, studiedOf, isStudiedJob, chatUseAtOf, isChatUseJob } from '../lib/jobMappers.js';
 
-export { fmtTime, autoSizeTextarea, composeTranscriptText, normalizeTranscriptSegments, normalizeDisplaySegments, pickTranscriptSegments, pickTranscriptBaselineSegments, pickDisplayTranscriptSegments, buildTranscriptEditRecords, fmtElapsed, fmtFileSize, totalFileSizeMb, fmtBytes, friendlyTaskError, diagnoseTaskError, taskErrorContextForJob, providerDisplayName, sttStatusLabel, sttProgressFraction, isSttProgressUnmeasured, isDownloadProgressUnmeasured, videoSourceProgressOf, jobProgressLabel, timeAgo, noteGenerationDiagnosis } from '../lib/format.js';
+export { fmtTime, autoSizeTextarea, composeTranscriptText, normalizeTranscriptSegments, normalizeDisplaySegments, pickTranscriptSegments, pickTranscriptBaselineSegments, pickDisplayTranscriptSegments, buildTranscriptEditRecords, fmtElapsed, fmtFileSize, totalFileSizeMb, fmtBytes, friendlyTaskError, diagnoseTaskError, providerDisplayName, sttStatusLabel, sttProgressFraction, isSttProgressUnmeasured, isDownloadProgressUnmeasured, videoSourceProgressOf, jobProgressLabel, timeAgo, noteGenerationDiagnosis } from '../lib/format.js';
 
 export { MD_TABLE_ALIGN_RE, splitMdTableRow, isPipeTableRow, looksLikeMdTable, looksLikeLoosePipeTable, renderTableHtml, simpleMd } from '../lib/markdown.js';
 
@@ -207,10 +207,7 @@ const createApi = () => {
         const r = await apiFetch(`${API_BASE}/process`,{method:"POST",body:fd,headers,signal});
         if(!r.ok){
             const e = await r.json().catch(()=>({}));
-            const err = new Error(apiErrorMessage(e, `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = e;
-            throw err;
+            throw apiError(e, r.status);
         }
         return await readSseResult(r, onProgress);
     };
@@ -252,7 +249,7 @@ const createApi = () => {
             let data = {};
             try { data = JSON.parse(xhr.responseText || "{}"); } catch(_) {}
             if (xhr.status >= 200 && xhr.status < 300) finish(() => resolve(data));
-            else finish(() => reject(Object.assign(new Error(apiErrorMessage(data, `HTTP ${xhr.status}`)), {status: xhr.status})));
+            else finish(() => reject(apiError(data, xhr.status)));
         };
         xhr.onerror = () => finish(() => reject(new Error("Upload failed. Please check the connection and try again.")));
         xhr.onabort = () => finish(() => reject(Object.assign(new Error("Upload cancelled."), {aborted: true})));
@@ -277,10 +274,7 @@ const createApi = () => {
         if(!r.ok) {
             // A 409 "already processed this link" carries the earlier task, which
             // the page offers to open; the payload travels with the error.
-            const err = new Error(apiErrorMessage(data, `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = data;
-            throw err;
+            throw apiError(data, r.status);
         }
         return data;
     };
@@ -291,17 +285,13 @@ const createApi = () => {
             body: JSON.stringify({browser}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const subscribeJobEvents = async (taskId, onProgress, signal, options={}) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/events`, {headers: localExecutionHeaders(options), signal});
         if(!r.ok){
-            const e = await r.json().catch(()=>({}));
-            const err = new Error(e.detail||`HTTP ${r.status}`);
-            err.status = r.status;
-            err.payload = e;
-            throw err;
+            throw apiError(await r.json().catch(()=>({})), r.status);
         }
         return await readSseResult(r, onProgress);
     };
@@ -313,7 +303,7 @@ const createApi = () => {
         appendAiOptions(fd, options);
         const r = await apiFetch(`${API_BASE}/summarize-transcript-file`, {method:"POST", body:fd, signal});
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const recordEvent = async (payload) => {
@@ -329,10 +319,7 @@ const createApi = () => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}`, {headers: localExecutionHeaders(options)});
         const data = await r.json().catch(()=>({}));
         if(!r.ok) {
-            const err = new Error(apiErrorMessage(data, r.status === 404 ? 'Job not found' : `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = data;
-            throw err;
+            throw apiError(r.status === 404 && !data?.detail ? {...data, detail: 'Job not found'} : data, r.status);
         }
         return data;
     };
@@ -342,7 +329,7 @@ const createApi = () => {
             headers: localExecutionHeaders(options),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // Stop the step a task is on, or carry it on from the step that did not
@@ -353,7 +340,7 @@ const createApi = () => {
             headers: localExecutionHeaders(options),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // The task row with its activity (whether a step works, failed or was
@@ -378,7 +365,7 @@ const createApi = () => {
             body: JSON.stringify({pinned: Boolean(pinned)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // Only used in the conversation (chat_use true), or back among the ordinary
@@ -390,7 +377,7 @@ const createApi = () => {
             body: JSON.stringify({chat_use: Boolean(chatUse)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // 不管了 on a record that counts as 有问题, or put it back (dismissed
@@ -402,7 +389,7 @@ const createApi = () => {
             body: JSON.stringify({dismissed: Boolean(dismissed)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // 学完了, or take it back (studied false); answers the task row. A verdict
@@ -414,7 +401,7 @@ const createApi = () => {
             body: JSON.stringify({studied: Boolean(studied)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // Cancel a record the page is holding, rather than a bare task id.
@@ -427,10 +414,7 @@ const createApi = () => {
         }
         const data = await r.json().catch(()=>({}));
         if(!r.ok) {
-            const err = new Error(apiErrorMessage(data, `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = data;
-            throw err;
+            throw apiError(data, r.status);
         }
         return data;
     };
@@ -445,10 +429,7 @@ const createApi = () => {
         });
         const data = await r.json().catch(()=>({}));
         if(!r.ok) {
-            const err = new Error(apiErrorMessage(data, `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = data;
-            throw err;
+            throw apiError(data, r.status);
         }
         return data;
     };
@@ -497,7 +478,7 @@ const createApi = () => {
             body: JSON.stringify({task_ids: taskIds}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const downloadJobArtifact = async (taskId, kind, filename, options={}) => {
@@ -519,7 +500,7 @@ const createApi = () => {
             body: JSON.stringify(payload || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // Two shapes, and the cheap one is the default the page reaches for first.
@@ -537,10 +518,7 @@ const createApi = () => {
         if(!r.ok) {
             // The status travels with the error: a 409 is a refusal with a reason
             // (busy queue, no cut file), which the page words differently.
-            const err = new Error(apiErrorMessage(data, `HTTP ${r.status}`));
-            err.status = r.status;
-            err.payload = data;
-            throw err;
+            throw apiError(data, r.status);
         }
         return data;
     };
@@ -578,7 +556,7 @@ const createApi = () => {
             headers: {"Content-Type":"application/json", ...localExecutionHeaders({sttProvider: 'local'})},
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const chooseLocalMedia = async (payload={}) => {
@@ -588,7 +566,7 @@ const createApi = () => {
             body: JSON.stringify(payload || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // Ask this machine where a dropped file lives, before deciding to upload it.
@@ -628,7 +606,7 @@ const createApi = () => {
             body: JSON.stringify(payload || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // The by-path routes take the same fields as the upload (submitOptionFields),
@@ -649,7 +627,7 @@ const createApi = () => {
             body: JSON.stringify({path, ...localQueueBody(options)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const processLocalPaths = async (paths, options={}) => {
@@ -659,7 +637,7 @@ const createApi = () => {
             body: JSON.stringify({paths, ...localQueueBody(options)}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // A save the server refused because the task moved on since this page
@@ -697,7 +675,7 @@ const createApi = () => {
             body: JSON.stringify(payload || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const getCredentialsStatus = async () => {
@@ -736,7 +714,7 @@ const createApi = () => {
             body: JSON.stringify({provider}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     // The service's remembered choices (see lib/videoLinkPrefs.js). Both return
@@ -744,14 +722,14 @@ const createApi = () => {
     const getPreferences = async () => {
         const r = await apiFetch(`${API_BASE}/preferences`);
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data?.preferences && typeof data.preferences === 'object' ? data.preferences : {};
     };
     // The text model a task naming none will use (decision 6.31).
     const getTextModelInUse = async () => {
         const r = await apiFetch(`${API_BASE}/preferences`);
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data?.text_model && typeof data.text_model === 'object' ? data.text_model : null;
     };
     const savePreferences = async (patch) => {
@@ -761,7 +739,7 @@ const createApi = () => {
             body: JSON.stringify(patch || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data?.preferences && typeof data.preferences === 'object' ? data.preferences : {};
     };
     // 「我的笔记风格」: the user's own note skill (see backend/routers/local_note_style.py).
@@ -773,7 +751,7 @@ const createApi = () => {
             body: JSON.stringify(body || {}),
         });
         const data = await r.json().catch(()=>({}));
-        if(!r.ok) throw new Error(apiErrorMessage(data, `HTTP ${r.status}`));
+        if(!r.ok) throw apiError(data, r.status);
         return data;
     };
     const noteStyle = {

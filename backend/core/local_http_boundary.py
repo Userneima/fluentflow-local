@@ -40,6 +40,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from backend.core.local_error_diagnostics import diagnose_error
 from backend.core.local_request_scope import require_local_agent_access
 from backend.core.runtime_env import env_truthy
 
@@ -105,7 +106,7 @@ def _allow_non_loopback() -> bool:
 
 
 def _forbidden(detail: str) -> JSONResponse:
-    return JSONResponse(status_code=403, content={"detail": detail})
+    return JSONResponse(status_code=403, content={"detail": detail, "diagnosis": diagnose_error(detail)})
 
 
 def _host_and_port(netloc: str) -> tuple[str, int | None]:
@@ -230,14 +231,15 @@ async def local_boundary_middleware(request: Request, call_next):
             try:
                 require_local_agent_access(request)
             except HTTPException as exc:
-                return JSONResponse(
-                    status_code=exc.status_code,
-                    content={"detail": (
-                        "从其他设备访问需要访问令牌：请在这台设备的「菜单 → Agent 接入」里填入访问令牌"
-                        "（就是启动 FluentFlow 的电脑上设置的 FLUENTFLOW_ACCESS_TOKEN）。"
-                        f"（{exc.detail}）"
-                    )},
+                detail = (
+                    "从其他设备访问需要访问令牌：请在这台设备的「菜单 → Agent 接入」里填入访问令牌"
+                    "（就是启动 FluentFlow 的电脑上设置的 FLUENTFLOW_ACCESS_TOKEN）。"
+                    f"（{exc.detail}）"
                 )
+                # Answered here, before the app's error handler, so the page's
+                # English words come with it (error_diagnosis_fields does the rest).
+                return JSONResponse(status_code=exc.status_code,
+                                    content={"detail": detail, "diagnosis": diagnose_error(detail)})
     if _origin_is_foreign(request):
         return _forbidden("请求来源不是本机页面，已拒绝。")
     return await call_next(request)
