@@ -76,6 +76,9 @@ def test_checks_started_together_get_a_port_once(tmp_path):
     finally:
         for racer in racers:
             racer.stdin.close()
+            # Python 3.10's communicate() flushes stdin while it is still set,
+            # and a closed one raises (CI runs 3.10).
+            racer.stdin = None
         outputs = [racer.communicate(timeout=20)[0] for racer in racers]
     assert sum(out.strip() == "got" for out in outputs) == 1, outputs
 
