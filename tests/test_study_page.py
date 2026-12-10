@@ -288,7 +288,7 @@ def test_a_push_sends_what_is_stored_when_it_runs(monkeypatch):
 
 
 def test_a_quiet_site_is_asked_only_for_what_changed_since_last_time(monkeypatch):
-    assert sp.CHECK_SECONDS == 1800.0
+    assert sp.CHECK_SECONDS == 4 * 3600.0
     opened, _sent = _site({})
     urls: list[str] = []
 

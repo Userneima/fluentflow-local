@@ -20,13 +20,15 @@ there is only logged, and the next look tries again. Nothing here may break
 marking a note studied: every failure is a line in the log, and the task keeps
 its mark.
 
-``CHECK_SECONDS`` is half an hour on purpose. Vercel Blob on the Hobby plan
-includes about 2,000 list operations and 10,000 reads a month; over that, Blob
-is disabled for 30 days and the phone page stops working — not just this
-synchronising. One look is one list, plus one version check and one read for
-each note that changed since the last one: 48 looks a day stay at about 1,440
-list operations a month, and a quiet site costs no reads. The first look after
-a restart has no `since` and reads every note once.
+``CHECK_SECONDS`` is four hours (owner, 2026-12-11: "本机别半小时问一次"). A
+mark made on the phone matters to this machine when he next opens the note
+here, and a mark made here is pushed at once anyway, so a slow pull costs
+little. The faster rhythm was set while the page lived on Vercel Blob, whose
+Hobby allowance (2,000 list operations a month, shared by every project on the
+account) ran out on 2026-12-07 and suspended the page; it now lives in an OSS
+bucket that bills per request, and a look stays a single list plus one read per
+changed note. The first look after a restart has no `since` and reads every
+note once.
 
 Only the page's id, kept on the task as ``result.review_page``, ties the two.
 With no page token set, or on a test copy, this does nothing at all.
@@ -49,7 +51,7 @@ from backend.core import job_store, review_page, study_record, test_copy
 
 logger = logging.getLogger(__name__)
 
-CHECK_SECONDS = 1800.0
+CHECK_SECONDS = 4 * 3600.0
 
 _WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="study-page")
 # The `now` of the previous answer: only what the page wrote after it is read

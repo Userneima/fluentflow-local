@@ -14,7 +14,7 @@ found in the transcript by that very word — the note copied it — and cut fro
 the recording `playback` refers to: the cut media when the recording was cut,
 the playback audio otherwise.
 
-What the page is: `https://fluentflow-review.vercel.app/n/<id>`, the key
+What the page is: `https://review.fluentflow.icu/n/<id>`, the key
 entered once at `/enter` (the site lives in its own repository,
 `fluentflow-review`). A note published once keeps its address: publishing it
 again replaces that page's clips, so the note being edited does not leave a
@@ -59,7 +59,7 @@ from backend.core import ffmpeg_cmd, job_store
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_URL = "https://fluentflow-review.vercel.app"
+DEFAULT_URL = "https://review.fluentflow.icu"
 # How much of the recording each side of the doubtful stretch keeps.
 PAD_SECONDS = 1.5
 # One clip is short by nature; this keeps a mislocated row from pulling in a
