@@ -54,10 +54,12 @@ def remove_the_rows_this_file_seeds():
     job_store.delete_jobs(sorted(after - before))
 
 
-def _task(*, status: str = "failed", title: str = "录像", created: str = "", result=None, metadata=None) -> str:
+def _task(*, status: str = "failed", title: str = "录像", created: str = "", result=None, metadata=None,
+          error_reason=None, source_type=None) -> str:
     task_id = f"prob-{uuid.uuid4().hex[:10]}"
     job_store.upsert_job(
         task_id=task_id, status=status, client_id=LOCAL_OWNER_ID,
+        error_reason=error_reason, source_type=source_type,
         source_filename=f"{title}.mp4", result=result or {"summary_error": "broke"},
         metadata={"display_title": title, **(metadata or {})},
     )
@@ -191,6 +193,25 @@ def test_a_clip_kept_only_for_the_conversation_is_not_a_problem():
     report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
     assert _entry(report, clip)["kind"] == "failed"
     assert _entry(report, clip)["open"] is False
+
+
+def test_a_link_that_turned_out_to_be_an_image_post_was_skipped_not_a_problem():
+    """Owner, 2026-12-11: an image post is skipped, not reported. Other link
+    failures, including a resolver that came back empty, still count."""
+    from backend.core import video_source
+
+    image = _task(error_reason=video_source.DOUYIN_IMAGE_POST_MESSAGE, source_type="video_link",
+                  metadata=_link("https://www.douyin.com/video/7685602790785427109"))
+    empty = _task(error_reason=video_source.DOUYIN_RESOLVER_EMPTY_MESSAGE, source_type="video_link",
+                  metadata=_link("https://www.douyin.com/video/7690421521101718651"))
+    gone = _task(error_reason=video_source.DOUYIN_NO_MEDIA_MESSAGE, source_type="video_link",
+                 metadata=_link("https://www.douyin.com/video/7164398353051127040"))
+
+    report = _report(job_store.list_job_summaries(limit=None, client_id=LOCAL_OWNER_ID))
+    assert _entry(report, image)["kind"] == "failed"
+    assert _entry(report, image)["base"] is False and _entry(report, image)["open"] is False
+    assert _entry(report, empty)["open"] is True
+    assert _entry(report, gone)["open"] is True
 
 
 def test_the_report_says_why_in_the_words_the_card_shows():

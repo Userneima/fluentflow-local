@@ -129,3 +129,76 @@ def test_a_script_call_to_any_other_host_is_not_followed(monkeypatch):
 
     assert resolved is None
     assert not any("elsewhere.example.com" in url for url in fetched)
+
+
+# ── what a resolver page without a video means (measured 2026-12-11) ───────
+
+_IMAGE_POST_RESULT = """<div class="col-label">视频ID：</div><div class="col-value">7685602790785427109</div>
+<div class="col-label">视频标题：</div><div class="col-value">当有人说杭州难吃时</div>
+<a href="https://p11-sign.douyinpic.com/cover.webp">封面</a>
+<div class="col-label">视频：</div><div class="col-value">
+<a href="https://p5-sign.douyinpic.com/a.jpeg">下载地址 (1)</a>
+<a href="https://p26-sign.douyinpic.com/b.jpeg">下载地址 (2)</a></div>"""
+
+_NO_DATA = "请重新刷新页面获取,no data。"
+
+
+def test_a_resolver_page_of_pictures_only_is_an_image_post_even_behind_a_video_link(monkeypatch):
+    """Requirement: an image post shared as /video/<id> is named as an image
+    post (the resolver names the post and links only pictures)."""
+    fetch, _ = _fake_resolver({
+        "dy-check": '{"error":0,"url":"/sph/public/dy-d?url=abc"}',
+        "dy-d?url=abc": _IMAGE_POST_RESULT,
+    })
+    monkeypatch.setattr(vs, "fetch_text", fetch)
+    monkeypatch.setattr(vs, "resolve_direct_video", lambda _u: None)
+
+    with pytest.raises(vs.VideoSourceResolutionError) as caught:
+        vs.resolve_video("https://www.douyin.com/video/7685602790785427109")
+
+    assert str(caught.value) == vs.DOUYIN_IMAGE_POST_MESSAGE
+    assert caught.value.resolution_trace[-1]["reason"] == "image_post"
+
+
+def test_an_empty_resolver_answer_is_retried_and_the_video_comes_down(monkeypatch):
+    """Requirement: the resolver's occasional "no data" is not reported as
+    "maybe an image post"; the same call is made again (17 of 17 such
+    failures resolved on the next call)."""
+    answers = iter([_NO_DATA, _INNER_RESULT])
+    calls = []
+
+    def fetch(url, timeout=45, *, allowed_host_suffixes=()):
+        calls.append(url)
+        if "dy-check" in url:
+            return '{"error":0,"url":"/sph/public/dy-d?url=abc"}'
+        return next(answers)
+
+    monkeypatch.setattr(vs, "fetch_text", fetch)
+    monkeypatch.setattr(vs, "resolve_direct_video", lambda _u: None)
+    monkeypatch.setattr(vs, "_RESOLVER_RETRY_SLEEP_SECONDS", 0)
+
+    resolved = vs.resolve_video("https://www.douyin.com/video/7693842253651518287")
+
+    assert "douyinvod.com" in resolved.download_url
+    assert [step["status"] for step in resolved.resolution_trace] == ["failed", "selected"]
+    assert sum("dy-check" in url for url in calls) == 2
+
+
+def test_a_resolver_that_stays_empty_says_so_and_can_be_retried(monkeypatch):
+    fetch, fetched = _fake_resolver({
+        "dy-check": '{"error":0,"url":"/sph/public/dy-d?url=abc"}',
+        "dy-d?url=abc": _NO_DATA,
+    })
+    monkeypatch.setattr(vs, "fetch_text", fetch)
+    monkeypatch.setattr(vs, "resolve_direct_video", lambda _u: None)
+    monkeypatch.setattr(vs, "_RESOLVER_RETRY_SLEEP_SECONDS", 0)
+
+    with pytest.raises(vs.VideoSourceResolutionError) as caught:
+        vs.resolve_video("https://www.douyin.com/video/1")
+
+    message = str(caught.value)
+    assert message == vs.DOUYIN_RESOLVER_EMPTY_MESSAGE and "图文" not in message
+    assert sum("dy-check" in url for url in fetched) == vs._RESOLVER_RETRIES
+    from backend.core.local_error_diagnostics import diagnose_error
+    diagnosis = diagnose_error(message, source_type="video_link")
+    assert diagnosis["code"] == "video_link_resolver_empty" and diagnosis["retryable"] is True

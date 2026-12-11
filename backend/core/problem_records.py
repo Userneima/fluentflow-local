@@ -15,6 +15,7 @@ and reads the same one):
   (or waiting for the user only on cut places) is not a problem any more.
 - A problem the user said 不管了 about (``metadata.problem_dismissed_at``)
   is not a problem, until they put it back.
+- A link that failed because it is an image post was skipped (``skipped``).
 
 The source is the recording, not the title: a link by its address (the query
 parameters that name a video, nothing else), a local file by its path, then
@@ -30,7 +31,7 @@ import os
 from datetime import datetime
 from typing import Any, Iterable, Optional
 
-from backend.core import job_store, task_activity, task_records, task_steps, video_source
+from backend.core import job_store, local_error_diagnostics, task_activity, task_records, task_steps, video_source
 
 # Kinds that count as 有问题 (the page's outcome kinds, read from the stored
 # fields). ``live``, ``downloaded`` and ``done`` do not; neither does a record
@@ -89,6 +90,21 @@ def kind(job: dict[str, Any], activity: task_activity.Activity) -> str:
     if activity.failed_steps and activity.resume_from:
         return "step_failed"
     return "done"
+
+
+def skipped(job: dict[str, Any], outcome: str) -> bool:
+    """A link that failed because it is an image post (图文) was skipped, not
+    a problem: there is nothing in it to transcribe and nothing the user can
+    do but pick another link (owner, 2026-12-11: "直接跳过不处理而不是报错").
+    ``diagnose_error`` says which failures those are."""
+    if outcome != "failed":
+        return False
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    diagnosis = local_error_diagnostics.diagnose_error(
+        job.get("error_reason"),
+        source_type=str(job.get("source_type") or metadata.get("source_type") or ""),
+    )
+    return diagnosis.get("code") == "video_link_image_post"
 
 
 def reason(job: dict[str, Any], activity: task_activity.Activity, outcome: str = "") -> str:
@@ -235,18 +251,19 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
         # A record only used in the conversation is never counted, as the page
         # never counts it (it sits in its own group, decision 6.116).
         chat_use = bool(job_store.chat_use_at_of(job))
+        problem = outcome in PROBLEM_KINDS and not skipped(job, outcome)
         report[task_id] = {
             "kind": outcome,
             # A problem by its own outcome, before the dismissal, the later run
             # or the conversation-only mark: the page combines those itself, so
             # a poll sent before a click cannot undo it (see ``isOpenProblemRecord``).
-            "base": outcome in PROBLEM_KINDS,
-            "open": outcome in PROBLEM_KINDS and not resolved_by and not dismissed and not chat_use,
-            "reason": reason(job, entry["activity"], outcome) if outcome in PROBLEM_KINDS else "",
+            "base": problem,
+            "open": problem and not resolved_by and not dismissed and not chat_use,
+            "reason": reason(job, entry["activity"], outcome) if problem else "",
             "dismissed_at": dismissed,
             "resolved_by": resolved_by,
         }
     return report
 
 
-__all__ = ["PROBLEM_KINDS", "SUCCESS_KINDS", "compatible", "dismissed_at", "kind", "link_key", "reason", "report", "source_keys"]
+__all__ = ["PROBLEM_KINDS", "SUCCESS_KINDS", "compatible", "dismissed_at", "kind", "link_key", "reason", "report", "skipped", "source_keys"]

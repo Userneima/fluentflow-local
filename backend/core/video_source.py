@@ -1389,6 +1389,31 @@ def _resolve_with_yt_dlp_once(
         return None, reason, detail or None
 
 
+def _miuistore_no_video_reason(page_html: str) -> str:
+    """Why a resolver page gave no video, read from the page (measured
+    2026-12-11 on the 18 records that failed with "可能是图文"):
+
+    - the page names the post (视频ID) and every link on it is a Douyin
+      picture, more than a cover: an image post, also when the link was
+      written as ``/video/<id>`` (one of one; a video's page links
+      douyinvod/amemv addresses and states a 分辨率);
+    - the page says ``no data`` (请重新刷新页面获取): the resolver came back
+      empty this time; the same links resolved on the next call (17 of 17);
+    - anything else: no video for a reason the page does not say.
+    """
+    text = page_html or ""
+    hosts = [_url_host(link) for link in parse_miuistore_links(text)]
+    if (
+        parse_miuistore_field(text, "视频ID")
+        and len(hosts) > 1
+        and all(_host_matches_suffixes(host, ("douyinpic.com",)) for host in hosts)
+    ):
+        return "image_post"
+    if "no data" in text.lower():
+        return "resolver_no_data"
+    return "no_downloadable_media"
+
+
 def _resolve_with_miuistore_attempt(
     input_text: str,
     *,
@@ -1429,7 +1454,7 @@ def _resolve_with_miuistore_attempt(
                 links = parse_miuistore_links(page_html)
         download_url = choose_miuistore_video_url(links)
         if not download_url:
-            return None, "no_downloadable_media"
+            return None, _miuistore_no_video_reason(page_html)
         return ResolvedVideo(
             provider="miuistore",
             source_url=source_url,
@@ -1462,6 +1487,9 @@ DOUYIN_IMAGE_POST_MESSAGE = "这是抖音的图文帖，没有视频（图文作
 DOUYIN_NO_MEDIA_MESSAGE = (
     "抖音没有给出可下载的视频：可能是图文作品（图文作品没有可转写的音视频）、视频已删除或设为私密。"
     "请在抖音里打开确认；能播放的话，把视频下载到本机后用「本机文件」处理。"
+)
+DOUYIN_RESOLVER_EMPTY_MESSAGE = (
+    "抖音解析服务这次没有返回结果（连试三次都是空的），和视频本身无关。请稍后点「重试」。"
 )
 # A paid Douyin video comes down as an encrypted file: the container reads,
 # no frame or sound decodes (2026-10-28, 归芯; the resolver's page says
@@ -1598,13 +1626,22 @@ def _resolve_douyin(
     is sent), with no switch and no question. yt-dlp is not tried: Douyin
     refuses it without a fresh browser login, and every Douyin task on record
     (checked 2026-10-12) was fetched by the resolver after yt-dlp had failed."""
-    resolved, fallback_reason = _resolve_with_miuistore_attempt(
-        source_url, **_cancellation_kwargs(cancellation_event)
-    )
-    if resolved:
-        resolved.resolution_trace = [{"provider": "miuistore", "status": "selected"}]
-        return resolved
-    trace = [{"provider": "miuistore", "status": "failed", "reason": fallback_reason or "unavailable"}]
+    trace: list[dict[str, str]] = []
+    for attempt in range(1, _RESOLVER_RETRIES + 1):
+        resolved, fallback_reason = _resolve_with_miuistore_attempt(
+            source_url, **_cancellation_kwargs(cancellation_event)
+        )
+        if resolved:
+            resolved.resolution_trace = [*trace, {"provider": "miuistore", "status": "selected"}]
+            return resolved
+        trace.append({"provider": "miuistore", "status": "failed", "reason": fallback_reason or "unavailable"})
+        if fallback_reason != "resolver_no_data" or attempt == _RESOLVER_RETRIES:
+            break
+        _pause_before_retry(attempt, cancellation_event)
+    if fallback_reason == "image_post":
+        raise VideoSourceResolutionError(DOUYIN_IMAGE_POST_MESSAGE, trace)
+    if fallback_reason == "resolver_no_data":
+        raise VideoSourceResolutionError(DOUYIN_RESOLVER_EMPTY_MESSAGE, trace)
     if fallback_reason == "no_downloadable_media":
         # The resolver reads the video without any login; when it finds no
         # video, the post has none: an image post, deleted, or private.

@@ -829,6 +829,15 @@ def diagnose_error(
             "This step was stopped at its time limit, usually because the material is long or the machine was busy.",
             "Retry once; split long material into parts first.",
         )
+    if "抖音解析服务这次没有返回结果" in raw:
+        return _diagnosis(
+            "video_link_resolver_empty", "抖音解析服务这次没返回结果",
+            raw,
+            "稍后重试；视频本身没有问题。",
+            "The Douyin resolver came back empty",
+            "The third-party Douyin resolver returned nothing three times in a row; the video itself is fine.",
+            "Retry later.",
+        )
     if "暂时无法自动解析这个视频链接" in raw:
         return _diagnosis(
             "video_link_parse_failed", "链接暂时无法解析",
