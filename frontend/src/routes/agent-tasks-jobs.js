@@ -30,6 +30,22 @@ export const linkUrlOf = (job) => {
     ).trim();
 };
 
+// The address to open the original video or 图文 at, from the link a record
+// was made from. The input preview can be a whole share text ("6.43 复制打开抖音，
+// 看看…… https://v.douyin.com/…"), so only its first web address is taken.
+export const openableLinkOf = (job) => linkUrlOf(job).match(/https?:\/\/[^\s<>"'，。]+/i)?.[0] || '';
+
+// A failed or cancelled record that kept nothing (no transcript, note or
+// media): deleting it loses nothing, so the card's 删除 does not ask first.
+export const keepsNothing = (job) => {
+    const status = String(job?.task_state || job?.status || '').toLowerCase();
+    if (status !== 'failed' && status !== 'cancelled') return false;
+    const result = job?.result || {};
+    return !Number(result.summary_chars) && !String(result.summary_markdown || '').trim()
+        && !Number(result.transcript_chars) && !String(result.transcript_text || '').trim()
+        && !Object.keys(result.artifacts || {}).length;
+};
+
 // Where a record came from, as one choice a filter can name: the platform of a
 // link, or the kind of file on this machine. The card's source label and the
 // records page's source filter both read this, so they cannot disagree.

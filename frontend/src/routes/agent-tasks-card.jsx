@@ -3,7 +3,7 @@
 // shows, so a 5-second poll that did not change a row does not render it.
 import {memo, useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {AlertCircle, CheckCheck, ChevronDown, LoaderCircle, MoreHorizontal, Pin} from 'lucide-react';
+import {AlertCircle, CheckCheck, ChevronDown, ExternalLink, LoaderCircle, MoreHorizontal, Pin, Trash2} from 'lucide-react';
 import {CutReport, hasReport} from '../components/CutReport.jsx';
 import AgentCutWait from '../components/AgentCutWait.jsx';
 import OutputFolderLine from '../components/OutputFolderLine.jsx';
@@ -36,7 +36,7 @@ import {
     noteWritingLabel,
 } from '../lib/taskState.js';
 import {factBlock, factToggle, button, iconButton, linkButton, textButton} from '../lib/ui.js';
-import {mediaSourceForJob, taskIdForJob} from './agent-tasks-jobs.js';
+import {mediaSourceForJob, openableLinkOf, taskIdForJob} from './agent-tasks-jobs.js';
 import {
     cutFileDelivery,
     debreathTile,
@@ -109,7 +109,9 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // service refuses). The menu must not offer it beside a card saying 写笔记中.
     const deletable = terminal && taskId && !job?.activity?.busy;
     const pinned = isPinnedJob(job);
-    const pinnable = taskId && !job?.metadata?.queue_provisional;
+    // A failed or cancelled record has nothing to come back to: no 置顶
+    // (2026-12-11). One still pinned from before keeps the button to unpin it.
+    const pinnable = taskId && !job?.metadata?.queue_provisional && (!failed || pinned);
     // 置顶 has its own button on the card's right (2026-12-01), so the menu no
     // longer repeats it: one place per action.
     const pinLabel = pinned ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶' : 'Pin to top');
@@ -118,6 +120,12 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // solved is not counted, so it offers neither.
     const problemOpen = isOpenProblemRecord(job);
     const problemDismissed = Boolean(problemDismissedAtOf(job)) && !job?.problem?.resolved_by;
+    // A failed or problem record made from a link names where it came from, so
+    // the owner can open the video or 图文 and see for themselves (2026-12-11).
+    const sourceHref = (failed || problemOpen) ? openableLinkOf(job) : '';
+    // 有问题 piles up when a record is hard to fix, so its card deletes in one
+    // click from the right side, in the slot 置顶 has elsewhere (2026-12-11).
+    const quickDelete = problemOpen && deletable && !pinned;
     const menuItems = [
         cancellableLive ? {label: zh ? '取消任务' : 'Cancel task', disabled: cancellingTaskId === taskId, onClick: () => onCancel(job)} : null,
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
@@ -141,7 +149,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
             disabled: problemTaskId === taskId,
             onClick: () => onProblemDismiss(job, false),
         } : null,
-        deletable ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
+        deletable && !quickDelete ? {icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => onDelete(job)} : null,
     ].filter(Boolean);
     const menuBusy = deletingTaskId === taskId || cancellingTaskId === taskId || stoppingTaskId === taskId || problemTaskId === taskId;
     const cutText = `${zh ? '去气口' : 'Cut'} ${cutTile.value}${cutTile.hint ? `（${cutTile.hint}）` : ''}`;
@@ -210,6 +218,19 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                                 <span className={factBlock}>{cutText}</span>
                             )}
                             {showNote ? <span className={factBlock}>{zh ? '笔记' : 'Note'} {noteTileValue(job, lang)}</span> : null}
+                            {sourceHref ? (
+                                <a
+                                    href={sourceHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-testid="task-source-link"
+                                    title={sourceHref}
+                                    className={`inline-flex items-center gap-1 whitespace-nowrap ${linkButton('blue', 'sm')}`}
+                                >
+                                    {zh ? '打开原链接' : 'Open the original'}
+                                    <ExternalLink className="size-3.5" strokeWidth={2.15}/>
+                                </a>
+                            ) : null}
                         </>
                     ) : (
                         <span className={factBlock}>{stageLabel(job, lang)}{noteWritingLabel(job, lang) ? '' : ` · ${progressLabel}`}</span>
@@ -222,7 +243,19 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                         and filled when pinned), so the title stays at the left
                         edge and the point of view is one place only. */}
                     <span className="inline-flex size-9">
-                        {pinnable ? (
+                        {quickDelete ? (
+                            <button
+                                type="button"
+                                data-testid="task-quick-delete"
+                                aria-label={zh ? '删除记录' : 'Delete record'}
+                                title={zh ? '删除记录' : 'Delete record'}
+                                disabled={deletingTaskId === taskId}
+                                onClick={() => onDelete(job)}
+                                className={iconButton()}
+                            >
+                                <Trash2 className="size-4" strokeWidth={2.15}/>
+                            </button>
+                        ) : pinnable ? (
                             <button
                                 type="button"
                                 data-testid="task-pin"
@@ -357,6 +390,7 @@ const cardRenderKey = (job) => {
         // The 待判断 count and whether there is a report: turning reminders
         // off changes them without moving the row's time (2026-12-04, B1).
         debreath.survey?.to_judge, debreath.survey?.has_report, !!debreath.survey?.report,
+        meta.video_source_url, meta.video_source_input_preview,
         meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.problem_dismissed_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
         meta.queue_wait?.waiting_for, meta.queue_wait?.since,
         meta.video_source_progress?.message, meta.video_source_progress?.loaded_bytes,

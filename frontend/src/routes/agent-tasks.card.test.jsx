@@ -391,6 +391,26 @@ describe('a failed or cancelled record', () => {
         });
     });
 
+    it('links to the original video or 图文 so it can be checked there', () => {
+        tasks = [
+            {...failedLink('d', 'failed'), metadata: {display_title: '图文', video_source_url: 'https://www.douyin.com/note/769'}},
+            {...failedLink('s', 'failed'), metadata: {display_title: '分享', video_source_input_preview: '6.43 复制打开抖音，看看【某人的作品】标题... https://v.douyin.com/5MH8Sj7x-o8/ abc'}},
+        ];
+        mount();
+        const links = screen.getAllByTestId('task-source-link');
+        expect(links.map((link) => link.getAttribute('href'))).toEqual(['https://www.douyin.com/note/769', 'https://v.douyin.com/5MH8Sj7x-o8/']);
+        links.forEach((link) => {
+            expect(link.textContent).toBe('打开原链接');
+            expect(link.getAttribute('target')).toBe('_blank');
+        });
+    });
+
+    it('does not link a finished record that has nothing wrong', () => {
+        tasks = [{...finished('ok'), metadata: {display_title: '好的', video_source_url: 'https://www.douyin.com/video/1'}}];
+        mount();
+        expect(screen.queryByTestId('task-source-link')).toBeNull();
+    });
+
     it('still shows a step it did finish', () => {
         tasks = [failedLink('n', 'failed', {summary_chars: 800, debreath: {status: 'completed', plan: {cut_count: 2, removed_seconds: 30}}})];
         mount();

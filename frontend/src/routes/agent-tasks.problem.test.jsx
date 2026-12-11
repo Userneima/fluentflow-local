@@ -19,6 +19,7 @@ import {MemoryRouter} from 'react-router-dom';
 
 let tasks = [];
 const ingestJobs = vi.fn();
+const deleteJob = vi.fn(async () => ({}));
 const markProblemDismissed = vi.fn(async (taskId, dismissed) => ({
     task_id: taskId, status: 'completed', updated_at: '2026-12-03T10:00:00Z',
     metadata: {problem_dismissed_at: dismissed ? '2026-12-03T06:00:00Z' : null},
@@ -53,7 +54,7 @@ vi.mock('../app/shared.jsx', async () => {
             getJob: async () => ({}),
             getJobs: async () => [],
             cancelJob: async () => ({}),
-            deleteJob: async () => ({}),
+            deleteJob,
             pinJob: async () => ({}),
             markChatUse: async () => ({}),
             markProblemDismissed,
@@ -97,6 +98,7 @@ afterEach(() => {
     cleanup();
     ingestJobs.mockClear();
     markProblemDismissed.mockClear();
+    deleteJob.mockClear();
 });
 
 describe('有问题 counts only what still needs the user', () => {
@@ -155,5 +157,44 @@ describe('不管了 on a problem card', () => {
         fireEvent.click(within(screen.getByRole('article')).getByRole('button', {name: '更多'}));
         fireEvent.click(screen.getByRole('menuitem', {name: '放回有问题'}));
         await waitFor(() => expect(markProblemDismissed).toHaveBeenCalledWith('dismissed', false));
+    });
+});
+
+// 2026-12-11: hard-to-fix records piled up under 有问题; each one cost the menu
+// and a confirmation to clear. A failed record has nothing to pin.
+describe('deleting from a problem card', () => {
+    const transcribed = (id) => record(id, open, {status: 'completed', result: {task_id: id, transcript_text: '有转录', artifacts: {playback_audio: 'a.m4a'}}});
+
+    it('puts 删除 on the right of a problem card, and not in its menu', () => {
+        tasks = [record('open', open), record('solved', solved)];
+        mount();
+        const [problemCard, solvedCard] = screen.getAllByRole('article');
+        expect(within(problemCard).getByTestId('task-quick-delete')).toBeTruthy();
+        expect(within(solvedCard).queryByTestId('task-quick-delete')).toBeNull();
+        fireEvent.click(within(problemCard).getByRole('button', {name: '更多'}));
+        expect(screen.queryByRole('menuitem', {name: '删除记录'})).toBeNull();
+    });
+
+    it('deletes a failed record that kept nothing at once', async () => {
+        tasks = [record('open', open, {result: null})];
+        mount();
+        fireEvent.click(screen.getByTestId('task-quick-delete'));
+        await waitFor(() => expect(deleteJob).toHaveBeenCalledTimes(1));
+        expect(deleteJob.mock.calls[0][0]).toBe('open');
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('still asks before deleting one that kept a transcript', async () => {
+        tasks = [transcribed('kept')];
+        mount();
+        fireEvent.click(screen.getByTestId('task-quick-delete'));
+        expect(await screen.findByRole('alertdialog')).toBeTruthy();
+        expect(deleteJob).not.toHaveBeenCalled();
+    });
+
+    it('has no 置顶 on a failed record', () => {
+        tasks = [record('solved', solved)];
+        mount();
+        expect(screen.queryByTestId('task-pin')).toBeNull();
     });
 });

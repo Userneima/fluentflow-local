@@ -7,7 +7,7 @@ import {taskStateRow} from '../lib/jobMappers.js';
 import {useApp} from '../app/AppContext.jsx';
 import {isLiveTask, isChatUseJob, markBackendJob, cutsToJudge} from '../lib/taskState.js';
 import {retryInputForJob, retryOptionsForJob} from '../lib/linkRetry.js';
-import {isLocalJob, mediaSourceForJob, taskIdForJob} from './agent-tasks-jobs.js';
+import {isLocalJob, keepsNothing, mediaSourceForJob, taskIdForJob} from './agent-tasks-jobs.js';
 
 export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError}) => {
     const {currentJob, setCurrentJob, setLastResult, addToHistory, removeFromHistory, ingestJobs, markCancelled, revertCancelled, restoreTask, abortPendingUpload} = useApp();
@@ -72,7 +72,9 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
         // note, cut render or export would write it back, decision 6.13); do
         // not ask first either.
         if (!taskId || isLiveTask(job) || job?.activity?.busy) return;
-        const ok = await confirm({
+        // A failed record that kept nothing goes at once: 有问题 piles up with
+        // them, and asking each time is what kept them there (2026-12-11).
+        const ok = keepsNothing(job) || await confirm({
             title: t('confirm.deleteRecordTitle'),
             message: t('confirm.deleteRecordDesc'),
             confirmLabel: t('confirm.deleteRecordAction'),
