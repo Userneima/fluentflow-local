@@ -13,6 +13,14 @@
 // or a term land on the few sentences that said it. A passage that shares
 // nothing distinctive with the section finds nothing rather than a wrong
 // place: the caller then says so.
+//
+// Before any of that, the selection is looked for word for word (2026-12-11,
+// review A5): a sentence that says exactly what was selected is where it was
+// said, even when a neighbour shares most of its words ("批准" beside "不批准")
+// or an earlier sentence shares more of them. That is also how a single word
+// ("GPU") is found. Everyday words (我们、现在、这个) are never all a place has
+// in common with the passage: in a section of one sentence every word weighs
+// the same, and they alone pointed at unrelated sentences.
 
 const CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+/g;
 const LATIN_WORD = /[a-z0-9][a-z0-9+#._-]*/g;
@@ -46,6 +54,65 @@ export const termsOf = (text) => {
     return terms;
 };
 
+// Words said all the time in speech, whatever the subject. They still count
+// toward how much a sentence shares with the passage, but a passage needs
+// words beyond these in common with it. Negations (不、没有) are not here: they
+// are what tells "批准" from "不批准".
+const EVERYDAY_CJK = [
+    '我们', '你们', '他们', '她们', '它们', '咱们', '大家', '现在', '这个', '那个', '这些', '那些',
+    '这样', '那样', '这么', '那么', '然后', '就是', '所以', '因为', '但是', '还是', '其实', '一个',
+    '一些', '什么', '怎么', '可以', '的话', '时候', '东西', '已经', '如果', '还有', '也是', '不是',
+    '觉得', '知道', '应该', '可能', '比较', '非常', '真的', '对吧', '好的', '嗯嗯',
+];
+const EVERYDAY_LATIN = new Set([
+    'the', 'and', 'so', 'we', 'you', 'is', 'are', 'to', 'of', 'in', 'it', 'that', 'this', 'ok', 'okay',
+    'um', 'uh', 'yeah', 'like', 'just', 'an', 'be', 'on', 'for', 'with',
+]);
+const EVERYDAY_RE = new RegExp(EVERYDAY_CJK.join('|'), 'g');
+
+// The words of a passage that are not everyday words.
+const contentTermsOf = (text) => {
+    const terms = termsOf(normalizeText(text).replace(EVERYDAY_RE, ' '));
+    for (const term of [...terms]) if (EVERYDAY_LATIN.has(term)) terms.delete(term);
+    return terms;
+};
+
+// A text as it is compared word for word: normalized, with spaces kept only
+// between two Latin words, so "用 GPU 跑" and "用GPU跑" read the same.
+const LATIN_CHAR = /[a-z0-9]/;
+const compact = (text) => normalizeText(text)
+    .replace(/ /g, (_space, at, whole) => (LATIN_CHAR.test(whole[at - 1] || '') && LATIN_CHAR.test(whole[at + 1] || '') ? ' ' : ''));
+
+// The first place among `candidates` that says `passage` word for word, as
+// [first, last] positions in `candidates`; a quote running over several
+// sentences counts. A Latin word must be matched whole ("ai" is not in "said").
+const saidWordForWord = (passage, segments, candidates) => {
+    const wanted = compact(passage);
+    if (!wanted) return null;
+    let joined = '';
+    const startsAt = [];
+    for (const index of candidates) {
+        const text = compact(segments[index]?.text);
+        if (joined && text && LATIN_CHAR.test(joined[joined.length - 1]) && LATIN_CHAR.test(text[0])) joined += ' ';
+        startsAt.push(joined.length);
+        joined += text;
+    }
+    const positionOf = (offset) => {
+        let at = 0;
+        while (at + 1 < startsAt.length && startsAt[at + 1] <= offset) at += 1;
+        return at;
+    };
+    for (let from = joined.indexOf(wanted); from >= 0; from = joined.indexOf(wanted, from + 1)) {
+        const to = from + wanted.length;
+        const before = joined[from - 1] || '';
+        const after = joined[to] || '';
+        if (LATIN_CHAR.test(wanted[0]) && LATIN_CHAR.test(before)) continue;
+        if (LATIN_CHAR.test(wanted[wanted.length - 1]) && LATIN_CHAR.test(after)) continue;
+        return [positionOf(from), positionOf(to - 1)];
+    }
+    return null;
+};
+
 const termSets = new WeakMap();
 const termsIn = (seg) => {
     if (!seg || typeof seg !== 'object') return termsOf(seg?.text);
@@ -61,8 +128,14 @@ const candidatesIn = (segments, spans) => {
     const inside = (seg) => !spans?.length || spans.some((span) => {
         const start = Number(span?.[0]);
         const end = Number(span?.[1]);
-        const at = Number(seg?.start) || 0;
-        return Number.isFinite(start) && Number.isFinite(end) && at >= start && at < end;
+        if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+        // A sentence that began just before the section belongs to it too
+        // when most of it was said inside; one whose last moment merely
+        // overlaps the section's first does not.
+        const from = Number(seg?.start) || 0;
+        const to = Math.max(from, Number(seg?.end) || 0);
+        if (from >= start) return from < end;
+        return Math.min(to, end) - start > (to - from) / 2;
     });
     const out = [];
     segments.forEach((seg, index) => {
@@ -77,9 +150,23 @@ const candidatesIn = (segments, spans) => {
 // mark, or null when the section does not say anything like it.
 export const findPassage = (passage, segments, spans = null) => {
     const wanted = termsOf(passage);
-    if (wanted.size < 2 || !Array.isArray(segments) || !segments.length) return null;
+    const content = contentTermsOf(passage);
+    if (!content.size || !Array.isArray(segments) || !segments.length) return null;
     const candidates = candidatesIn(segments, spans);
     if (!candidates.length) return null;
+    const place = (first, last) => {
+        const from = candidates[first];
+        const to = candidates[last];
+        return {
+            start: Number(segments[from]?.start) || 0,
+            end: Number(segments[to]?.end) || Number(segments[to]?.start) || 0,
+            from,
+            to,
+        };
+    };
+    const quoted = saidWordForWord(passage, segments, candidates);
+    if (quoted) return place(...quoted);
+    if (wanted.size < 2) return null;
 
     const docs = candidates.map((index) => termsIn(segments[index]));
     const seen = new Map();
@@ -130,6 +217,27 @@ export const findPassage = (passage, segments, spans = null) => {
         }
         return {matched, value};
     };
+    // A sentence at the start or end of a block whose words of the passage the
+    // sentence next to it says too, with more of them, is that sentence said
+    // first one way and then corrected, not part of the passage: "今天终于批准
+    // 这项计划" beside "今天终于不批准这项计划". A sentence said twice the same
+    // way stays: playing starts at its first saying.
+    const matchedAt = (at) => new Set([...docs[at]].filter((term) => wanted.has(term)));
+    const outdone = (at, by) => {
+        const own = matchedAt(at);
+        const other = matchedAt(by);
+        return other.size > own.size && [...own].every((term) => other.has(term));
+    };
+    const trimmed = (first, last) => {
+        while (first < last && outdone(first, first + 1)) first += 1;
+        while (last > first && outdone(last, last - 1)) last -= 1;
+        return [first, last];
+    };
+    // What a place must share with the passage beyond everyday words: one
+    // word, and two in a section too short for the weights above to tell a
+    // common word from a rare one (the floors were lowered for it), where
+    // "我们现在" alone otherwise lands on any sentence.
+    const needsContent = ceiling * 0.8 < 1.2 ? Math.min(2, content.size) : 1;
 
     // Every place that shares enough with the passage, then the first of the
     // best ones: a paragraph is usually spoken from its first sentence on, and
@@ -140,25 +248,18 @@ export const findPassage = (passage, segments, spans = null) => {
     const seenBlocks = new Set();
     for (let at = 0; at < score.length && bestScore > 0; at += 1) {
         if (score[at] < Math.max(0.5, bestScore * JOIN_SHARE)) continue;
-        const [first, last] = blockAt(at);
+        const [first, last] = trimmed(...blockAt(at));
         const key = `${first}:${last}`;
         if (seenBlocks.has(key)) continue;
         seenBlocks.add(key);
         const {matched, value} = matchedIn(first, last);
         if (matched.size < 2 || value < floorValue) continue;
+        if ([...matched].filter((term) => content.has(term)).length < needsContent) continue;
         if (Math.max(...[...matched].map(weight)) < distinctiveWeight) continue;
         options.push({first, last, value});
     }
     if (!options.length) return null;
     const best = Math.max(...options.map((option) => option.value));
     const chosen = options.filter((option) => option.value >= best * 0.7).sort((a, b) => a.first - b.first)[0];
-
-    const from = candidates[chosen.first];
-    const to = candidates[chosen.last];
-    return {
-        start: Number(segments[from]?.start) || 0,
-        end: Number(segments[to]?.end) || Number(segments[to]?.start) || 0,
-        from,
-        to,
-    };
+    return place(chosen.first, chosen.last);
 };

@@ -10,6 +10,9 @@
 //     wrong place: words said all through the section are not enough.
 //   - A sentence cut into two, or a point read out in two sentences, is
 //     marked as one stretch.
+//   - A sentence said word for word wins, and playing starts on it, not on
+//     the neighbour that says the opposite; everyday words alone point
+//     nowhere; a single English word is found (2026-12-11, review A5).
 
 import {describe, expect, it} from 'vitest';
 import {findPassage, normalizeText, termsOf} from './passageMatch.js';
@@ -97,5 +100,71 @@ describe('finding where a passage was said', () => {
 
     it('has nothing to search when the section is not on the played file', () => {
         expect(findPassage('二、要真实地去做，亲手去摸', SEGMENTS, [[200, 260]])).toBeNull();
+    });
+});
+
+// What the reader picks 「看原话」 for, written from the 2026-11-30 push review
+// and the 2026-12-04 weak-model review (A5): playing must start on the
+// sentences that said the selection, not on a neighbour that merely shares
+// its common words or says the opposite.
+describe('starting on the sentence that said it', () => {
+    const fill = (from, count) => Array.from({length: count}, (_, i) => ({
+        start: from + i * 10, end: from + i * 10 + 8, text: `第 ${i} 段别的发言，讲的是团队和排期。`,
+    }));
+
+    it('does not follow a few everyday words in a one-sentence section', () => {
+        const one = [{start: 0, end: 5, text: '我们现在需要讨论数据库。'}];
+        expect(findPassage('我们现在去吃饭', one)).toBeNull();
+        expect(findPassage('我们现在需要吃饭', one)).toBeNull();
+        expect(findPassage('我们现在需要讨论数据库', one)).toMatchObject({start: 0});
+        expect(findPassage('要讨论一下数据库', one)).toMatchObject({start: 0});
+    });
+
+    it('plays only the sentence said word for word, not the opposite one beside it', () => {
+        const both = [
+            {start: 1, end: 8, text: '今天终于批准这项计划。'},
+            {start: 20, end: 27, text: '今天终于不批准这项计划。'},
+        ];
+        expect(findPassage('今天终于不批准这项计划', both)).toMatchObject({start: 20, from: 1, to: 1});
+        expect(findPassage('今天终于批准这项计划', both)).toMatchObject({start: 1, from: 0, to: 0});
+        expect(findPassage('今天终于不批准这项计划', [...fill(100, 12), ...both].sort((a, b) => a.start - b.start)))
+            .toMatchObject({start: 20, end: 27});
+    });
+
+    it('does not run a reworded passage into the opposite sentence beside it', () => {
+        const both = [
+            {start: 1, end: 8, text: '今天终于批准这项计划。'},
+            {start: 20, end: 27, text: '今天终于不批准这项计划。'},
+            ...fill(100, 12),
+        ];
+        expect(findPassage('今天还是不批准这项计划', both)).toMatchObject({start: 20, from: 1, to: 1});
+    });
+
+    it('prefers the sentence said word for word over an earlier one that shares its words', () => {
+        const said = [
+            {start: 0, end: 9, text: '去年我们把数据库换成了 Postgres，因为它便宜。'},
+            ...fill(10, 10),
+            {start: 200, end: 208, text: '数据库换成 Postgres 是因为它便宜。'},
+        ];
+        expect(findPassage('数据库换成 Postgres 是因为它便宜', said)).toMatchObject({start: 200});
+    });
+
+    it('finds a single English word where it is said, as a whole word', () => {
+        const said = [...fill(0, 6), {start: 100, end: 108, text: '这次训练要用八张 GPU 跑三天。'}, ...fill(200, 6)];
+        expect(findPassage('GPU', said)).toMatchObject({start: 100, end: 108});
+        expect(findPassage('AI', [{start: 0, end: 5, text: 'he said the main thing'}])).toBeNull();
+    });
+
+    it('finds a sentence that began just before the section did', () => {
+        const said = [
+            {start: 30, end: 40, text: '上一节的结尾。'},
+            {start: 40, end: 52, text: '她举 GitHub 上一个十多万 star 的 skill 叫 Agent Search。'},
+            {start: 52, end: 60, text: '后面接着讲别的。'},
+        ];
+        expect(findPassage('GitHub 上十多万 star 的 Agent Search', said, [[45, 90]])).toMatchObject({start: 40});
+    });
+
+    it('finds nothing on one everyday word', () => {
+        expect(findPassage('我们', SEGMENTS)).toBeNull();
     });
 });
