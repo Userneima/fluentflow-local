@@ -59,7 +59,14 @@ def delete_task(
         return {"ok": False, "code": "no_task", "error": "Give task_id, or task_ids for several."}
     # The service deletes one task per request; each answer is kept whole, so a
     # refusal or a running task does not stop the others or hide which one it was.
-    answers = [(item, _delete_one(item, confirm, api_base, client_id)) for item in ids]
+    answers = []
+    for item in ids:
+        answer = _delete_one(item, confirm, api_base, client_id)
+        # Nothing answered (the service is down and would not start): say so
+        # once, instead of trying to start it again for every id.
+        if answer.get("ok") is False and answer.get("status") is None:
+            return {**answer, "deleted": [item for item, _ in answers if confirm is True]}
+        answers.append((item, answer))
     if confirm is not True:
         return {
             "ok": False, "code": "confirm_required", "deleted": [],
@@ -69,9 +76,16 @@ def delete_task(
             "message": "Nothing deleted. Read these titles to the user, and call again with confirm=true once they say yes.",
         }
     deleted = [item for item, answer in answers if answer.get("ok") is not False]
-    failed = [{"task_id": item, "title": answer.get("title"), "code": answer.get("code"), "error": answer.get("error")}
+    failed = [{"task_id": item, "title": answer.get("title") or _title_of(item, api_base, client_id),
+               "code": answer.get("code"), "error": answer.get("error")}
               for item, answer in answers if answer.get("ok") is False]
     return {"ok": not failed, "deleted": deleted, "failed": failed}
+
+
+def _title_of(task_id: str, api_base: str | None, client_id: str | None) -> str | None:
+    """A refusal such as running does not name the task; ask without confirm,
+    which deletes nothing and answers with the title."""
+    return _delete_one(task_id, False, api_base, client_id).get("title")
 
 
 def _delete_one(task_id: str, confirm: bool, api_base: str | None, client_id: str | None) -> dict[str, Any]:

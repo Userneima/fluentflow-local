@@ -454,10 +454,17 @@ def test_several_tasks_are_named_first_then_deleted_in_one_call(client, monkeypa
 
     done = mcp.delete_task(task_ids=[first, second, running], confirm=True)
     assert done["deleted"] == [first, second]
-    assert [(item["task_id"], item["code"]) for item in done["failed"]] == [(running, "running")]
+    assert [(item["task_id"], item["code"], item["title"]) for item in done["failed"]] == [(running, "running", "还在跑的")]
     assert done["ok"] is False
     assert job_store.get_job(first) is None and job_store.get_job(second) is None
     assert job_store.get_job(running) is not None
+
+
+def test_a_service_that_does_not_answer_is_tried_once_for_the_whole_list(monkeypatch):
+    tried = []
+    monkeypatch.setattr(core, "_agent_request", lambda *a, **k: tried.append(a) or {"ok": False, "error": "连不上"})
+    answer = mcp.delete_task(task_ids=["a", "b", "c"], confirm=True)
+    assert len(tried) == 1 and answer["error"] == "连不上" and answer["deleted"] == []
 
 
 def test_delete_task_without_an_id_says_so(monkeypatch):
