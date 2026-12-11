@@ -35,13 +35,19 @@ export const linkUrlOf = (job) => {
 // 看看…… https://v.douyin.com/…"), so only its first web address is taken.
 export const openableLinkOf = (job) => linkUrlOf(job).match(/https?:\/\/[^\s<>"'，。]+/i)?.[0] || '';
 
-// A failed or cancelled record that kept nothing (no transcript, note or
-// media): deleting it loses nothing, so the card's 删除 does not ask first.
+// A failed or cancelled link that never got its video down, and kept no
+// transcript, note or media: deleting it loses nothing, so the card's 删除
+// does not ask first. A link whose download finished is stored as a video
+// (source_type is no longer video_link) and the task holds its only copy; an
+// uploaded file is kept by the task too; both still ask (push review 2026-12-11).
 export const keepsNothing = (job) => {
     const status = String(job?.task_state || job?.status || '').toLowerCase();
     if (status !== 'failed' && status !== 'cancelled') return false;
+    if (mediaSourceForJob(job) !== 'video_link') return false;
     const result = job?.result || {};
-    return !Number(result.summary_chars) && !String(result.summary_markdown || '').trim()
+    const videoSource = job?.metadata?.video_source || {};
+    return !result.source_file_available && !videoSource.file_path && !videoSource.downloaded_at
+        && !Number(result.summary_chars) && !String(result.summary_markdown || '').trim()
         && !Number(result.transcript_chars) && !String(result.transcript_text || '').trim()
         && !Object.keys(result.artifacts || {}).length;
 };

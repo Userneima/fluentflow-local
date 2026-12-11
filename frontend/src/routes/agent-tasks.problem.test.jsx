@@ -175,8 +175,8 @@ describe('deleting from a problem card', () => {
         expect(screen.queryByRole('menuitem', {name: '删除记录'})).toBeNull();
     });
 
-    it('deletes a failed record that kept nothing at once', async () => {
-        tasks = [record('open', open, {result: null})];
+    it('deletes a failed link that kept nothing at once', async () => {
+        tasks = [record('open', open, {source_type: 'video_link', source_filename: '', result: null})];
         mount();
         fireEvent.click(screen.getByTestId('task-quick-delete'));
         await waitFor(() => expect(deleteJob).toHaveBeenCalledTimes(1));
@@ -186,6 +186,24 @@ describe('deleting from a problem card', () => {
 
     it('still asks before deleting one that kept a transcript', async () => {
         tasks = [transcribed('kept')];
+        mount();
+        fireEvent.click(screen.getByTestId('task-quick-delete'));
+        expect(await screen.findByRole('alertdialog')).toBeTruthy();
+        expect(deleteJob).not.toHaveBeenCalled();
+    });
+
+    // The download finished, then the task failed: the task holds the only
+    // copy of the video, and deleting it removes that copy too.
+    it('still asks before deleting a failed link whose video was downloaded', async () => {
+        tasks = [record('dl', open, {result: null, metadata: {display_title: '录像 dl', video_source: {file_path: '/x/dl.mp4', downloaded_at: '2026-12-01T10:00:00Z'}}})];
+        mount();
+        fireEvent.click(screen.getByTestId('task-quick-delete'));
+        expect(await screen.findByRole('alertdialog')).toBeTruthy();
+        expect(deleteJob).not.toHaveBeenCalled();
+    });
+
+    it('still asks before deleting a failed uploaded file', async () => {
+        tasks = [record('up', open, {result: null})];
         mount();
         fireEvent.click(screen.getByTestId('task-quick-delete'));
         expect(await screen.findByRole('alertdialog')).toBeTruthy();
