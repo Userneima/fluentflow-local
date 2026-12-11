@@ -1039,16 +1039,21 @@ def apply_crops(markdown: str, task_id: str, frames: list[FrameInput]) -> tuple[
     return markdown, [*frames, *added]
 
 
-def place_named_frames(task_id: str, markdown: str) -> str:
+def place_named_frames(task_id: str, markdown: str, before: str = "") -> str:
     """An edit that names this task's frames by bare file name, ``note_0003.jpg``
     or ``note_0003.jpg#crop=…``, made to read as a saved note does: each region
     cut now, each name pointed at the address that serves it. A reference with
     a path or an address (``https://…/note_0003.jpg``, a served URL) is left as
-    written, even when its file name is one of the task's frames."""
+    written, even when its file name is one of the task's frames, and so is a
+    picture written exactly so in ``before``, the note as it was before the
+    edit: the edit did not touch it, and the note may show a file name on
+    purpose, as in an example in a code block (2026-12-11 extra review)."""
     folder = _frame_artifact_path(task_id, "x").parent
 
     def place(match: re.Match[str]) -> str:
         name = str(match.group(1)).split("#")[0]
+        if match.group(0) in before:
+            return match.group(0)
         if not name or any(mark in name for mark in "/\\:?") or name in (".", "..") or not (folder / name).is_file():
             return match.group(0)
         text, frames = apply_crops(match.group(0), task_id, [FrameInput(filename=name, path=folder / name)])

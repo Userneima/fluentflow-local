@@ -107,9 +107,9 @@ def crop(task_id: str, src: str, box: Any) -> dict[str, Any]:
     if suffix not in _SAVE_FORMATS:
         raise NoteImageCropError(_unsupported(suffix), status_code=400)
 
-    target_name = _cut_name(base_name, pixels)
-    target = _frames_dir(task_id) / target_name
     stamp = _stamp(base_path)
+    target_name = _cut_name(base_name, pixels, stamp)
+    target = _frames_dir(task_id) / target_name
     record = _records(task_id).get(target_name)
     # A reused cut must still show this picture: a task rewritten from new
     # frames can keep the same file names with different pictures under them.
@@ -220,11 +220,13 @@ def _restored(task_id: str, base_name: str) -> dict[str, Any]:
 # ── cutting and saving ──────────────────────────────────────────────────────
 
 
-def _cut_name(base_name: str, pixels: tuple[int, int, int, int]) -> str:
+def _cut_name(base_name: str, pixels: tuple[int, int, int, int], stamp: str) -> str:
     """The picture a box is saved as: the same picture and the same pixels,
-    the same file."""
+    the same file. A picture replaced under the same name gets a cut of a new
+    name, so an output folder, PDF or Feishu document that copied the old cut
+    by name is never left showing it (2026-12-11 extra review)."""
     stem, suffix = os.path.splitext(base_name)
-    key = f"{base_name}:{pixels[0]},{pixels[1]},{pixels[2]},{pixels[3]}"
+    key = f"{base_name}:{pixels[0]},{pixels[1]},{pixels[2]},{pixels[3]}:{stamp}"
     digest = hashlib.sha1(key.encode()).hexdigest()[:8]
     return f"{stem}_crop_{digest}{suffix}"
 

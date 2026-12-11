@@ -205,12 +205,14 @@ def test_a_picture_replaced_under_the_same_name_is_cut_again(artifacts):
     os.utime(source, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns + 1_000_000))
     again = nic.crop(TASK, "note_0001.jpg", [0.5, 0, 1, 0.5])
 
-    assert again["file"] == cut["file"]
+    # The new cut takes a new name and the old one is left as it was, so a
+    # copy made by name elsewhere is never left pointing at another picture.
+    assert again["file"] != cut["file"]
     with Image.open(frames(TASK) / again["file"]) as picture:
         assert picture.size == (100, 50)
         red, green, blue = picture.convert("RGB").getpixel((50, 25))
         assert green > 200 and red < 60 and blue < 60
-    assert (frames(TASK) / again["file"]).read_bytes() != before
+    assert (frames(TASK) / cut["file"]).read_bytes() == before
 
 
 def test_a_broken_record_is_ignored(artifacts):

@@ -138,3 +138,8 @@ def test_a_drawn_box_on_a_screenshot_replaced_with_the_same_size_and_time_is_cut
     again = nic.crop("task-replaced", "note_0001.jpg", [0.7, 0, 1, 0.6])
 
     assert _near(_color(folder / again["file"], (40, 40)), BLUE)
+    # 2026-12-11 extra review: the new cut takes a new name, so an output
+    # folder or Feishu document that copied the old one by name is not left
+    # with an address that now shows something else, and the old one stays.
+    assert again["file"] != cut["file"]
+    assert _near(_color(folder / cut["file"], (40, 40)), RED)

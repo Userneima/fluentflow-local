@@ -625,6 +625,23 @@ def test_a_replace_leaves_a_picture_from_elsewhere_with_a_frames_file_name_as_it
     assert outside in _result(task)["summary_markdown"]
 
 
+def test_a_replace_touches_only_the_passage_it_replaces(tmp_path):
+    # 2026-12-11 extra review P1: a replace rewrote screenshot names the note
+    # shows on purpose elsewhere, such as an example in a code block. Only
+    # the new text is the agent's change; the rest of the note stays as it is.
+    from PIL import Image
+
+    example = "```markdown\n![例子](note_0001.jpg#crop=0,0,0.5,0.5)\n```"
+    task, _md = _task(tmp_path, NOTE + "\n" + example + "\n")
+    Image.new("RGB", (400, 200), (255, 255, 255)).save(
+        _artifact_storage_dir() / task / "frames" / "note_0001.jpg", format="JPEG")
+
+    response = _replace(task, "开场的话。", "开场先讲目标。")
+
+    assert response.status_code == 200, response.text
+    assert example in _result(task)["summary_markdown"]
+
+
 def test_the_replace_tool_reaches_its_route(monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     import fluentflow_mcp_server as mcp

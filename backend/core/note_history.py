@@ -296,12 +296,14 @@ def replace_text(
     except note_replace.ReplaceError as exc:
         raise NoteHistoryError(str(exc), status=exc.status, code=exc.code) from exc
     if note != current:
-        # A screenshot named by file, or given a new ``#crop=`` box, is cut and
-        # served the way save_agent_note does it (2026-12-11: an agent fixing
-        # eight wrong boxes this way got the bare text and no new pictures).
+        # A screenshot the replace names by file, or gives a new ``#crop=``
+        # box, is cut and served the way save_agent_note does it (2026-12-11:
+        # an agent fixing eight wrong boxes this way got the bare text and no
+        # new pictures). Only pictures the replace made or changed: the rest
+        # of the note may show a file name on purpose, as in a code block.
         from backend.core import visual_note_job
 
-        note = visual_note_job.place_named_frames(task_id, note)
+        note = visual_note_job.place_named_frames(task_id, note, before=current)
     if note == current:
         return {"ok": True, "task_id": task_id, "replaced": False, "message": "new_text 和 old_text 相同，笔记没有改动。",
                 "note_version": content_versions(before).get("note_version")}

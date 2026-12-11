@@ -142,6 +142,22 @@ describe('starting on the sentence that said it', () => {
         expect(findPassage('不批准这项计划', both)).toMatchObject({start: 1, from: 0, to: 0});
     });
 
+    it('reads a negating character as negation only inside the quoted sentence', () => {
+        // 2026-12-11 extra review: 「要不？」 ending the sentence before, and
+        // 分别 before the quote, were read as 「not」.
+        const afterAQuestion = [
+            {start: 1, end: 2, text: '要不？'},
+            {start: 3, end: 8, text: 'GPU 完成推理。'},
+            {start: 60, end: 66, text: '最后由 GPU 完成推理和渲染两件事。'},
+        ];
+        expect(findPassage('GPU 完成推理', afterAQuestion)).toMatchObject({start: 3, from: 1, to: 1});
+        const afterAnEverydayWord = [
+            {start: 1, end: 8, text: '三个阶段分别是准备、实施、复盘。'},
+            {start: 60, end: 66, text: '复盘、实施、准备，三个阶段是这样排的吗？'},
+        ];
+        expect(findPassage('是准备、实施、复盘', afterAnEverydayWord)).toMatchObject({start: 1, from: 0, to: 0});
+    });
+
     it('does not run a reworded passage into the opposite sentence beside it', () => {
         const both = [
             {start: 1, end: 8, text: '今天终于批准这项计划。'},
