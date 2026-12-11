@@ -420,7 +420,50 @@ def test_deleting_through_the_tool_without_confirm_sends_false(monkeypatch):
     mcp.delete_task("t1")
     assert calls[0][2] == {"confirm": False}
     schema = {tool["name"]: tool for tool in mcp.TOOL_DEFINITIONS}
-    assert schema["delete_task"]["inputSchema"]["required"] == ["task_id", "confirm"]
+    assert schema["delete_task"]["inputSchema"]["required"] == ["confirm"]
+
+
+def _mcp_through(client, monkeypatch):
+    """The MCP tools talk to the real agent routes, through the test client."""
+    from scripts.local_agent_client import FluentFlowApiError
+
+    def send(method, api_base, path, **kwargs):
+        response = client.request(method, path, json=kwargs.get("payload"), headers=_HEADERS)
+        body = response.json()
+        if response.status_code >= 400:
+            detail = body.get("detail") if isinstance(body, dict) else None
+            message = detail.get("message") if isinstance(detail, dict) else str(detail)
+            raise FluentFlowApiError(message, status=response.status_code, payload=body)
+        return body
+
+    monkeypatch.setattr(core, "api_request", send)
+
+
+# 2026-12-11: clearing 有问题 took 103 deletes, one call each. Several ids go in
+# one call; without confirm it deletes nothing and names every title to read
+# back; with confirm a refusal of one does not stop the others.
+def test_several_tasks_are_named_first_then_deleted_in_one_call(client, monkeypatch):
+    _mcp_through(client, monkeypatch)
+    first, second = _task(title="失败的链接一"), _task(title="失败的链接二")
+    running = _task(title="还在跑的", status="running")
+
+    asked = mcp.delete_task(task_ids=[first, second, running])
+    assert asked["code"] == "confirm_required" and asked["deleted"] == []
+    assert [task["title"] for task in asked["tasks"]] == ["失败的链接一", "失败的链接二", "还在跑的"]
+    assert job_store.get_job(first) is not None and job_store.get_job(second) is not None
+
+    done = mcp.delete_task(task_ids=[first, second, running], confirm=True)
+    assert done["deleted"] == [first, second]
+    assert [(item["task_id"], item["code"]) for item in done["failed"]] == [(running, "running")]
+    assert done["ok"] is False
+    assert job_store.get_job(first) is None and job_store.get_job(second) is None
+    assert job_store.get_job(running) is not None
+
+
+def test_delete_task_without_an_id_says_so(monkeypatch):
+    calls = _install_mcp(monkeypatch)
+    assert mcp.delete_task(confirm=True)["code"] == "no_task"
+    assert calls == []
 
 
 def test_events_come_in_pages_and_every_event_lands_once(client):

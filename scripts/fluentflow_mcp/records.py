@@ -1,5 +1,5 @@
-"""Tools that manage the records and read a task's own material: delete one
-(only with the user's word), pin it, the restart-interrupted list and its
+"""Tools that manage the records and read a task's own material: delete one or
+several (only with the user's word), pin it, the restart-interrupted list and its
 acknowledgement, the transcript in pages, the processing events, the note
 writer's progress, and a folder of recordings submitted in one call.
 """
@@ -16,36 +16,65 @@ from .submit import _CUT_JUDGE_SCHEMA, _CUT_SCHEMA, _INTELLIGENCE_SCHEMA, _SPEAK
 
 
 @tool(
-    description=("Delete one task's record and the copies FluentFlow keeps for it in its own data "
+    description=("Delete task records and the copies FluentFlow keeps for them in its own data "
         "folder (its stored source copy, artifacts such as the compressed copy, transcript files, "
         "edited transcripts, link downloads). It does not touch the user's own recording, the output "
         "folder beside it (note md and PDF, cut video) or the Feishu document: those stay, exactly as "
-        "the page's delete leaves them. Irreversible for the record: nothing brings it back; the "
-        "outputs are the user's files and can be removed by them. Only the user decides this: first "
-        "say which record you are about to delete — its title, read from list_tasks or get_task — and "
-        "wait for them to say yes; 「要删的是《…》吗？」 Then call with confirm=true. Without confirm "
-        "the call is refused with code confirm_required, and nothing is deleted. A task still queued "
-        "or working is refused too (code running, or busy while a step is on it): stop it with "
+        "the page's delete leaves them. Irreversible for the record: nothing brings it back. Only the "
+        "user decides this. Give task_id for one, or task_ids for several at once. Call first without "
+        "confirm: nothing is deleted, and the answer (code confirm_required) lists each task's title. "
+        "Read those titles to the user and wait for a yes — 「要删的是《…》吗？」, or for several, the "
+        "list grouped by why each goes — then call again with confirm=true and the same ids. The answer "
+        "says deleted (ids) and failed (each with its title, code and error): a task still queued or "
+        "working is refused (code running, or busy while a step is on it); stop it with "
         "stop_task_step, or cancel_task, first."),
     input_schema={
         "type": "object",
         "properties": {
             "task_id": {"type": "string"},
+            "task_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 200,
+                         "description": "Several at once, instead of task_id."},
             "confirm": {
                 "type": "boolean",
-                "description": "true only after the user agreed to this exact title being deleted.",
+                "description": "true only after the user agreed to these exact titles being deleted.",
             },
             "api_base": {"type": "string"},
         },
-        "required": ["task_id", "confirm"],
+        "required": ["confirm"],
     },
 )
 def delete_task(
-    task_id: str,
+    task_id: str | None = None,
     confirm: bool = False,
     api_base: str | None = None,
     client_id: str | None = None,
+    task_ids: list[str] | None = None,
 ) -> dict[str, Any]:
+    ids = list(dict.fromkeys(str(item).strip() for item in (task_ids or []) if str(item).strip()))
+    if task_id and not ids:
+        return _delete_one(task_id, confirm, api_base, client_id)
+    if task_id:
+        ids = list(dict.fromkeys([str(task_id).strip(), *ids]))
+    if not ids:
+        return {"ok": False, "code": "no_task", "error": "Give task_id, or task_ids for several."}
+    # The service deletes one task per request; each answer is kept whole, so a
+    # refusal or a running task does not stop the others or hide which one it was.
+    answers = [(item, _delete_one(item, confirm, api_base, client_id)) for item in ids]
+    if confirm is not True:
+        return {
+            "ok": False, "code": "confirm_required", "deleted": [],
+            "tasks": [{"task_id": item, "title": answer.get("title"),
+                       **({} if answer.get("code") == "confirm_required" else {"code": answer.get("code"), "error": answer.get("error")})}
+                      for item, answer in answers],
+            "message": "Nothing deleted. Read these titles to the user, and call again with confirm=true once they say yes.",
+        }
+    deleted = [item for item, answer in answers if answer.get("ok") is not False]
+    failed = [{"task_id": item, "title": answer.get("title"), "code": answer.get("code"), "error": answer.get("error")}
+              for item, answer in answers if answer.get("ok") is False]
+    return {"ok": not failed, "deleted": deleted, "failed": failed}
+
+
+def _delete_one(task_id: str, confirm: bool, api_base: str | None, client_id: str | None) -> dict[str, Any]:
     return core._agent_request(
         "POST", f"/agent/v1/tasks/{task_id}/delete",
         api_base=api_base, client_id=client_id, payload={"confirm": confirm is True},
