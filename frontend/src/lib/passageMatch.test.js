@@ -192,6 +192,17 @@ describe('starting on the sentence that said it', () => {
         expect(findPassage('今天先讲数据库怎么迁移到新的集群', together)).toMatchObject({start: 0, end: 10});
     });
 
+    it('still reads a quote over a longer pause or a sentence the reader emptied', () => {
+        const said = [
+            {start: 1, end: 8, text: '不批准这项计划'},
+            {start: 12, end: 20, text: '要下周开始'},
+            {start: 30, end: 37, text: '批准这项计划'},
+            {start: 37.5, end: 41, text: ''},
+            {start: 41.5, end: 46, text: '要下周开始'},
+        ];
+        expect(findPassage('批准这项计划要下周开始', said)).toMatchObject({start: 30, end: 46});
+    });
+
     it('finds nothing on one everyday word', () => {
         expect(findPassage('我们', SEGMENTS)).toBeNull();
     });

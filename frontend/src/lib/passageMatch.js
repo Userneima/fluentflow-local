@@ -85,24 +85,29 @@ const compact = (text) => normalizeText(text)
     .replace(/ /g, (_space, at, whole) => (LATIN_CHAR.test(whole[at - 1] || '') && LATIN_CHAR.test(whole[at + 1] || '') ? ' ' : ''));
 
 // How long a pause between two sentences still lets a quote run from one
-// into the next.
-const QUOTE_PAUSE_SECONDS = 3;
+// into the next: a speaker stopping to think, not another stretch of the
+// recording.
+const QUOTE_PAUSE_SECONDS = 30;
 
 // The first place among `candidates` that says `passage` word for word, as
 // [first, last] positions in `candidates`; a quote running over several
 // sentences counts when they were said one after the other (next in the
-// transcript, a pause of at most a few seconds). A section made of stretches
+// transcript, past sentences with no words, and no long pause). A section made of stretches
 // far apart is never read as one run (2026-12-11 delivery review). A Latin word
 // must be matched whole ("ai" is not in "said").
 const saidWordForWord = (passage, segments, candidates) => {
     const wanted = compact(passage);
     if (!wanted) return null;
     // Runs of candidates said one after the other, each searched on its own.
+    const nothingSaidBetween = (a, b) => {
+        for (let i = a + 1; i < b; i += 1) if (String(segments[i]?.text || '').trim()) return false;
+        return true;
+    };
     const runs = [];
     candidates.forEach((index, at) => {
         const previous = candidates[at - 1];
         const pause = (Number(segments[index]?.start) || 0) - (Number(segments[previous]?.end) || Number(segments[previous]?.start) || 0);
-        if (at > 0 && index === previous + 1 && pause <= QUOTE_PAUSE_SECONDS) runs[runs.length - 1].push(at);
+        if (at > 0 && nothingSaidBetween(previous, index) && pause <= QUOTE_PAUSE_SECONDS) runs[runs.length - 1].push(at);
         else runs.push([at]);
     });
     for (const run of runs) {
