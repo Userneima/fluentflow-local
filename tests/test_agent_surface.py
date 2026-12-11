@@ -74,7 +74,7 @@ def test_every_agent_route_is_reachable_by_a_tool():
 # ``task_events`` made both first words tool-shaped (2026-11-29).
 _NOT_TOOLS = frozenset({
     "note_alignment", "note_draft", "note_markdown", "note_path", "note_running", "note_version",
-    "task_busy", "task_id",
+    "task_busy", "task_id", "task_ids",
 })
 
 
