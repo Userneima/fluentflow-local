@@ -16,6 +16,7 @@ under, and the record of where each cut came from. The note writer's own crops
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import os
@@ -91,7 +92,14 @@ def crop(task_id: str, src: str, box: Any) -> dict[str, Any]:
     if not base_path.is_file():
         base_name, base_path = name, path
 
-    width, height = _display_size(base_path)
+    # One reading of the picture serves its size, its stamp and the cut, so a
+    # picture replaced under the same name meanwhile never gets a cut and a
+    # record of two different pictures (2026-12-11 extra review).
+    try:
+        data = base_path.read_bytes()
+    except OSError as exc:
+        raise NoteImageCropError("这张图片打不开，没法裁。", status_code=400) from exc
+    width, height = _display_size(io.BytesIO(data))
     if box is None:
         return _restored(task_id, base_name)
     values = _numbers(box)
@@ -107,14 +115,14 @@ def crop(task_id: str, src: str, box: Any) -> dict[str, Any]:
     if suffix not in _SAVE_FORMATS:
         raise NoteImageCropError(_unsupported(suffix), status_code=400)
 
-    stamp = _stamp(base_path)
+    stamp = _stamp(data)
     target_name = _cut_name(base_name, pixels, stamp)
     target = _frames_dir(task_id) / target_name
     record = _records(task_id).get(target_name)
     # A reused cut must still show this picture: a task rewritten from new
     # frames can keep the same file names with different pictures under them.
     if not target.is_file() or not record or record.get("stamp") != stamp:
-        _encode(base_path, pixels, target, suffix)
+        _encode(io.BytesIO(data), pixels, target, suffix)
     _remember(task_id, target_name, base_name, pixels, width, height, stamp)
     return {"ok": True, "file": target_name, "url": _url(task_id, target_name)}
 
@@ -178,7 +186,7 @@ def _numbers(box: Any) -> tuple[float, float, float, float] | None:
     return x0, y0, x1, y1
 
 
-def _display_size(path: Path) -> tuple[int, int]:
+def _display_size(path: Path | io.BytesIO) -> tuple[int, int]:
     from PIL import Image, ImageOps
 
     try:
@@ -231,7 +239,7 @@ def _cut_name(base_name: str, pixels: tuple[int, int, int, int], stamp: str) -> 
     return f"{stem}_crop_{digest}{suffix}"
 
 
-def _encode(source: Path, pixels: tuple[int, int, int, int], target: Path, suffix: str) -> None:
+def _encode(source: io.BytesIO, pixels: tuple[int, int, int, int], target: Path, suffix: str) -> None:
     from PIL import Image, ImageOps
 
     fmt = _SAVE_FORMATS[suffix]
@@ -278,11 +286,11 @@ def _origin(task_id: str, name: str) -> tuple[str, tuple[float, float, float, fl
     return entry["base"], entry["box"]
 
 
-def _stamp(path: Path) -> str:
+def _stamp(data: bytes) -> str:
     """Which version of a picture this is: a digest of its bytes. Size and
     modification time are not enough: a picture restored from a backup or
     copied with ``cp -p`` keeps both while showing something else."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(data).hexdigest()
 
 
 def _records(task_id: str) -> dict[str, dict[str, Any]]:

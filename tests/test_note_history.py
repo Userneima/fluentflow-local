@@ -642,6 +642,38 @@ def test_a_replace_touches_only_the_passage_it_replaces(tmp_path):
     assert example in _result(task)["summary_markdown"]
 
 
+@pytest.mark.parametrize("picture", ["gone.jpg", "note_0001.jpg"])
+def test_a_replace_whose_screenshot_cannot_be_cut_says_so_and_changes_nothing(tmp_path, picture):
+    # 2026-12-11 extra review: a box on a screenshot that is not there, or
+    # whose file cannot be read (note_0001.jpg here is not a picture), was
+    # stored as an address that shows nothing while the agent heard success.
+    task, _md = _task(tmp_path)
+    before = _result(task)["summary_markdown"]
+
+    response = _replace(task, "开场的话。", f"开场的话。\n\n![界面]({picture}#crop=0,0,0.5,0.5)")
+
+    assert response.status_code == 422, response.text
+    assert picture in response.text
+    assert _result(task)["summary_markdown"] == before
+
+
+def test_a_transparent_screenshot_cut_by_a_replace_shows_white_where_it_was_clear(tmp_path):
+    # 2026-12-11 extra review: a cut is saved as JPG; a clear area of a PNG
+    # came out as whatever colour hid under it (black), not as the page.
+    from PIL import Image
+
+    task, _md = _task(tmp_path)
+    Image.new("RGBA", (400, 200), (0, 0, 0, 0)).save(_artifact_storage_dir() / task / "frames" / "note_0002.png")
+
+    response = _replace(task, "开场的话。", "开场的话。\n\n![界面](note_0002.png#crop=0,0,0.5,0.5)")
+
+    assert response.status_code == 200, response.text
+    cited = re.search(r"file=(note_0002_crop_[0-9a-f]{8}\.jpg)", _result(task)["summary_markdown"])
+    assert cited, _result(task)["summary_markdown"]
+    with Image.open(_artifact_storage_dir() / task / "frames" / cited.group(1)) as shown:
+        assert min(shown.convert("RGB").getpixel((100, 50))) > 240
+
+
 def test_the_replace_tool_reaches_its_route(monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     import fluentflow_mcp_server as mcp

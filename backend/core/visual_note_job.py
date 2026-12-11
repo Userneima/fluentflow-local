@@ -960,18 +960,31 @@ def _crop_box(spec: str) -> tuple[float, float, float, float] | None:
     return x0, y0, x1, y1
 
 
+class FrameNotCutError(ValueError):
+    """A screenshot an edit asked to cut is not there or cannot be read."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+
 def _crop_frame(task_id: str, frame: FrameInput, box: tuple[float, float, float, float]) -> FrameInput | None:
     """The region of ``frame`` saved as its own picture, or ``None`` when it cannot be."""
     import hashlib
+    import io
+    import os
 
     try:
         # The picture's bytes are part of the name: a frame replaced under the
         # same name (a task's frames taken again, a backup put back) gets a cut
-        # of what it shows now instead of the cut of the old picture.
-        content = hashlib.sha256(Path(frame.path).read_bytes()).hexdigest()
+        # of what it shows now instead of the cut of the old picture. The cut
+        # is made from the same bytes, so a frame replaced while it is cut
+        # never leaves a cut named for one picture showing the other.
+        data = Path(frame.path).read_bytes()
     except OSError:
         logger.warning("could not read %s for %s", frame.filename, task_id, exc_info=True)
         return None
+    content = hashlib.sha256(data).hexdigest()
     digest = hashlib.sha1(f"{frame.filename}:{box}:{content}".encode()).hexdigest()[:8]
     name = f"{Path(frame.filename).stem}_crop_{digest}.jpg"
     target = _frame_artifact_path(task_id, name)
@@ -979,14 +992,31 @@ def _crop_frame(task_id: str, frame: FrameInput, box: tuple[float, float, float,
         try:
             from PIL import Image
 
-            with Image.open(frame.path) as picture:
+            with Image.open(io.BytesIO(data)) as picture:
                 width, height = picture.size
-                region = picture.convert("RGB").crop((
+                region = picture.crop((
                     round(box[0] * width), round(box[1] * height),
                     round(box[2] * width), round(box[3] * height),
                 ))
-                region.save(target, quality=92)
-        except (ImportError, OSError, ValueError):
+                # A cut is a JPG: a clear area shows the page's white, not
+                # the colour hidden under it.
+                if "A" in region.mode or "transparency" in region.info:
+                    clear = region.convert("RGBA")
+                    region = Image.new("RGB", clear.size, (255, 255, 255))
+                    region.paste(clear, mask=clear.getchannel("A"))
+                else:
+                    region = region.convert("RGB")
+                # Written beside the target and put in place, so a cut cut
+                # short or two made together never leave half a picture that
+                # the next cut would take for done.
+                handle, temp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{name}.", suffix=".tmp")
+                os.close(handle)
+                try:
+                    region.save(temp, format="JPEG", quality=92)
+                    os.replace(temp, target)
+                finally:
+                    Path(temp).unlink(missing_ok=True)
+        except (ImportError, OSError, ValueError, SyntaxError):
             logger.warning("could not crop %s for %s", frame.filename, task_id, exc_info=True)
             return None
     return FrameInput(filename=name, path=target, timestamp_seconds=frame.timestamp_seconds, source=frame.source)
@@ -1047,14 +1077,25 @@ def place_named_frames(task_id: str, markdown: str, before: str = "") -> str:
     written, even when its file name is one of the task's frames, and so is a
     picture written exactly so in ``before``, the note as it was before the
     edit: the edit did not touch it, and the note may show a file name on
-    purpose, as in an example in a code block (2026-12-11 extra review)."""
+    purpose, as in an example in a code block (2026-12-11 extra review).
+
+    A box that cannot be cut, because the file is not one of this task's
+    screenshots or cannot be read, raises ``FrameNotCutError`` naming it:
+    the edit would otherwise store an address that shows nothing.
+    """
     folder = _frame_artifact_path(task_id, "x").parent
 
     def place(match: re.Match[str]) -> str:
-        name = str(match.group(1)).split("#")[0]
+        name, _, fragment = str(match.group(1)).partition("#")
         if match.group(0) in before:
             return match.group(0)
-        if not name or any(mark in name for mark in "/\\:?") or name in (".", "..") or not (folder / name).is_file():
+        if not name or any(mark in name for mark in "/\\:?") or name in (".", ".."):
+            return match.group(0)
+        box = _crop_box(fragment[len("crop="):]) if fragment.startswith("crop=") else None
+        path = folder / name
+        if box is not None and (not path.is_file() or _crop_frame(task_id, FrameInput(filename=name, path=path), box) is None):
+            raise FrameNotCutError(name)
+        if not path.is_file():
             return match.group(0)
         text, frames = apply_crops(match.group(0), task_id, [FrameInput(filename=name, path=folder / name)])
         return _rewrite_image_targets(text, task_id, frames)

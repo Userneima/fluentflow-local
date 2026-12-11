@@ -143,3 +143,56 @@ def test_a_drawn_box_on_a_screenshot_replaced_with_the_same_size_and_time_is_cut
     # with an address that now shows something else, and the old one stays.
     assert again["file"] != cut["file"]
     assert _near(_color(folder / cut["file"], (40, 40)), RED)
+
+
+def _swap_while_opening(monkeypatch, path: Path, color, at: int = 1) -> None:
+    """Stands in for a frame taken again at the moment a cut is made: the
+    ``at``-th time a picture is opened, the file under the name changes."""
+    import PIL.Image
+
+    real_open = PIL.Image.open
+    opened = []
+
+    def opening(source, *args, **kwargs):
+        opened.append(source)
+        if len(opened) == at:
+            _screenshot(path, region_color=color, background=color)
+        return real_open(source, *args, **kwargs)
+
+    monkeypatch.setattr(PIL.Image, "open", opening)
+
+
+@pytest.mark.usefixtures("job_store")
+def test_a_cut_made_while_its_screenshot_is_replaced_never_answers_for_the_other_picture(monkeypatch):
+    # 2026-12-11 extra review: the name was worked out from the bytes read
+    # first and the cut from the file opened after; a frame replaced in
+    # between left a cut named for one picture showing the other, and every
+    # later cut of the first picture reused it.
+    material = an.material(TASK, client_id="anonymous", keyframe_extractor=_extractor())
+    frame = Path(material["frames"][0]["path"])
+    note = "# 笔记\n\n![右上角](%s#crop=0.7,0,1,0.6)\n\n正文。" % frame.name
+    with monkeypatch.context() as swapping:
+        _swap_while_opening(swapping, frame, BLUE)
+        an.save(TASK, note_markdown=note, client_id="anonymous")
+
+    _screenshot(frame)
+    again = _cited_file(an.save(TASK, note_markdown=note, client_id="anonymous")["result"]["summary_markdown"])
+
+    assert _near(_color(again, (40, 40)), RED), "the red picture's cut shows red"
+
+
+def test_a_drawn_box_made_while_its_screenshot_is_replaced_never_answers_for_the_other_picture(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    folder = Path(os.environ["FLUENTFLOW_ARTIFACT_DIR"]) / "task-swapped" / "frames"
+    folder.mkdir(parents=True)
+    source = folder / "note_0001.jpg"
+    _screenshot(source)
+    # The page measures the picture, then cuts it: the swap lands between.
+    with monkeypatch.context() as swapping:
+        _swap_while_opening(swapping, source, BLUE, at=2)
+        nic.crop("task-swapped", "note_0001.jpg", [0.7, 0, 1, 0.6])
+
+    _screenshot(source)
+    again = nic.crop("task-swapped", "note_0001.jpg", [0.7, 0, 1, 0.6])
+
+    assert _near(_color(folder / again["file"], (40, 40)), RED)

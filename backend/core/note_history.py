@@ -303,7 +303,12 @@ def replace_text(
         # of the note may show a file name on purpose, as in a code block.
         from backend.core import visual_note_job
 
-        note = visual_note_job.place_named_frames(task_id, note, before=current)
+        try:
+            note = visual_note_job.place_named_frames(task_id, note, before=current)
+        except visual_note_job.FrameNotCutError as exc:
+            raise NoteHistoryError(
+                f"截图 {exc.name} 裁不出来：本任务没有这张，或文件打不开。笔记没有改动；文件名照材料 frames 里的写。",
+                status=422, code="frame_not_cut") from exc
     if note == current:
         return {"ok": True, "task_id": task_id, "replaced": False, "message": "new_text 和 old_text 相同，笔记没有改动。",
                 "note_version": content_versions(before).get("note_version")}
