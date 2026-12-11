@@ -228,7 +228,7 @@ def test_the_script_stops_before_doing_anything(args, tmp_path):
     assert not list(tmp_path.glob("fluentflow-install-check.*"))
 
 
-@pytest.mark.skipif(not (ROOT / "node_modules").exists() and not shutil.which("node"), reason="needs node and node_modules")
+@pytest.mark.skipif(not (ROOT / "node_modules").exists() or not shutil.which("node"), reason="needs node and node_modules")
 def test_the_page_is_built_from_the_commit_without_the_callers_settings_or_changes(tmp_path):
     """Building writes nothing into the calling checkout, takes no uncommitted
     page change and no FLUENTFLOW_API_BASE from the caller's shell."""
