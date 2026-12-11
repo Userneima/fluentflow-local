@@ -131,7 +131,7 @@ def submit_local_media(
             "options": agent_options(_options(
                 intelligence=intelligence,
                 cut_judge=cut_judge,
-                cut=None if cut is None or cut else "false",
+                cut=None if cut is None else ("true" if cut else "false"),
                 skip_summary=None if skip_summary is None else ("true" if skip_summary else "false"),
                 note_mode=note_mode,
                 prompt_preset=prompt_preset,
@@ -216,7 +216,7 @@ def submit_video_link(
             "options": agent_options(_options(
                 intelligence=intelligence,
                 cut_judge=cut_judge,
-                cut=None if cut is None or cut else "false",
+                cut=None if cut is None else ("true" if cut else "false"),
                 stt_provider=stt_provider,
                 skip_summary=None if skip_summary is None else ("true" if skip_summary else "false"),
                 note_mode=note_mode,

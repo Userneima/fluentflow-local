@@ -207,9 +207,14 @@ def test_the_mcp_submit_tools_pass_cut(monkeypatch):
     mcp.submit_local_media("/x/talk.mp4", cut=False)
     mcp.submit_video_link("https://www.bilibili.com/video/BV1xx411c7mD", cut=False)
     mcp.submit_local_media("/x/talk.mp4")
+    mcp.submit_local_media("/x/talk.mp4", cut=True)
+    mcp.submit_video_link("https://www.bilibili.com/video/BV1xx411c7mD", cut=True)
     assert sent[0]["options"]["cut"] == "false"
     assert sent[1]["options"]["cut"] == "false"
     assert "cut" not in sent[2]["options"]
+    # True reaches the service: it keeps a short recording cut (short_recording).
+    assert sent[3]["options"]["cut"] == "true"
+    assert sent[4]["options"]["cut"] == "true"
     for name in ("submit_local_media", "submit_video_link"):
         assert "cut" in core._TOOLS[name][1]["inputSchema"]["properties"]
 

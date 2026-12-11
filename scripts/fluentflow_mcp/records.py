@@ -65,7 +65,7 @@ def delete_task(
         # Nothing answered (the service is down and would not start): say so
         # once, instead of trying to start it again for every id.
         if answer.get("ok") is False and answer.get("status") is None:
-            return {**answer, "deleted": [item for item, _ in answers if confirm is True]}
+            return {**answer, "deleted": [item for item, done in answers if confirm is True and done.get("ok") is not False]}
         answers.append((item, answer))
     if confirm is not True:
         return {
@@ -311,7 +311,7 @@ def submit_local_folder(
             "options": agent_options(_options(
                 intelligence=intelligence,
                 cut_judge=cut_judge,
-                cut=None if cut is None or cut else "false",
+                cut=None if cut is None else ("true" if cut else "false"),
                 skip_summary=None if skip_summary is None else ("true" if skip_summary else "false"),
                 note_mode=note_mode,
                 prompt_preset=prompt_preset,

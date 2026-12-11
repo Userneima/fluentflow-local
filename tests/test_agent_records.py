@@ -467,6 +467,13 @@ def test_a_service_that_does_not_answer_is_tried_once_for_the_whole_list(monkeyp
     assert len(tried) == 1 and answer["error"] == "连不上" and answer["deleted"] == []
 
 
+def test_a_refused_task_is_not_listed_as_deleted_when_the_service_stops_answering(monkeypatch):
+    answers = iter([{"ok": True}, {"ok": False, "status": 409, "code": "running"}, {"ok": False, "error": "连不上"}])
+    monkeypatch.setattr(core, "_agent_request", lambda *a, **k: next(answers))
+    answer = mcp.delete_task(task_ids=["a", "b", "c"], confirm=True)
+    assert answer["deleted"] == ["a"]
+
+
 def test_delete_task_without_an_id_says_so(monkeypatch):
     calls = _install_mcp(monkeypatch)
     assert mcp.delete_task(confirm=True)["code"] == "no_task"
