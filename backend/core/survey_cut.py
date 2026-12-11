@@ -184,9 +184,20 @@ def build_timeline(
         rows.append((gap.start, f"〔空白 #{gap_id} · {gap.start:.1f}–{gap.end:.1f} 秒 · 长 {gap.duration:.1f} 秒{picture}〕"))
     rows.sort(key=lambda row: row[0])
     body = "\n".join(text for _, text in rows)
-    if len(body) > MAX_TRANSCRIPT_CHARS:
-        body = body[:MAX_TRANSCRIPT_CHARS // 2] + "\n……（中间省略）……\n" + body[-MAX_TRANSCRIPT_CHARS // 2:]
     return f"录像总长 {duration:.0f} 秒。\n\n{body}", ids
+
+
+def _within_one_request(timeline: str) -> str:
+    """The timeline as FluentFlow's own judge gets it in its one request.
+    The user's agent reads the whole of it in parts (``agent_cut``), so only
+    this request is shortened (2026-12-11: a 4h42m course lost 1:50-2:56 to
+    the agent too when the cut was made here for every judge).
+    shortcut: the model sees the start and end only, upgrade when a recording
+    over about 4 hours is judged by FluentFlow's model: ask it in parts."""
+    if len(timeline) <= MAX_TRANSCRIPT_CHARS:
+        return timeline
+    half = MAX_TRANSCRIPT_CHARS // 2
+    return timeline[:half] + "\n……（中间省略）……\n" + timeline[-half:]
 
 
 def parse_answer(text: str) -> dict[str, Any]:
@@ -341,12 +352,23 @@ def apply_answer(
                           "picture": measured.get(index)})
 
     removals: list[dict[str, Any]] = []
+    # A removal shorter than ``MIN_REMOVAL_SECONDS`` is not cut; it used to
+    # vanish without a word (2026-12-11: three one-line removals of the 4h42m
+    # course), so the judge is told which and why.
+    not_applied: list[dict[str, Any]] = []
     for item in answer.get("remove") or []:
         if not isinstance(item, dict):
             continue
         span = removal_range(segments, duration, item.get("from"), item.get("to"))
         if span is not None:
             removals.append({"start": span.start, "end": span.end, "reason": str(item.get("reason") or "").strip()})
+        else:
+            not_applied.append({
+                "from": item.get("from"), "to": item.get("to"), "reason": str(item.get("reason") or "").strip(),
+                "why": f"这一段连同前后边距不到 {MIN_REMOVAL_SECONDS:g} 秒，不单独剪",
+            })
+    if not_applied:
+        record["removals_not_applied"] = not_applied
     spans = [TimeRange(r["start"], r["end"]) for r in removals]
     share = speech_share(segments, spans)
     if share > MAX_SPEECH_SHARE_REMOVED:
@@ -387,11 +409,11 @@ def revise_plan(
 
             answer = parse_answer(_within_deadline(
                 lambda system, user: look(system, user, material.images), SYSTEM + (SHOTS_NOTE if material.images else ""),
-                cases + material.timeline, REQUEST_DEADLINE_SECONDS,
+                cases + _within_one_request(material.timeline), REQUEST_DEADLINE_SECONDS,
             ))
     else:
         material = prepare_material(source, plan, segments, pictures=pictures)
-        answer = parse_answer(_ask(ask, cases + material.timeline))
+        answer = parse_answer(_ask(ask, cases + _within_one_request(material.timeline)))
     revised, record = apply_answer(answer, plan, segments, material)
     return revised, {
         "long_gaps": len(material.ids), "pictures_measured": len(material.measured),

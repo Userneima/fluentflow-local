@@ -643,3 +643,59 @@ def test_while_the_cut_renders_the_decided_stretches_are_the_ones_the_transcript
     # Once rendered, the cut file is what a note reads, not the plan.
     assert survey_cut.ranges_while_rendering(result) == []
     assert survey_cut.planned_ranges(result) == []
+
+
+def _long_lecture(lines: int = 3000):
+    """A recording whose timeline runs past ``MAX_TRANSCRIPT_CHARS``, with a
+    gap every 20 lines (like the 4h42m course of 2026-12-11)."""
+    rows, gaps = [], []
+    for i in range(lines):
+        start = i * 10.0
+        rows.append((start + 0.5, start + 4.0, f"第 {i} 句：调研里怎么把问题拆开，再一条条去找证据，一句足够长的课堂口播。"))
+        if i % 20 == 19:
+            gaps.append((start + 4.0, start + 10.0))
+    return _segments(rows), _plan(duration=lines * 10.0, gaps=gaps)
+
+
+def test_the_cut_material_keeps_the_middle_of_a_long_recording():
+    """Requirement (2026-12-11, 4h42m course): the agent that judges the cut
+    reads every line and every numbered gap, the middle hour included; it
+    reads the material in parts (``agent_cut``), so nothing is left out of it."""
+    segments, plan = _long_lecture()
+    material = survey_cut.prepare_material(Path("x.mp4"), plan, segments, pictures=_no_pictures)
+
+    assert len(material.timeline) > survey_cut.MAX_TRANSCRIPT_CHARS
+    assert "中间省略" not in material.timeline
+    middle = len(segments) // 2
+    assert f"第 {middle} 句" in material.timeline
+    assert len(material.ids) > 100
+    assert f"〔空白 #{len(material.ids) // 2} ·" in material.timeline
+
+
+def test_fluentflows_own_judge_gets_one_request_that_fits():
+    seen = {}
+
+    def model(system, user):
+        seen["user"] = user
+        return '{"keep_gaps": [], "remove": []}'
+
+    segments, plan = _long_lecture()
+    survey_cut.revise_plan(Path("x.mp4"), plan, segments, model, pictures=_no_pictures)
+
+    assert len(seen["user"]) <= survey_cut.MAX_TRANSCRIPT_CHARS + 20
+    assert "第 0 句" in seen["user"] and f"第 {len(segments) - 1} 句" in seen["user"]
+
+
+def test_a_removal_too_short_to_cut_is_named_not_dropped():
+    """Requirement (2026-12-11): a one-line removal under the minimum is not
+    cut, and the judge hears which one and why instead of nothing."""
+    lines = [(0.5, 9.5, "今天先过一遍进度"), (10.0, 11.0, "嗯"), (11.2, 20.0, "接着讲第二部分的内容"), (20.5, 30.0, "好")]
+    _, record = survey_cut.revise_plan(
+        Path("x.mp4"), _plan(duration=30.0, gaps=[]), _segments(lines),
+        _says('{"keep_gaps": [], "remove": [{"from": 10.0, "to": 10.0, "reason": "杂音"}]}'),
+        pictures=_no_pictures,
+    )
+
+    assert record.get("removed", []) == []
+    (skipped,) = record["removals_not_applied"]
+    assert skipped["from"] == 10.0 and skipped["reason"] == "杂音" and "不到 2 秒" in skipped["why"]

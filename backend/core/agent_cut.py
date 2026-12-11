@@ -395,6 +395,7 @@ def decide(task_id: str, client_id: str | None, answer: Any, model: str = "") ->
         "kept_gaps": len(record.get("kept_gaps") or []),
         "removed": len(record.get("removed") or []),
         "removal_refused": record.get("removal_refused"),
+        "removals_not_applied": record.get("removals_not_applied") or [],
         "report_instructions": cut_report.SYSTEM,
         "facts_count": len(facts),
         "next": (
