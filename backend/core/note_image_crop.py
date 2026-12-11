@@ -276,10 +276,11 @@ def _origin(task_id: str, name: str) -> tuple[str, tuple[float, float, float, fl
     return entry["base"], entry["box"]
 
 
-def _stamp(path: Path) -> list[int]:
-    """Which version of a picture this is: its size and modification time."""
-    stat = path.stat()
-    return [int(stat.st_size), int(stat.st_mtime_ns)]
+def _stamp(path: Path) -> str:
+    """Which version of a picture this is: a digest of its bytes. Size and
+    modification time are not enough: a picture restored from a backup or
+    copied with ``cp -p`` keeps both while showing something else."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _records(task_id: str) -> dict[str, dict[str, Any]]:
@@ -296,7 +297,7 @@ def _records(task_id: str) -> dict[str, dict[str, Any]]:
         base = entry.get("base")
         box = _numbers(entry.get("box"))
         stamp = entry.get("stamp")
-        if not (isinstance(stamp, list) and len(stamp) == 2 and all(isinstance(value, int) for value in stamp)):
+        if not isinstance(stamp, str):
             stamp = None
         if isinstance(base, str) and _plain_name(base) and box is not None:
             found[name] = {"base": base, "box": box, "stamp": stamp}
@@ -310,7 +311,7 @@ def _remember(
     pixels: tuple[int, int, int, int],
     width: int,
     height: int,
-    stamp: list[int],
+    stamp: str,
 ) -> None:
     box = [
         round(pixels[0] / width, 4),

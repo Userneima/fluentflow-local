@@ -964,7 +964,15 @@ def _crop_frame(task_id: str, frame: FrameInput, box: tuple[float, float, float,
     """The region of ``frame`` saved as its own picture, or ``None`` when it cannot be."""
     import hashlib
 
-    digest = hashlib.sha1(f"{frame.filename}:{box}".encode()).hexdigest()[:8]
+    try:
+        # The picture's bytes are part of the name: a frame replaced under the
+        # same name (a task's frames taken again, a backup put back) gets a cut
+        # of what it shows now instead of the cut of the old picture.
+        content = hashlib.sha256(Path(frame.path).read_bytes()).hexdigest()
+    except OSError:
+        logger.warning("could not read %s for %s", frame.filename, task_id, exc_info=True)
+        return None
+    digest = hashlib.sha1(f"{frame.filename}:{box}:{content}".encode()).hexdigest()[:8]
     name = f"{Path(frame.filename).stem}_crop_{digest}.jpg"
     target = _frame_artifact_path(task_id, name)
     if not target.is_file():
@@ -1029,6 +1037,21 @@ def apply_crops(markdown: str, task_id: str, frames: list[FrameInput]) -> tuple[
                 source=base.source if base else None,
             ))
     return markdown, [*frames, *added]
+
+
+def place_named_frames(task_id: str, markdown: str) -> str:
+    """An edit that names this task's frames by file, ``note_0003.jpg`` or
+    ``note_0003.jpg#crop=…``, made to read as a saved note does: each region
+    cut now, each name pointed at the address that serves it. A reference that
+    is not one of the task's frame files is left as written."""
+    folder = _frame_artifact_path(task_id, "x").parent
+    names = {Path(str(match.group(1)).split("#")[0].split("?")[0]).name for match in _IMAGE_RE.finditer(markdown or "")}
+    frames = [FrameInput(filename=name, path=folder / name) for name in sorted(names)
+              if name not in ("", ".", "..") and (folder / name).is_file()]
+    if not frames:
+        return markdown
+    markdown, frames = apply_crops(markdown, task_id, frames)
+    return _rewrite_image_targets(markdown, task_id, frames)
 
 
 def cited_frames(markdown: str, frames: list[FrameInput]) -> list[FrameInput]:

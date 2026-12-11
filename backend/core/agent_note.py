@@ -102,6 +102,10 @@ SAVE_INSTRUCTION = (
     "录像分成几部分时，每写完一部分就带上 part（这一部分的序号）保存，不用等全部写完；"
     "存过的部分留在 FluentFlow 里，换了对话也能接着写下一部分，全部存齐后才替换任务的笔记。"
     "截图在本机的路径就是 frames 里的 path，打开看过再决定引不引用；引用时只写文件名。"
+    "`#crop=` 的四个数按那一张截图自己的宽和高算（frames 里每张带 width、height，像素位置除以它们）："
+    "要是你把几张截图拼在一起看，量到的位置先换回单张截图上的位置再写，否则裁出来的是别处。"
+    "笔记存好后要改某张图的裁剪范围，用 replace_note_text 把这张图在笔记里的地址换成 `文件名.jpg#crop=新的四个数`，"
+    "会按新范围重新裁。"
     "\n\n交回之前，按上面写法里「不漏」一节对照这部分转录逐条查一遍，讲者每个判断的理由和每组问答都要对到，没写到的写进讲它的那一段。"
     "默认由你自己查漏，保存不会另调模型。只有你无法检查或用户明确要求，才带 model_check=true 委托后台检查；"
     "这会使用配置的模型额度。返回 coverage.missing 非空时，补上值得写的内容再保存一次。"
@@ -315,6 +319,19 @@ def _frames(task_id: str, client_id: str | None, result: dict[str, Any], media: 
     return frames
 
 
+def _size(path: Path) -> dict[str, int]:
+    """A frame's width and height in pixels, which a ``#crop=`` box is a
+    fraction of; nothing when the picture cannot be read."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as picture:
+            width, height = picture.size
+    except (OSError, ValueError):
+        return {}
+    return {"width": width, "height": height}
+
+
 def _clock(seconds: float | None) -> str:
     if seconds is None:
         return ""
@@ -380,7 +397,8 @@ def material(
         "instructions": shared + claude_vision.part_instruction(chosen),
         "transcript": chosen.text,
         "frames": [
-            {"filename": frame.filename, "path": str(frame.path), "at": _clock(frame.timestamp_seconds)}
+            {"filename": frame.filename, "path": str(frame.path), "at": _clock(frame.timestamp_seconds),
+             **_size(frame.path)}
             for frame in claude_vision.frames_for_part(frames, chosen)
         ],
         "has_video": media.has_video,

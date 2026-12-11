@@ -18,6 +18,7 @@ with its 240-character preview and found again only by hand):
 
 from __future__ import annotations
 
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -581,6 +582,34 @@ def test_a_replace_on_a_note_that_moved_on_is_refused_and_changes_nothing(tmp_pa
     note = _result(task)["summary_markdown"]
     assert "网页上改的开场。" in note and "框架的话。" in note
     assert _replace(task, "框架的话。", "x", base="").status_code == 422
+
+
+def test_a_replace_that_changes_a_screenshots_box_cuts_it_again_at_the_new_box(tmp_path):
+    # Requirement (2026-12-11, the Kickoff-0724 note): an agent that got a crop
+    # wrong replaces the picture's reference with the file name and the new
+    # box; the note then shows the new region, not the old cut or the bare name.
+    from PIL import Image
+
+    task, _md = _task(tmp_path)
+    frame = _artifact_storage_dir() / task / "frames" / "note_0001.jpg"
+    picture = Image.new("RGB", (400, 200), (255, 255, 255))
+    picture.paste((255, 0, 0), (0, 0, 200, 100))
+    picture.paste((0, 0, 255), (200, 100, 400, 200))
+    picture.save(frame, format="JPEG", quality=95)
+    old = f"/jobs/{task}/artifacts/frame?file=note_0001.jpg"
+
+    response = _replace(task, old, "note_0001.jpg#crop=0.5,0.5,1,1", reason="裁剪框改成右下角")
+
+    assert response.status_code == 200, response.text
+    note = _result(task)["summary_markdown"]
+    assert "#crop" not in note
+    cited = re.search(r"\]\((/jobs/[^)]*file=(note_0001_crop_[0-9a-f]{8}\.jpg))\)", note)
+    assert cited, note
+    cut = _artifact_storage_dir() / task / "frames" / cited.group(2)
+    with Image.open(cut) as shown:
+        assert shown.size == (200, 100)
+        red, green, blue = shown.convert("RGB").getpixel((100, 50))
+    assert blue > 200 and red < 60 and green < 60, "the cut is the bottom-right quarter"
 
 
 def test_the_replace_tool_reaches_its_route(monkeypatch):

@@ -378,7 +378,9 @@ _REPLACEMENT = {
         "overlapping, else nothing changes: code not_found_in_note, ambiguous (add surrounding text) or "
         "overlapping. base_version: follow, get_task's note_version (required); review, optional "
         "review_version from an earlier answer. stale: the user changed the note, read it again. The old "
-        "note is kept as a version; md, PDF and Feishu follow. note_path: review in a moved folder."),
+        "note is kept as a version; md, PDF and Feishu follow. To change a screenshot's crop in the follow-along note, "
+        "replace its address with name.jpg#crop=x0,y0,x1,y1 (fractions of that one screenshot): it is cut "
+        "again. note_path: review in a moved folder."),
     input_schema={
         "type": "object",
         "properties": {

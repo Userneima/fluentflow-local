@@ -14,6 +14,7 @@ Written from the requirement (2026-11-30) rather than the code:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -189,7 +190,7 @@ def test_the_record_says_which_picture_and_which_box(artifacts):
 
     assert record[cut["file"]]["base"] == "note_0001.jpg"
     assert record[cut["file"]]["box"] == [0.5, 0.0, 1.0, 0.5]
-    assert record[cut["file"]]["stamp"] == [source.stat().st_size, source.stat().st_mtime_ns]
+    assert record[cut["file"]]["stamp"] == hashlib.sha256(source.read_bytes()).hexdigest()
 
 
 def test_a_picture_replaced_under_the_same_name_is_cut_again(artifacts):
