@@ -84,34 +84,51 @@ const NEGATION = /[不没未别非无]/;
 const compact = (text) => normalizeText(text)
     .replace(/ /g, (_space, at, whole) => (LATIN_CHAR.test(whole[at - 1] || '') && LATIN_CHAR.test(whole[at + 1] || '') ? ' ' : ''));
 
+// How long a pause between two sentences still lets a quote run from one
+// into the next.
+const QUOTE_PAUSE_SECONDS = 3;
+
 // The first place among `candidates` that says `passage` word for word, as
 // [first, last] positions in `candidates`; a quote running over several
-// sentences counts. A Latin word must be matched whole ("ai" is not in "said").
+// sentences counts when they were said one after the other (next in the
+// transcript, a pause of at most a few seconds). A section made of stretches
+// far apart is never read as one run (2026-12-11 delivery review). A Latin word
+// must be matched whole ("ai" is not in "said").
 const saidWordForWord = (passage, segments, candidates) => {
     const wanted = compact(passage);
     if (!wanted) return null;
-    let joined = '';
-    const startsAt = [];
-    for (const index of candidates) {
-        const text = compact(segments[index]?.text);
-        if (joined && text && LATIN_CHAR.test(joined[joined.length - 1]) && LATIN_CHAR.test(text[0])) joined += ' ';
-        startsAt.push(joined.length);
-        joined += text;
-    }
-    const positionOf = (offset) => {
-        let at = 0;
-        while (at + 1 < startsAt.length && startsAt[at + 1] <= offset) at += 1;
-        return at;
-    };
-    for (let from = joined.indexOf(wanted); from >= 0; from = joined.indexOf(wanted, from + 1)) {
-        const to = from + wanted.length;
-        const before = joined[from - 1] || '';
-        const after = joined[to] || '';
-        if (LATIN_CHAR.test(wanted[0]) && LATIN_CHAR.test(before)) continue;
-        // 「批准」 inside 「不批准」 says the opposite: not the sentence quoted.
-        if (NEGATION.test(before)) continue;
-        if (LATIN_CHAR.test(wanted[wanted.length - 1]) && LATIN_CHAR.test(after)) continue;
-        return [positionOf(from), positionOf(to - 1)];
+    // Runs of candidates said one after the other, each searched on its own.
+    const runs = [];
+    candidates.forEach((index, at) => {
+        const previous = candidates[at - 1];
+        const pause = (Number(segments[index]?.start) || 0) - (Number(segments[previous]?.end) || Number(segments[previous]?.start) || 0);
+        if (at > 0 && index === previous + 1 && pause <= QUOTE_PAUSE_SECONDS) runs[runs.length - 1].push(at);
+        else runs.push([at]);
+    });
+    for (const run of runs) {
+        let joined = '';
+        const startsAt = [];
+        for (const at of run) {
+            const text = compact(segments[candidates[at]]?.text);
+            if (joined && text && LATIN_CHAR.test(joined[joined.length - 1]) && LATIN_CHAR.test(text[0])) joined += ' ';
+            startsAt.push(joined.length);
+            joined += text;
+        }
+        const positionOf = (offset) => {
+            let at = 0;
+            while (at + 1 < startsAt.length && startsAt[at + 1] <= offset) at += 1;
+            return run[at];
+        };
+        for (let from = joined.indexOf(wanted); from >= 0; from = joined.indexOf(wanted, from + 1)) {
+            const to = from + wanted.length;
+            const before = joined[from - 1] || '';
+            const after = joined[to] || '';
+            if (LATIN_CHAR.test(wanted[0]) && LATIN_CHAR.test(before)) continue;
+            // 「批准」 inside 「不批准」 says the opposite: not the sentence quoted.
+            if (NEGATION.test(before)) continue;
+            if (LATIN_CHAR.test(wanted[wanted.length - 1]) && LATIN_CHAR.test(after)) continue;
+            return [positionOf(from), positionOf(to - 1)];
+        }
     }
     return null;
 };

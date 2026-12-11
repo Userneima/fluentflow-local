@@ -175,6 +175,23 @@ describe('starting on the sentence that said it', () => {
         expect(findPassage('GitHub 上十多万 star 的 Agent Search', said, [[45, 90]])).toMatchObject({start: 40});
     });
 
+    it('does not join two stretches of the recording that were not said one after the other', () => {
+        // A section can come from two stretches far apart (2026-12-11 delivery
+        // review): the end of one and the start of the other are not one
+        // sentence, though their words run on.
+        const apart = [
+            {start: 0, end: 5, text: '今天先讲数据库'},
+            {start: 500, end: 505, text: '怎么迁移到新的集群'},
+        ];
+        const found = findPassage('今天先讲数据库怎么迁移到新的集群', apart, [[0, 10], [500, 510]]);
+        expect(found === null || found.end <= 5 || found.start >= 500).toBe(true);
+        const together = [
+            {start: 0, end: 5, text: '今天先讲数据库'},
+            {start: 5.4, end: 10, text: '怎么迁移到新的集群'},
+        ];
+        expect(findPassage('今天先讲数据库怎么迁移到新的集群', together)).toMatchObject({start: 0, end: 10});
+    });
+
     it('finds nothing on one everyday word', () => {
         expect(findPassage('我们', SEGMENTS)).toBeNull();
     });
