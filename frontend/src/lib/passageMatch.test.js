@@ -223,3 +223,70 @@ describe('starting on the sentence that said it', () => {
         expect(findPassage('我们', SEGMENTS)).toBeNull();
     });
 });
+
+// The cases the 2026-12-11 Codex delivery review reproduced against the first
+// version of the rules above, written from the same requirement.
+describe('what the delivery review found', () => {
+    const fill = (from, count) => Array.from({length: count}, (_, i) => ({
+        start: from + i * 10, end: from + i * 10 + 8, text: '讨论团队结构与排期调整。',
+    }));
+
+    it('does not read words across a pause the speaker made as the quote', () => {
+        const said = [
+            {start: 1, end: 8, text: '不用，备份照常。'},
+            {start: 10, end: 18, text: '不用备份。'},
+        ];
+        expect(findPassage('不用备份', said)).toMatchObject({start: 10});
+    });
+
+    it('keeps two stretches of a section apart when a sentence of another section lies between', () => {
+        const said = [
+            {start: 0, end: 4, text: '下一项是数据库迁移。'},
+            {start: 20, end: 27, text: '在隔壁项目我们也说过其他事。'},
+            {start: 100, end: 106, text: '失败的是支付回调。'},
+            {start: 110, end: 116, text: '数据库迁移失败。'},
+        ];
+        expect(findPassage('数据库迁移失败', said, [[0, 5], [100, 120]])).toMatchObject({start: 110, from: 3, to: 3});
+    });
+
+    it('does not follow everyday words the list does not name in a one-sentence section', () => {
+        expect(findPassage('到时候一起去吃饭', [{start: 1, end: 8, text: '到时候一起去开会。'}])).toBeNull();
+    });
+
+    it('finds a word said word for word even when it contains an everyday word', () => {
+        expect(findPassage('比较器', [{start: 1, end: 8, text: '这种比较器通常比放大器快。'}])).toMatchObject({start: 1});
+        expect(findPassage('我们现在可以了', [{start: 1, end: 8, text: '我们现在可以了。'}])).toMatchObject({start: 1});
+    });
+
+    it('starts on the sentence that opened the point, though the next says the same words and more', () => {
+        const said = [
+            {start: 10, end: 13, text: '数据库宕机了。'},
+            {start: 13, end: 19, text: '执行数据库宕机应急预案，马上切换到备用库。'},
+            ...fill(250, 10),
+        ];
+        expect(findPassage('数据库宕机后，执行应急预案切换备用库。', said)).toMatchObject({start: 10, end: 19});
+    });
+
+    it('does not start a reworded affirmed passage on the negated sentence before it', () => {
+        const said = [
+            {start: 1, end: 3, text: '今天终于不批准这项计划。'},
+            {start: 20, end: 22, text: '今天终于批准这项计划。'},
+            ...fill(250, 10),
+        ];
+        expect(findPassage('最终批准这项计划了', said)).toMatchObject({start: 20, from: 1, to: 1});
+    });
+
+    it('matches an English word whole: GPU is not GPU-Z, and R and C++ are found', () => {
+        const said = [
+            {start: 0, end: 5, text: '先打开 GPU-Z 看看。'},
+            {start: 10, end: 16, text: '接下来介绍 GPU。'},
+        ];
+        expect(findPassage('GPU', said)).toMatchObject({start: 10});
+        expect(findPassage('R', [{start: 0, end: 5, text: '这个统计脚本用 R 写。'}])).toMatchObject({start: 0});
+        expect(findPassage('C++', [{start: 0, end: 5, text: '这个模块是 C++ 写的。'}])).toMatchObject({start: 0});
+    });
+
+    it('finds a sentence half inside the section', () => {
+        expect(findPassage('数据库迁移失败', [{start: 40, end: 50, text: '数据库迁移失败。'}], [[45, 90]])).toMatchObject({start: 40});
+    });
+});

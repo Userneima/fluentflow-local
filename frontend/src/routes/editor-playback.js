@@ -186,9 +186,9 @@ export const usePlaybackFollow = ({
     }, [updateMediaCurrentTime]);
 
     // 「看原话」: where in the section's stretch the selected words were said.
-    // Plays from there and marks those sentences in the transcript; the note
-    // and the transcript scroll along as they do for any seek. Nothing is
-    // stored: it is worked out from the transcript on the page.
+    // Plays from there, also when paused, and marks those sentences in the
+    // transcript; the note and the transcript scroll along as they do for any
+    // seek. Nothing is stored: it is worked out from the transcript on the page.
     const findOriginal = useCallback((passage, spans) => {
         const found = findPassage(passage, segments, spans);
         if (!found) {
@@ -197,6 +197,11 @@ export const usePlaybackFollow = ({
         }
         setFoundRange({start: found.start, end: found.end});
         seekMediaTo(found.start, {keepFound: true});
+        // 「点一下播到录像里说它的那几句」: a paused player starts playing
+        // (2026-12-11 Codex review). A browser that refuses to play leaves it
+        // paused at the place, which is still where the words are.
+        const media = mediaRef.current;
+        if (media?.paused) media.play?.()?.catch?.(() => {});
         revealPendingRef.current = true;
         // The rows the reader sees may be the bilingual ones (one per sentence
         // too, but their own list), so the one to scroll to is found there.

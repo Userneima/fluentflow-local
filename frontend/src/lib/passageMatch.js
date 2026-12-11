@@ -77,14 +77,48 @@ const contentTermsOf = (text) => {
     return terms;
 };
 
-// A text as it is compared word for word: normalized, with spaces kept only
-// between two Latin words, so "用 GPU 跑" and "用GPU跑" read the same.
-const LATIN_CHAR = /[a-z0-9]/;
+// Whether a passage says anything beyond everyday words: "我们" alone is
+// nowhere in particular, "比较器" and "我们现在可以了" are.
+const hasOwnWords = (text) => /[\p{L}\p{N}]/u.test(normalizeText(text)
+    .replace(EVERYDAY_RE, ' ')
+    .replace(/[a-z0-9]+/g, (word) => (EVERYDAY_LATIN.has(word) ? ' ' : word)));
+
+// A text as it is compared word for word: lower case, Chinese characters run
+// together and Latin words kept whole with a space between two of them, so
+// "用 GPU 跑" and "用GPU跑" read the same, and "GPU-Z" or "C++" stay one word.
+// `breaks` are the places where the speaker's punctuation stood: a quote may
+// run over one only where the passage has a mark too, so "不用，备份照常" does
+// not say "不用备份" (2026-12-11 Codex review).
+const WORD_CHAR = /[a-z0-9+#._-]/;
 // Only characters that negate what follows; 别、非、无 end everyday words
 // (分别, 南非, 毫无) as often as they negate.
 const NEGATION = /[不没未]/;
-const compact = (text) => normalizeText(text)
-    .replace(/ /g, (_space, at, whole) => (LATIN_CHAR.test(whole[at - 1] || '') && LATIN_CHAR.test(whole[at + 1] || '') ? ' ' : ''));
+const TOKEN = /[a-z0-9][a-z0-9+#._-]*|[\p{L}\p{N}]|[^\p{L}\p{N}]+/gu;
+const compact = (raw) => {
+    const lower = String(raw || '')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[`*~>|]/g, ' ')
+        .toLowerCase();
+    let text = '';
+    const breaks = new Set();
+    let lastLatin = false;
+    let pendingBreak = false;
+    for (const token of lower.match(TOKEN) || []) {
+        if (!/[\p{L}\p{N}]/u.test(token[0])) {
+            if (/[^\s]/u.test(token) && text) pendingBreak = true;
+            continue;
+        }
+        const latin = /[a-z0-9]/.test(token[0]);
+        const word = latin ? token.replace(/[._-]+$/, '') : token;
+        if (latin && lastLatin) text += ' ';
+        if (pendingBreak) breaks.add(text.length);
+        pendingBreak = false;
+        text += word;
+        lastLatin = latin;
+    }
+    return {text, breaks};
+};
 
 // How long a pause between two sentences still lets a quote run from one
 // into the next: a speaker stopping to think, not another stretch of the
@@ -96,10 +130,11 @@ const QUOTE_PAUSE_SECONDS = 30;
 // sentences counts when they were said one after the other (next in the
 // transcript, past sentences with no words, and no long pause). A section made of stretches
 // far apart is never read as one run (2026-12-11 delivery review). A Latin word
-// must be matched whole ("ai" is not in "said").
+// must be matched whole ("ai" is not in "said", "gpu" not in "gpu-z").
 const saidWordForWord = (passage, segments, candidates) => {
     const wanted = compact(passage);
-    if (!wanted) return null;
+    // One Chinese character ("好") points nowhere; one Latin word ("R") does.
+    if (!wanted.text || (wanted.text.length < 2 && !/[a-z0-9]/.test(wanted.text))) return null;
     // Runs of candidates said one after the other, each searched on its own.
     const nothingSaidBetween = (a, b) => {
         for (let i = a + 1; i < b; i += 1) if (String(segments[i]?.text || '').trim()) return false;
@@ -114,11 +149,13 @@ const saidWordForWord = (passage, segments, candidates) => {
     });
     for (const run of runs) {
         let joined = '';
+        const breaks = new Set();
         const startsAt = [];
         for (const at of run) {
-            const text = compact(segments[candidates[at]]?.text);
-            if (joined && text && LATIN_CHAR.test(joined[joined.length - 1]) && LATIN_CHAR.test(text[0])) joined += ' ';
+            const {text, breaks: own} = compact(segments[candidates[at]]?.text);
+            if (joined && text && /[a-z0-9]/.test(joined[joined.length - 1]) && /[a-z0-9]/.test(text[0])) joined += ' ';
             startsAt.push(joined.length);
+            for (const offset of own) breaks.add(joined.length + offset);
             joined += text;
         }
         const positionOf = (offset) => {
@@ -126,21 +163,48 @@ const saidWordForWord = (passage, segments, candidates) => {
             while (at + 1 < startsAt.length && startsAt[at + 1] <= offset) at += 1;
             return run[at];
         };
-        for (let from = joined.indexOf(wanted); from >= 0; from = joined.indexOf(wanted, from + 1)) {
-            const to = from + wanted.length;
+        const crossesAPause = (from, to) => [...breaks].some((offset) => offset > from && offset < to && !wanted.breaks.has(offset - from));
+        for (let from = joined.indexOf(wanted.text); from >= 0; from = joined.indexOf(wanted.text, from + 1)) {
+            const to = from + wanted.text.length;
             const before = joined[from - 1] || '';
             const after = joined[to] || '';
-            if (LATIN_CHAR.test(wanted[0]) && LATIN_CHAR.test(before)) continue;
+            if (/[a-z0-9]/.test(wanted.text[0]) && WORD_CHAR.test(before)) continue;
             // 「批准」 inside 「不批准」 says the opposite: not the sentence quoted.
-            // The character before a sentence's start ends the sentence before
-            // (「要不？」), so it negates nothing.
-            if (NEGATION.test(before) && !startsAt.includes(from)) continue;
-            if (LATIN_CHAR.test(wanted[wanted.length - 1]) && LATIN_CHAR.test(after)) continue;
+            // The character before a sentence's start, or before the
+            // speaker's punctuation, ends what came before (「要不？」), so it
+            // negates nothing.
+            if (NEGATION.test(before) && !startsAt.includes(from) && !breaks.has(from)) continue;
+            if (/[a-z0-9+#]/.test(wanted.text[wanted.text.length - 1]) && WORD_CHAR.test(after)) continue;
+            if (crossesAPause(from, to)) continue;
             return [positionOf(from), positionOf(to - 1)];
         }
     }
     return null;
 };
+
+// The two-character words of a text said just after 不 or 没 (one character
+// may stand between: "不是周期股", "没有批准"), and those said without:
+// "不批准这项计划" negates 批准. Words that only begin with the character
+// (不管、不过、没错…) negate nothing.
+const NEGATING = /不|没/g;
+const NOT_NEGATING = /不管|不过|不同|不错|不少|不断|不仅|不但|不如|不然|没错/g;
+const NEGATION_REACH = 2;
+const polarityOf = (text) => {
+    const negated = new Set();
+    const plain = new Set();
+    for (const run of normalizeText(text).match(CJK_RUN) || []) {
+        const marks = run.replace(NOT_NEGATING, (word) => '　'.repeat(word.length));
+        for (let i = 0; i + 1 < run.length; i += 1) {
+            const before = marks.slice(Math.max(0, i - NEGATION_REACH), i);
+            (before.search(NEGATING) >= 0 ? negated : plain).add(run.slice(i, i + 2));
+        }
+    }
+    return {negated, plain};
+};
+const saysTheOpposite = (passage, sentence, shared) => [...shared].some((term) => (
+    (passage.plain.has(term) && !passage.negated.has(term) && sentence.negated.has(term) && !sentence.plain.has(term))
+    || (passage.negated.has(term) && !passage.plain.has(term) && sentence.plain.has(term) && !sentence.negated.has(term))
+));
 
 const termSets = new WeakMap();
 const termsIn = (seg) => {
@@ -164,7 +228,7 @@ const candidatesIn = (segments, spans) => {
         const from = Number(seg?.start) || 0;
         const to = Math.max(from, Number(seg?.end) || 0);
         if (from >= start) return from < end;
-        return Math.min(to, end) - start > (to - from) / 2;
+        return Math.min(to, end) - start >= (to - from) / 2;
     });
     const out = [];
     segments.forEach((seg, index) => {
@@ -180,7 +244,7 @@ const candidatesIn = (segments, spans) => {
 export const findPassage = (passage, segments, spans = null) => {
     const wanted = termsOf(passage);
     const content = contentTermsOf(passage);
-    if (!content.size || !Array.isArray(segments) || !segments.length) return null;
+    if (!hasOwnWords(passage) || !Array.isArray(segments) || !segments.length) return null;
     const candidates = candidatesIn(segments, spans);
     if (!candidates.length) return null;
     const place = (first, last) => {
@@ -195,7 +259,7 @@ export const findPassage = (passage, segments, spans = null) => {
     };
     const quoted = saidWordForWord(passage, segments, candidates);
     if (quoted) return place(...quoted);
-    if (wanted.size < 2) return null;
+    if (wanted.size < 2 || !content.size) return null;
 
     const docs = candidates.map((index) => termsIn(segments[index]));
     const seen = new Map();
@@ -206,9 +270,21 @@ export const findPassage = (passage, segments, spans = null) => {
     // A word said in one sentence of two hundred is worth more than one said
     // in half of them; a word in every sentence is worth almost nothing.
     const weight = (term) => Math.log((candidates.length + 1) / ((seen.get(term) || 0) + 0.5));
-    const score = docs.map((doc) => {
+    // A sentence that says the opposite of the passage is set aside only when
+    // the sentence next to it says every word of it the passage has, the right
+    // way round (the speaker saying it both ways in a row):
+    // "最终批准这项计划" between "今天终于不批准这项计划" and "今天终于批准这项
+    // 计划". A note reworded around a 不 or 没 alone sets nothing aside
+    // (2026-12-11 comparison on real notes).
+    const polarity = polarityOf(passage);
+    const shared = docs.map((doc) => new Set([...doc].filter((term) => wanted.has(term))));
+    const opposite = shared.map((terms, at) => saysTheOpposite(polarity, polarityOf(segments[candidates[at]]?.text), terms));
+    const score = docs.map((doc, at) => {
+        const rightWayRound = (other) => other >= 0 && other < shared.length && !opposite[other]
+            && [...shared[at]].every((term) => shared[other].has(term));
+        if (opposite[at] && (rightWayRound(at - 1) || rightWayRound(at + 1))) return 0;
         let sum = 0;
-        for (const term of doc) if (wanted.has(term)) sum += weight(term);
+        for (const term of shared[at]) sum += weight(term);
         return sum;
     });
     let bestScore = 0;
@@ -246,27 +322,15 @@ export const findPassage = (passage, segments, spans = null) => {
         }
         return {matched, value};
     };
-    // A sentence at the start or end of a block whose words of the passage the
-    // sentence next to it says too, with more of them, is that sentence said
-    // first one way and then corrected, not part of the passage: "今天终于批准
-    // 这项计划" beside "今天终于不批准这项计划". A sentence said twice the same
-    // way stays: playing starts at its first saying.
-    const matchedAt = (at) => new Set([...docs[at]].filter((term) => wanted.has(term)));
-    const outdone = (at, by) => {
-        const own = matchedAt(at);
-        const other = matchedAt(by);
-        return other.size > own.size && [...own].every((term) => other.has(term));
-    };
-    const trimmed = (first, last) => {
-        while (first < last && outdone(first, first + 1)) first += 1;
-        while (last > first && outdone(last, last - 1)) last -= 1;
-        return [first, last];
-    };
     // What a place must share with the passage beyond everyday words: one
-    // word, and two in a section too short for the weights above to tell a
-    // common word from a rare one (the floors were lowered for it), where
-    // "我们现在" alone otherwise lands on any sentence.
-    const needsContent = ceiling * 0.8 < 1.2 ? Math.min(2, content.size) : 1;
+    // word; in a section too short for the weights above to tell a common word
+    // from a rare one (the floors were lowered for it), more than half of the
+    // passage's own words and at least two, or "到时候一起去" alone lands on
+    // "到时候一起去开会" (2026-12-11 Codex review).
+    const short = ceiling * 0.8 < 1.2;
+    const enoughContent = (count) => (short
+        ? count >= Math.min(2, content.size) && count > content.size / 2
+        : count >= 1);
 
     // Every place that shares enough with the passage, then the first of the
     // best ones: a paragraph is usually spoken from its first sentence on, and
@@ -277,13 +341,13 @@ export const findPassage = (passage, segments, spans = null) => {
     const seenBlocks = new Set();
     for (let at = 0; at < score.length && bestScore > 0; at += 1) {
         if (score[at] < Math.max(0.5, bestScore * JOIN_SHARE)) continue;
-        const [first, last] = trimmed(...blockAt(at));
+        const [first, last] = blockAt(at);
         const key = `${first}:${last}`;
         if (seenBlocks.has(key)) continue;
         seenBlocks.add(key);
         const {matched, value} = matchedIn(first, last);
         if (matched.size < 2 || value < floorValue) continue;
-        if ([...matched].filter((term) => content.has(term)).length < needsContent) continue;
+        if (!enoughContent([...matched].filter((term) => content.has(term)).length)) continue;
         if (Math.max(...[...matched].map(weight)) < distinctiveWeight) continue;
         options.push({first, last, value});
     }

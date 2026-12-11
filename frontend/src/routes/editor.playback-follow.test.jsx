@@ -542,6 +542,21 @@ describe('the original words behind a selected passage', () => {
         expect(container.querySelector('.cm-editor').textContent).toContain('存疑');
     });
 
+    it('plays from there when the player was paused', async () => {
+        // 「点一下播到录像里说它的那几句」: a paused player starts playing
+        // (2026-12-11 Codex delivery review).
+        jobs.t1 = {result: talk()};
+        const {container} = mount('/editor?task=t1', talk());
+        await waitFor(() => expect(container.querySelector('.cm-editor')).toBeTruthy());
+        await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+        const player = container.querySelector('video');
+        Object.defineProperty(player, 'paused', {value: true, configurable: true});
+        player.play = vi.fn(() => Promise.resolve());
+        selectInNote(container, passage);
+        act(() => { fireEvent.click(container.querySelector('.cm-follow-find')); });
+        expect(player.play).toHaveBeenCalledTimes(1);
+    });
+
     it('clears the marked sentences when the player is seeked somewhere else', async () => {
         jobs.t1 = {result: talk()};
         const {container} = mount('/editor?task=t1', talk());
