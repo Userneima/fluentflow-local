@@ -80,6 +80,7 @@ const contentTermsOf = (text) => {
 // A text as it is compared word for word: normalized, with spaces kept only
 // between two Latin words, so "用 GPU 跑" and "用GPU跑" read the same.
 const LATIN_CHAR = /[a-z0-9]/;
+const NEGATION = /[不没未别非无]/;
 const compact = (text) => normalizeText(text)
     .replace(/ /g, (_space, at, whole) => (LATIN_CHAR.test(whole[at - 1] || '') && LATIN_CHAR.test(whole[at + 1] || '') ? ' ' : ''));
 
@@ -107,6 +108,8 @@ const saidWordForWord = (passage, segments, candidates) => {
         const before = joined[from - 1] || '';
         const after = joined[to] || '';
         if (LATIN_CHAR.test(wanted[0]) && LATIN_CHAR.test(before)) continue;
+        // 「批准」 inside 「不批准」 says the opposite: not the sentence quoted.
+        if (NEGATION.test(before)) continue;
         if (LATIN_CHAR.test(wanted[wanted.length - 1]) && LATIN_CHAR.test(after)) continue;
         return [positionOf(from), positionOf(to - 1)];
     }

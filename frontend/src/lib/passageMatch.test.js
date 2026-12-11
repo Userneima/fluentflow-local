@@ -131,6 +131,17 @@ describe('starting on the sentence that said it', () => {
             .toMatchObject({start: 20, end: 27});
     });
 
+    it('does not take the end of a negated sentence for the sentence that affirms it', () => {
+        // 2026-12-11 delivery review P1: the negated sentence said first held
+        // the affirmed one as its last characters, and won by coming first.
+        const both = [
+            {start: 1, end: 8, text: '不批准这项计划。'},
+            {start: 20, end: 27, text: '批准这项计划。'},
+        ];
+        expect(findPassage('批准这项计划', both)).toMatchObject({start: 20, from: 1, to: 1});
+        expect(findPassage('不批准这项计划', both)).toMatchObject({start: 1, from: 0, to: 0});
+    });
+
     it('does not run a reworded passage into the opposite sentence beside it', () => {
         const both = [
             {start: 1, end: 8, text: '今天终于批准这项计划。'},

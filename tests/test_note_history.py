@@ -612,6 +612,19 @@ def test_a_replace_that_changes_a_screenshots_box_cuts_it_again_at_the_new_box(t
     assert blue > 200 and red < 60 and green < 60, "the cut is the bottom-right quarter"
 
 
+def test_a_replace_leaves_a_picture_from_elsewhere_with_a_frames_file_name_as_it_is(tmp_path):
+    # 2026-12-11 delivery review P2: only a bare file name is one of the task's
+    # screenshots; a picture on another site that happens to be called
+    # note_0001.jpg stays the picture it was.
+    outside = "![别处的图](https://example.com/pics/note_0001.jpg)"
+    task, _md = _task(tmp_path, NOTE + "\n" + outside + "\n")
+
+    response = _replace(task, "开场的话。", "开场先讲目标。")
+
+    assert response.status_code == 200, response.text
+    assert outside in _result(task)["summary_markdown"]
+
+
 def test_the_replace_tool_reaches_its_route(monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     import fluentflow_mcp_server as mcp
