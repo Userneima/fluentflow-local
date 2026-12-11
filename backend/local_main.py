@@ -367,6 +367,10 @@ async def lifespan(app: FastAPI):
     # Same shape, same reason: the visual-note slot is process memory, and the
     # entry refuses a task whose note still says "running".
     stranded_notes = recover_stranded_notes()
+    from backend.core.review_note import recover_cut_off_writes
+
+    if recover_cut_off_writes():
+        logger.info("Startup marked review notes cut off mid-write as not written")
     if stranded_notes:
         logger.info("Startup recovery cleared %s stranded visual notes", stranded_notes)
     if not copy:

@@ -154,3 +154,16 @@ def test_a_failed_write_keeps_its_reason_and_is_offered_again(tmp_path, monkeypa
 def test_taking_studied_back_offers_nothing(tmp_path, chat):
     _task(tmp_path, "t-after-7")
     assert _studied("t-after-7", False)["review_note_offer"] is False
+
+
+def test_a_write_cut_off_by_a_restart_is_kept_as_not_written_and_offered_again(tmp_path, monkeypatch):
+    _task(tmp_path, "t-after-8")
+    monkeypatch.setattr(review_note.threading, "Thread", lambda **_: type("T", (), {"start": lambda self: None})())
+    _studied("t-after-8")
+    _yes("t-after-8")
+
+    review_note.recover_cut_off_writes()
+
+    state = job_store.get_job("t-after-8")["metadata"][review_note.AUTO_KEY]
+    assert state["state"] == "failed" and "重启" in state["reason"]
+    assert _studied("t-after-8")["review_note_offer"] is True

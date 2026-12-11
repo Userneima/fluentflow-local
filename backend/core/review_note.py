@@ -949,6 +949,18 @@ def _set_auto(task_id: str, state: str, reason: str | None = None) -> None:
     }})
 
 
+CUT_OFF_REASON = "写到一半服务重启了，没写成。点「已学完」里的「再写复习笔记」重写。"
+
+
+def recover_cut_off_writes() -> int:
+    """At startup: a write the last process was running is gone with it, so
+    its 'writing' turns to failed, and the page offers writing it again."""
+    cut_off = [job for job in job_store.list_jobs_for_retention() if _auto_state(job).get("state") == "writing"]
+    for job in cut_off:
+        _set_auto(str(job.get("task_id")), "failed", CUT_OFF_REASON)
+    return len(cut_off)
+
+
 def write_after_studied(task_id: str, *, chat: tuple[Chat, str] | None = None) -> None:
     """Start writing the review note he said yes to, off the request's thread
     (it takes up to 45 minutes); the outcome is kept under ``AUTO_KEY``."""
@@ -984,6 +996,7 @@ __all__ = [
     "generate",
     "locate",
     "offer_after_studied",
+    "recover_cut_off_writes",
     "write_after_studied",
     "revise",
     "replace_text",

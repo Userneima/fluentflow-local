@@ -81,11 +81,13 @@ export const useTaskChatUse = ({activeTaskId, tasks}) => useMemo(
     [tasks, activeTaskId],
 );
 
+const REVIEW_NOTE_POLL_MS = 60_000;
+
 // 学完了 on a note kept in Feishu offers its review note (backend
 // review_note.offer_after_studied answers review_note_offer); a yes starts
 // FluentFlow's model writing it, and it goes to Feishu when written. How that
 // write is going is metadata.review_note_auto: {state: writing|written|failed, reason}.
-export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNote, ingestJobs, saving = false, lang = 'zh'}) => {
+export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNote, getJob, ingestJobs, saving = false, lang = 'zh'}) => {
     // From the shared task list, like the pin, so the records page agrees.
     const job = useMemo(
         () => (tasks || []).find((item) => String(item?.task_id || '') === String(activeTaskId || '')),
@@ -96,6 +98,19 @@ export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNot
     const [studyBusy, setStudyBusy] = useState(false);
     const [studyError, setStudyError] = useState('');
     const [confirm, confirmDialog] = useConfirm();
+    // Nothing tells the page when the write ends; while it runs, read the
+    // task again each minute so 写着 turns into done or 没写成.
+    const writing = reviewNote?.state === 'writing';
+    useEffect(() => {
+        if (!writing || !activeTaskId || !getJob) return undefined;
+        const timer = setInterval(async () => {
+            try {
+                const fresh = await getJob(activeTaskId);
+                if (fresh?.task_id) ingestJobs([taskStateRow(markBackendJob(fresh))]);
+            } catch (_) { /* the next minute tries again */ }
+        }, REVIEW_NOTE_POLL_MS);
+        return () => clearInterval(timer);
+    }, [writing, activeTaskId, getJob, ingestJobs]);
     const zh = lang === 'zh';
     const askReviewNote = async () => {
         const yes = await confirm({

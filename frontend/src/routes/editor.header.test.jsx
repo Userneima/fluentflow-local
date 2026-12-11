@@ -277,6 +277,20 @@ describe('the studied button in the header', () => {
         globalThis.__headerOffer = false;
     });
 
+    it('reads the task again while the review note is written, until it is done', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const result = withFolder();
+        globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {
+            studied: {at: '2026-11-25T06:00:00Z'}, review_note_auto: {state: 'writing'}}}];
+        jobs.t1 = {...globalThis.__headerTasks[0], result};
+        mount('/editor', result);
+        expect((await screen.findByTestId('editor-review-note')).textContent).toContain('写着');
+        jobs.t1 = {...jobs.t1, metadata: {studied: {at: '2026-11-25T06:00:00Z'}, review_note_auto: {state: 'written'}}};
+        await vi.advanceTimersByTimeAsync(61_000);
+        await waitFor(() => expect(screen.queryByTestId('editor-review-note')).toBeNull());
+        vi.useRealTimers();
+    });
+
     it('says when the review note was not written and offers writing it again', async () => {
         const result = withFolder();
         globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {
