@@ -56,14 +56,15 @@ def for_text_model(
     ``rules`` writes with a given skill text (a rule being tried out);
     otherwise the one in effect. ``extra`` is what was asked for this one
     note (an agent's ``system_prompt``), after the rules, not instead of
-    them. With a task, its series' correction documents follow."""
+    them. With a task, its series' correction documents and a short
+    recording's length follow (``correction_notes.rules_for``)."""
     text = rules if rules is not None else note_skills.load_note_skill().rules
     parts = [text.strip(), TEXT_ONLY]
     if extra and extra.strip():
         parts.append("## 这一篇另外的要求\n\n" + extra.strip())
     body = "\n\n".join(parts)
     if task_id:
-        body += correction_notes.as_section(correction_notes.for_task(task_id, client_id))
+        body = correction_notes.rules_for(task_id, body, client_id)
     return body
 
 

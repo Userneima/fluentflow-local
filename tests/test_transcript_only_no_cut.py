@@ -181,13 +181,18 @@ def test_the_submit_routes_record_cut_false(monkeypatch, tmp_path):
         assert seen["link"]["extra_metadata"]["cut"] is False
         assert "cut" not in seen["link"]["raw_options"]
 
-    # Left out (or true): nothing recorded, the task is cut as before.
+    # Left out: nothing recorded, the task is cut as before (a short one is
+    # not, test_short_recording). True is recorded, so a short one is cut too.
     client.post("/agent/v1/tasks", headers=headers, json={"path": str(media), "input_type": "local_path"})
     assert "cut" not in seen["path"]["origin"]
     client.post("/agent/v1/tasks", headers=headers, json={
         "input": "https://www.bilibili.com/video/BV1xx411c7mD", "options": {"cut": True},
     })
-    assert "cut" not in seen["link"]["extra_metadata"]
+    assert seen["link"]["extra_metadata"]["cut"] is True
+    client.post("/agent/v1/tasks", headers=headers, json={
+        "path": str(media), "input_type": "local_path", "options": {"cut": True},
+    })
+    assert seen["path"]["origin"]["cut"] is True
 
 
 def test_the_mcp_submit_tools_pass_cut(monkeypatch):

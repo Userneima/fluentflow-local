@@ -34,6 +34,7 @@ exists and that no other file judges whether a task is still busy.
 - A note's screenshot opened enlarged (the pictures it steps through and the region kept): `noteLivePreview.js` (`noteImages`), `components/NoteImageViewer.jsx`
 - What to cut, read from the whole timeline: `backend/core/survey_cut.py`
 - Whether the cut report still asks the user about a judge's places (closing its reminders is offered once he kept agreeing with that judge, and done only on his answer, kept in the config as `cut_judge_reminders`), for the list, the page and agents: `backend/core/cut_trust.py`
+- Whether a recording is short (15 minutes or less once transcribed: not cut unless the submission asked, `cut=true`, and its note written by the skill's 「短录像」 section, told to every writer through `correction_notes.rules_for`): `backend/core/short_recording.py`; whether a submission asked for a cut: `agent_cut.cut_asked`
 - Which model judges the cut: `backend/core/cut_judge.py`; the user's agent judging it: `backend/core/agent_cut.py` (and whether an agent's submission is cut at all, `cut=false`: `cut_declined`)
 - Rendering the cut video: `backend/core/debreath_job.py`
 - The stretches a decided cut keeps while it renders (what an agent's note is written from meanwhile): `backend/core/survey_cut.py` (`ranges_while_rendering`); whether the agent can start its note then: `backend/core/agent_note.py` (`ready_while_cut_renders`)

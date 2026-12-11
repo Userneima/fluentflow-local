@@ -114,6 +114,14 @@ def cut_declined(job: dict[str, Any]) -> bool:
     return metadata.get("cut") is False or origin.get("cut") is False
 
 
+def cut_asked(job: dict[str, Any]) -> bool:
+    """Whether the submission asked for a cut (``cut=true``): a short recording
+    is then cut like any other (``short_recording``)."""
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    origin = metadata.get("folder_intake") if isinstance(metadata.get("folder_intake"), dict) else {}
+    return metadata.get("cut") is True or origin.get("cut") is True
+
+
 def cut_wanted_option(value: Any) -> bool:
     """The submit option ``cut`` as given (bool or form text); left out is true."""
     if value is None:
@@ -121,6 +129,16 @@ def cut_wanted_option(value: Any) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def cut_metadata(value: Any) -> dict[str, bool]:
+    """What a submission's ``cut`` option records beside ``cut_judge``:
+    nothing when left out, ``cut: False`` for false, and ``cut: True`` when a
+    cut was asked for, which keeps a short recording cut too
+    (``short_recording``)."""
+    if value is None:
+        return {}
+    return {"cut": cut_wanted_option(value)}
 
 
 def normalized_choice(value: Any) -> str:

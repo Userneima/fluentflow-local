@@ -410,8 +410,8 @@ def agent_path_plan(raw_options: dict, *, file_count: int = 1) -> dict:
     options = task_intelligence.agent_options(raw_options)
     cut_judge = agent_cut.normalized_choice(options.get("cut_judge") or "auto")
     options_for_path, duration_limit = local_path_options(options, file_count=file_count)
-    # cut=false: only the transcript is wanted, nothing is judged or cut.
-    no_cut = {} if agent_cut.cut_wanted_option(options.get("cut")) else {"cut": False}
+    # cut=false: only the transcript is wanted; cut=true: cut even a short one.
+    no_cut = agent_cut.cut_metadata(options.get("cut"))
     return {
         "options": options_for_path,
         "duration_limit_seconds": duration_limit,
@@ -753,9 +753,12 @@ async def retry_task(
     judge = recorded.get("cut_judge") or (recorded.get("folder_intake") or {}).get("cut_judge")
     if judge:
         carry = {"cut_judge": judge, **(carry or {})}
-    # And so does an agent's cut=false (only the transcript wanted).
+    # And so does an agent's cut=false (only the transcript wanted), or a
+    # short recording's (``short_recording``), and an asked-for cut=true.
     if agent_cut.cut_declined(job):
         carry = {"cut": False, **(carry or {})}
+    elif agent_cut.cut_asked(job):
+        carry = {"cut": True, **(carry or {})}
     # 「照画面写笔记」: a video no one speaks in gets its note from the picture
     # even when it is long or nearly silent (``screen_text_transcript``).
     if picture_note or screen_text_transcript.picture_note_wanted(job):

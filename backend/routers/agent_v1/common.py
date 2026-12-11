@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Request
 
-from backend.core import agent_correction, agent_cut, model_usage, note_section_times, note_versions, task_activity, task_steps
+from backend.core import agent_correction, agent_cut, model_usage, note_section_times, note_versions, short_recording, task_activity, task_steps
 from backend.core.ai_summarizer import summarize_transcript_with_metadata
 from backend.core.chapter_coverage import bind_chapter_coverage_time_ranges
 from backend.core.event_context import event_metadata
@@ -125,6 +125,10 @@ def _task_brief(job: dict[str, Any]) -> dict[str, Any]:
             "pending": package.get("note_pending"),
             "written_by": cut_media_note.get("channel"),
         },
+        # The recording's length once transcribed: 15 minutes or less is a
+        # short recording, not cut unless asked and written in the
+        # conversation itself (``short_recording``, the skill's own section).
+        "minutes": _minutes(job),
         "output_folder": package.get("output_folder"),
         "next_actions": package.get("next_actions") or [],
         # Busy or not, on which step, which steps failed or were stopped, and
@@ -132,6 +136,22 @@ def _task_brief(job: dict[str, Any]) -> dict[str, Any]:
         "activity": task_activity.activity(job).as_dict(),
         "package_url": f"/agent/v1/tasks/{task_id}/package",
     }
+
+
+def _minutes(job: dict[str, Any]) -> Optional[float]:
+    seconds = short_recording.length_seconds(job)
+    return round(seconds / 60, 1) if seconds else None
+
+
+def _short_next(job: dict[str, Any]) -> str:
+    """Said after the done answer's next step for a short recording: its
+    material is a few thousand characters, so no subagent is worth starting."""
+    if not short_recording.is_short(short_recording.length_seconds(job)):
+        return ""
+    return (
+        f" This recording is short ({_minutes(job)} minutes): do this step and the ones after it in "
+        "this conversation yourself, without subagents, and write the note by the skill's 「短录像」 section."
+    )
 
 
 def _page_url(request: Request, task_id: str) -> str:

@@ -91,10 +91,10 @@ async def create_agent_task(
         cut_judge = agent_cut.normalized_choice(options.get("cut_judge") or "auto")
     except agent_cut.AgentCutError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    # cut=false: only the transcript is wanted, nothing is judged or cut.
-    # Recorded beside cut_judge, not as a queue option (the page has no such
-    # option); left out or true records nothing.
-    no_cut = {} if agent_cut.cut_wanted_option(options.pop("cut", None)) else {"cut": False}
+    # cut=false: only the transcript is wanted, nothing is judged or cut;
+    # cut=true: cut even a short recording. Recorded beside cut_judge, not as a
+    # queue option (the page has no such option); left out records nothing.
+    no_cut = agent_cut.cut_metadata(options.pop("cut", None))
 
     if local_path and input_type in {"", "local_path", "local_file", "local_media"} \
             and local_folder_intake.is_subtitle_file(local_path):
@@ -357,6 +357,8 @@ def get_agent_task(request: Request, task_id: str) -> dict[str, Any]:
             "note_pending": _note_pending(job),
             "cut_running": _cut_running(job),
             "done": _task_done(job),
+            # 15 or less: a short recording (``short_recording``).
+            "minutes": common._minutes(job),
             "agent_cut": _agent_cut_brief(job),
             # Which step it is on, which failed or were stopped, and where
             # resume_task carries it on from.
@@ -477,7 +479,7 @@ async def wait_agent_task(
                 or agent_note.write_next(result) or _alignment_next(job)
             )
             if step:
-                answer["next"] = step
+                answer["next"] = step + common._short_next(job)
             return answer
         if time.monotonic() >= deadline:
             return {

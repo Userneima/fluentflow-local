@@ -42,7 +42,7 @@ from backend.core.local_error_diagnostics import NO_SPEECH, diagnose_error
 from backend.core.media_probe import media_duration_seconds
 from backend.core.runtime_env import truthy
 from backend.core.ai_client import _chat, _get_client, _normalize_model, _normalize_provider, _provider_api_key
-from backend.core import correction_notes, glossary_correction, model_usage, screen_text_transcript, subtitle_correction, task_intelligence, task_stop, text_providers
+from backend.core import correction_notes, glossary_correction, model_usage, screen_text_transcript, short_recording, subtitle_correction, task_intelligence, task_stop, text_providers
 from backend.core.claude_text import claude_chat, subscription_first
 from backend.core.media_job_stages import (
     clean_transcript,
@@ -1486,6 +1486,9 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
                 base_result["transcript_source"] = screen_text_transcript.SCREEN_TEXT
                 # Nothing to cut by speech: the rest runs as for cut=false.
                 update_job_metadata(task_id_value, {"cut": False})
+            if not preprocess_state:
+                # A short recording is not cut unless a cut was asked for.
+                short_recording.skip_cut_if_short(task_id_value, duration_sec)
             checkpoint = _transcribed_checkpoint(
                 ctx, base_result=base_result, tr=tr, cleanup_payload=cleanup_payload,
                 raw_segments_payload=raw_segments_payload, segments_payload=segments_payload,

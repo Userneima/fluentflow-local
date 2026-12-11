@@ -105,7 +105,11 @@ def as_section(text: str) -> str:
 
 
 def rules_for(task_id: str, rules: str, client_id: str | None = None) -> str:
-    return rules + as_section(for_task(task_id, client_id))
+    """A note's rules for this task: the skill, the series' correction
+    documents, and the recording's length when it is short."""
+    from backend.core import short_recording  # imports the cut modules
+
+    return rules + as_section(for_task(task_id, client_id)) + short_recording.note_line(task_id, client_id)
 
 
 __all__ = ["FILENAME", "as_section", "for_folder", "for_path", "for_task", "rules_for"]

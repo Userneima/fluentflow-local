@@ -51,7 +51,8 @@ _CUT_SCHEMA = {
     "type": "boolean", "default": True,
     "description": (
         "false: transcript only. Nothing is cut and no cut waits for you; any note is from the "
-        "original. Not the same as save_agent_cut with empty lists (cut by defaults)."
+        "original. Not the same as save_agent_cut with empty lists (cut by defaults). Left out, a "
+        "recording of 15 minutes or less is not cut either; true cuts it all the same."
     ),
 }
 
