@@ -163,15 +163,35 @@ def test_a_douyin_media_redirect_to_a_partner_cdn_is_followed(monkeypatch):
     assert new is not None and "pkoplink.com" in new.full_url
 
 
-def test_a_douyin_media_redirect_still_refuses_private_addresses_and_odd_ports(monkeypatch):
+def test_a_douyin_media_redirect_still_refuses_private_addresses_on_any_port(monkeypatch):
     _dns(monkeypatch, "10.0.0.5")
     handler = vs.PublicHTTPRedirectHandler(vs.DOUYIN_MEDIA_HOST_SUFFIXES, any_public_host=True)
     req = urllib.request.Request("https://v5-se.douyinvod.com/x")
     with pytest.raises(ValueError):
         handler.redirect_request(req, None, 302, "Found", {}, "https://cdn.pkoplink.com/a")
-    _dns(monkeypatch, "8.8.8.8")
     with pytest.raises(ValueError):
         handler.redirect_request(req, None, 302, "Found", {}, "https://cdn.pkoplink.com:8443/a")
+
+
+def test_a_douyin_download_on_another_port_is_followed(monkeypatch):
+    """Seven Douyin links failed on 2026-12-08/09 with 只允许使用公网 HTTP/HTTPS
+    端口: a download from a Douyin media host, or its redirect, on a public
+    address goes through whatever the port."""
+    _dns(monkeypatch, "8.8.8.8")
+    handler = vs.PublicHTTPRedirectHandler(vs.DOUYIN_MEDIA_HOST_SUFFIXES, any_public_host=True)
+    req = urllib.request.Request("https://v5-se.douyinvod.com/x")
+    new = handler.redirect_request(req, None, 302, "Found", {}, "https://cdn.pkoplink.com:8443/a")
+    assert new is not None and new.full_url.endswith(":8443/a")
+    vs.validate_public_http_url("https://v5-se.douyinvod.com:8080/x", allowed_host_suffixes=vs.DOUYIN_MEDIA_HOST_SUFFIXES, allow_any_port=True)
+
+
+def test_other_links_still_refuse_another_port_and_say_which(monkeypatch):
+    _dns(monkeypatch, "8.8.8.8")
+    with pytest.raises(ValueError, match="example.com:8443"):
+        vs.validate_public_http_url("https://example.com:8443/a")
+    handler = vs.PublicHTTPRedirectHandler(vs.BILIBILI_MEDIA_HOST_SUFFIXES)
+    with pytest.raises(ValueError):
+        handler.redirect_request(urllib.request.Request("https://x.bilivideo.com/a"), None, 302, "Found", {}, "https://y.bilivideo.com:8443/a")
 
 
 def test_a_douyin_download_asks_for_the_open_redirect_policy(monkeypatch, tmp_path):

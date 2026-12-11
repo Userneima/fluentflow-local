@@ -572,6 +572,7 @@ def validate_public_http_url(
     *,
     allowed_host_suffixes: tuple[str, ...] = (),
     allow_proxy_fake_ip: bool = False,
+    allow_any_port: bool = False,
 ) -> urllib.parse.ParseResult:
     parsed = parse_http_url(value)
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -581,10 +582,10 @@ def validate_public_http_url(
         port = parsed.port
     except ValueError as exc:
         raise ValueError("视频链接端口无效") from exc
-    if port not in {None, 80, 443}:
-        raise ValueError("视频链接只允许使用公网 HTTP/HTTPS 端口")
+    if port not in {None, 80, 443} and not allow_any_port:
+        raise ValueError(f"视频链接只允许使用公网 HTTP/HTTPS 端口（{host}:{port}）")
     if allowed_host_suffixes and not _host_matches_suffixes(host, allowed_host_suffixes):
-        raise ValueError("视频下载地址不属于允许的公网媒体域名")
+        raise ValueError(f"视频下载地址不属于允许的公网媒体域名（{host}）")
 
     try:
         addresses = {ipaddress.ip_address(host)}
@@ -614,7 +615,10 @@ class PublicHTTPRedirectHandler(urllib.request.HTTPRedirectHandler):
     download that started on a trusted media host: Douyin's CDN hands some
     files to a partner CDN (seen 2026-10-08: a 302 from a douyinvod.com host to
     ``*.v1d.pkoplink.com``), and refusing that host failed about a third of
-    Douyin downloads.
+    Douyin downloads. Such a download may also be on another port: seven
+    Douyin links failed on 2026-12-08 and 12-09 with "只允许使用公网 HTTP/HTTPS
+    端口". The address check still refuses this machine, the local network and
+    cloud metadata whatever the port.
     """
 
     def __init__(self, allowed_host_suffixes: tuple[str, ...] = (), *, any_public_host: bool = False) -> None:
@@ -624,7 +628,7 @@ class PublicHTTPRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if self.any_public_host:
-            validate_public_http_url(newurl, allow_proxy_fake_ip=True)
+            validate_public_http_url(newurl, allow_proxy_fake_ip=True, allow_any_port=True)
         else:
             validate_public_http_url(newurl, allowed_host_suffixes=self.allowed_host_suffixes)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -638,7 +642,9 @@ def open_public_http_url(
     redirect_to_any_public_host: bool = False,
 ):
     url = request_or_url.full_url if isinstance(request_or_url, urllib.request.Request) else request_or_url
-    validate_public_http_url(url, allowed_host_suffixes=allowed_host_suffixes)
+    # A Douyin media host (the only caller with redirect_to_any_public_host)
+    # may answer on another port too; see PublicHTTPRedirectHandler.
+    validate_public_http_url(url, allowed_host_suffixes=allowed_host_suffixes, allow_any_port=redirect_to_any_public_host)
     opener = urllib.request.build_opener(
         PublicHTTPRedirectHandler(allowed_host_suffixes, any_public_host=redirect_to_any_public_host)
     )
