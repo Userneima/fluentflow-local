@@ -80,7 +80,7 @@ const Editor = () => {
         ingestJobs,
         tasks,
     } = useApp();
-    const {processVideoSSE, retryJob, resumeJob, pinJob, markStudied, getJobActivity, fetchJobArtifactFile, getJob, saveTranscriptEdit, saveSummaryEdit, startJobVisualNote, getVisualNoteAvailability, getCredentialsStatus} = useApi();
+    const {processVideoSSE, retryJob, resumeJob, pinJob, markStudied, writeReviewNote, getJobActivity, fetchJobArtifactFile, getJob, saveTranscriptEdit, saveSummaryEdit, startJobVisualNote, getVisualNoteAvailability, getCredentialsStatus} = useApi();
     const {loadSettings} = useSettings();
     const {toast, showToast, doneJobTimerRef} = useEditorToast();
     const writeNoteButtonRef = useRef(null);
@@ -117,7 +117,7 @@ const Editor = () => {
     const pin = useTaskPin({activeTaskId, tasks, pinJob, ingestJobs});
     // A note edited in the last moment is still on its way to the service: the
     // study record is made from the note the service has, so wait for it.
-    const study = useTaskStudied({activeTaskId, tasks, markStudied, ingestJobs, saving: noteDraft.summaryUnsaved});
+    const study = useTaskStudied({activeTaskId, tasks, markStudied, writeReviewNote, ingestJobs, saving: noteDraft.summaryUnsaved, lang});
     const summaryFailureHint = summaryFailureNextStep(result, lang);
     const resultTitle = resultDisplayTitle(result, {name: t('edit.title')});
     const rawEditorTitle = resultTitle || result?.filename || t('edit.title');

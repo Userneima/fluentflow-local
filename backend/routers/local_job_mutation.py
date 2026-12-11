@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from backend.core import study_record, task_actions, task_activity
+from backend.core import review_note, study_record, task_actions, task_activity
 from backend.core.job_store import get_job, list_job_summaries
 from backend.core.local_request_scope import request_client_id
 from backend.core.local_task_detail import build_task_snapshot
@@ -145,7 +145,21 @@ def mark_studied(
     except study_record.StudyError as exc:
         raise HTTPException(status_code=404 if "不存在" in str(exc) else 409, detail=str(exc)) from exc
     job = get_job(task_id, client_id=client_id) or {}
-    return _task_row(job, client_id)
+    # Yes on the page then starts it (``/review-note``; review_note.AUTO_KEY).
+    return {**_task_row(job, client_id), "review_note_offer": studied and review_note.offer_after_studied(job)}
+
+
+@router.post("/jobs/{task_id}/review-note")
+def write_review_note_after_studied(request: Request, task_id: str) -> dict[str, Any]:
+    """He said yes to writing the review note 学完了 offered."""
+    client_id = _local_client_scope(request)
+    if not get_job(task_id, client_id=client_id):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    try:
+        review_note.write_after_studied(task_id)
+    except review_note.ReviewNoteError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _task_row(get_job(task_id, client_id=client_id) or {}, client_id)
 
 
 def _delete_job_for_request(request: Request, task_id: str) -> dict[str, Any]:

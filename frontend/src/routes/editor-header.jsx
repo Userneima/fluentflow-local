@@ -13,6 +13,7 @@ import OutputFolderLine from '../components/OutputFolderLine.jsx';
 import {isChatUseJob, isPinnedJob, studiedOf} from '../app/shared.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
 import {button, statusButton} from '../lib/ui.js';
+import {useConfirm} from '../components/ConfirmDialog.jsx';
 
 export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
     // Pinned or not comes from the shared task list, which the records page
@@ -80,14 +81,36 @@ export const useTaskChatUse = ({activeTaskId, tasks}) => useMemo(
     [tasks, activeTaskId],
 );
 
-export const useTaskStudied = ({activeTaskId, tasks, markStudied, ingestJobs, saving = false}) => {
+// 学完了 on a note kept in Feishu offers its review note (backend
+// review_note.offer_after_studied answers review_note_offer); a yes starts
+// FluentFlow's model writing it, and it goes to Feishu when written. How that
+// write is going is metadata.review_note_auto: {state: writing|written|failed, reason}.
+export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNote, ingestJobs, saving = false, lang = 'zh'}) => {
     // From the shared task list, like the pin, so the records page agrees.
-    const studied = useMemo(
-        () => studiedOf((tasks || []).find((job) => String(job?.task_id || '') === String(activeTaskId || ''))),
+    const job = useMemo(
+        () => (tasks || []).find((item) => String(item?.task_id || '') === String(activeTaskId || '')),
         [tasks, activeTaskId],
     );
+    const studied = studiedOf(job);
+    const reviewNote = job?.metadata?.review_note_auto || null;
     const [studyBusy, setStudyBusy] = useState(false);
     const [studyError, setStudyError] = useState('');
+    const [confirm, confirmDialog] = useConfirm();
+    const zh = lang === 'zh';
+    const askReviewNote = async () => {
+        const yes = await confirm({
+            title: zh ? '给这篇写复习笔记吗？' : 'Write the review note?',
+            message: zh
+                ? '按主线把随看笔记重新整理成一篇，写好自动发到飞书，挂在这篇笔记上面。最多要 45 分钟，用一次模型额度。'
+                : 'The note reorganised by topic, sent to Feishu above this one when written. Up to 45 minutes, one model run.',
+            confirmLabel: zh ? '写复习笔记' : 'Write it',
+            cancelLabel: zh ? '先不写' : 'Not now',
+            tone: 'primary',
+        });
+        if (!yes) return;
+        const updated = await writeReviewNote(activeTaskId);
+        if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
+    };
     const setStudied = async (value) => {
         if (!activeTaskId || studyBusy || saving) return;
         setStudyBusy(true);
@@ -95,52 +118,84 @@ export const useTaskStudied = ({activeTaskId, tasks, markStudied, ingestJobs, sa
         try {
             const updated = await markStudied(activeTaskId, value);
             if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
+            if (updated?.review_note_offer) await askReviewNote();
         } catch (err) {
             setStudyError(err?.message || String(err));
         } finally {
             setStudyBusy(false);
         }
     };
-    return {studied, studyBusy, studyError, setStudied, saving};
+    const retryReviewNote = async () => {
+        setStudyError('');
+        try {
+            await askReviewNote();
+        } catch (err) {
+            setStudyError(err?.message || String(err));
+        }
+    };
+    return {studied, studyBusy, studyError, setStudied, saving, reviewNote, retryReviewNote, confirmDialog};
+};
+
+const ReviewNoteLine = ({zh, reviewNote}) => {
+    if (reviewNote?.state === 'writing') {
+        return <span data-testid="editor-review-note" className="text-xs text-[#666] dark:text-white/60">{zh ? '复习笔记写着，写好发飞书' : 'Writing the review note'}</span>;
+    }
+    if (reviewNote?.state === 'failed') {
+        return (
+            <span data-testid="editor-review-note" title={reviewNote.reason || ''} className="text-xs text-[#dc2626] dark:text-red-300">
+                {zh ? '复习笔记没写成' : 'Review note not written'}
+            </span>
+        );
+    }
+    return null;
 };
 
 const StudiedControl = ({lang, study}) => {
-    const {studied, studyBusy, studyError, setStudied, saving} = study;
+    const {studied, studyBusy, studyError, setStudied, saving, reviewNote, retryReviewNote, confirmDialog} = study;
     const zh = lang === 'zh';
     const waitTitle = saving ? (zh ? '你刚改的还在保存，存好再点' : 'Your last edit is still saving') : '';
     if (!studied) {
         return (
-            <button
-                type="button"
-                data-testid="editor-studied"
-                onClick={() => setStudied(true)}
-                disabled={studyBusy || saving}
-                title={studyError || waitTitle || (zh ? '学完了：取消置顶，收进处理记录的「学完的」，你改过的地方留给 agent 改进写法' : 'Finished studying: unpin it, file it under Studied, and keep your edits for your agent')}
-                className={button('secondary', 'sm')}
-            >
-                <CheckCheck className="size-4" strokeWidth={2.15}/>
-                {zh ? '学完了' : 'Studied'}
-            </button>
-        );
-    }
-    return (
-        <DropdownMenu
-            trigger={(
+            <>
                 <button
                     type="button"
                     data-testid="editor-studied"
+                    onClick={() => setStudied(true)}
                     disabled={studyBusy || saving}
-                    title={studyError || waitTitle || (zh ? '已学完：点开可以取消' : 'Studied: open to take it back')}
+                    title={studyError || waitTitle || (zh ? '学完了：取消置顶，收进处理记录的「学完的」，你改过的地方留给 agent 改进写法；笔记在飞书上的，还会问你要不要写复习笔记' : 'Finished studying: unpin it, file it under Studied, and keep your edits for your agent')}
                     className={button('secondary', 'sm')}
                 >
                     <CheckCheck className="size-4" strokeWidth={2.15}/>
-                    {zh ? '已学完' : 'Studied'}
+                    {zh ? '学完了' : 'Studied'}
                 </button>
-            )}
-            items={[
-                {label: zh ? '取消学完' : 'Not studied yet', onClick: () => setStudied(false)},
-            ]}
-        />
+                {confirmDialog}
+            </>
+        );
+    }
+    const failed = reviewNote?.state === 'failed';
+    return (
+        <>
+            <ReviewNoteLine zh={zh} reviewNote={reviewNote}/>
+            <DropdownMenu
+                trigger={(
+                    <button
+                        type="button"
+                        data-testid="editor-studied"
+                        disabled={studyBusy || saving}
+                        title={studyError || waitTitle || (zh ? '已学完：点开可以取消' : 'Studied: open to take it back')}
+                        className={button('secondary', 'sm')}
+                    >
+                        <CheckCheck className="size-4" strokeWidth={2.15}/>
+                        {zh ? '已学完' : 'Studied'}
+                    </button>
+                )}
+                items={[
+                    ...(failed ? [{label: zh ? '再写复习笔记' : 'Write the review note again', onClick: retryReviewNote}] : []),
+                    {label: zh ? '取消学完' : 'Not studied yet', onClick: () => setStudied(false)},
+                ]}
+            />
+            {confirmDialog}
+        </>
     );
 };
 

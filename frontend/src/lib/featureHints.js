@@ -24,8 +24,8 @@ export const FEATURE_HINTS = [
     },
     {
         id: 'review-note',
-        zh: '想要一篇不看视频也能学的复习笔记，跟你的 agent 说「给这篇写复习笔记」，写好放在产出文件夹里。',
-        en: 'For a review note you can study without the video, ask your agent to write one for this recording. It goes in the output folder.',
+        zh: '想要一篇不看视频也能学的复习笔记，跟你的 agent 说「给这篇写复习笔记」，写好放在产出文件夹里。笔记在飞书上的，点「学完了」时也会问你要不要写。',
+        en: 'For a review note you can study without the video, ask your agent to write one for this recording. It goes in the output folder. For a note in Feishu, Studied asks too.',
     },
     {
         id: 'note-versions',

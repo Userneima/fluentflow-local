@@ -59,7 +59,13 @@ vi.mock('../app/shared.jsx', async () => {
             markStudied: async (taskId, studied, verdict) => {
                 globalThis.__headerStudyCalls.push([taskId, studied, verdict ?? null]);
                 return {task_id: taskId, status: 'completed', metadata: {pinned_at: null, studied: studied ? {at: '2026-11-25T06:00:00Z', verdict, course: '实战 1'} : null},
-                    result: {task_id: taskId, display_segments: [{text: 'a'}], source_stt_raw_segments: [{text: 'a'}]}};
+                    result: {task_id: taskId, display_segments: [{text: 'a'}], source_stt_raw_segments: [{text: 'a'}]},
+                    review_note_offer: Boolean(studied && globalThis.__headerOffer)};
+            },
+            writeReviewNote: async (taskId) => {
+                globalThis.__headerWriteCalls.push(taskId);
+                return {task_id: taskId, status: 'completed', metadata: {studied: {at: '2026-11-25T06:00:00Z'}, review_note_auto: {state: 'writing'}},
+                    result: {task_id: taskId}};
             },
         }),
     };
@@ -167,6 +173,8 @@ globalThis.__headerTasks = [];
 globalThis.__headerIngested = [];
 globalThis.__headerPinCalls = [];
 globalThis.__headerStudyCalls = [];
+globalThis.__headerOffer = false;
+globalThis.__headerWriteCalls = [];
 
 // Pinning from the note page (2026-11-19): the header has a pin button whose
 // state is the shared task list's; clicking it sends the opposite state and
@@ -237,6 +245,49 @@ describe('the studied button in the header', () => {
         expect(row.__marksOnly).toBe(true);
         expect(row.result.display_segments).toBe(null);
         expect(row.result.source_stt_raw_segments).toBe(null);
+    });
+
+    // 2026-12-11: a note kept in Feishu is offered its review note after the
+    // click; it is written only on a yes, and the header says it is being written.
+    it('asks before writing the review note the service offers, and writes it on yes', async () => {
+        const result = withFolder();
+        globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {}}];
+        jobs.t1 = {...globalThis.__headerTasks[0], result};
+        globalThis.__headerOffer = true;
+        globalThis.__headerWriteCalls = [];
+        mount('/editor', result);
+        fireEvent.click(await screen.findByTestId('editor-studied'));
+        fireEvent.click(await screen.findByTestId('confirm-dialog-confirm'));
+        await waitFor(() => expect(globalThis.__headerWriteCalls).toEqual(['t1']));
+        expect((await screen.findByTestId('editor-review-note')).textContent).toContain('复习笔记写着');
+        globalThis.__headerOffer = false;
+    });
+
+    it('writes nothing when he says not now, and asks nothing when not offered', async () => {
+        const result = withFolder();
+        globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {}}];
+        jobs.t1 = {...globalThis.__headerTasks[0], result};
+        globalThis.__headerOffer = true;
+        globalThis.__headerWriteCalls = [];
+        mount('/editor', result);
+        fireEvent.click(await screen.findByTestId('editor-studied'));
+        fireEvent.click(await screen.findByTestId('confirm-dialog-cancel'));
+        await waitFor(() => expect(screen.queryByTestId('confirm-dialog-confirm')).toBeNull());
+        expect(globalThis.__headerWriteCalls).toEqual([]);
+        globalThis.__headerOffer = false;
+    });
+
+    it('says when the review note was not written and offers writing it again', async () => {
+        const result = withFolder();
+        globalThis.__headerTasks = [{task_id: 't1', status: 'completed', metadata: {
+            studied: {at: '2026-11-25T06:00:00Z'}, review_note_auto: {state: 'failed', reason: '额度用完了'}}}];
+        jobs.t1 = {...globalThis.__headerTasks[0], result};
+        mount('/editor', result);
+        const line = await screen.findByTestId('editor-review-note');
+        expect(line.textContent).toContain('没写成');
+        expect(line.getAttribute('title')).toContain('额度用完了');
+        fireEvent.click(screen.getByTestId('editor-studied'));
+        expect(await screen.findByRole('menuitem', {name: '再写复习笔记'})).toBeTruthy();
     });
 
     it('shows the mark once studied and only offers taking it back', async () => {

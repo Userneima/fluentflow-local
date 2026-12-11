@@ -894,9 +894,87 @@ def _record(task_id: str, record: dict[str, Any]) -> str | None:
     return None
 
 
+# Offered after 学完了 (owner, 2026-12-11): a lesson he finished should get its
+# review note in Feishu without him remembering to ask. Only a note kept in step
+# with Feishu is offered (one that is not has nowhere for it to go, and he did
+# not want it written then), only once (a review note already there, or one
+# being written, is not offered again), and only after he says yes on the page,
+# since each write spends a turn of the model allowance. FluentFlow's own model
+# writes it, as ``generate`` does; ``_to_feishu`` then sends it as it sends any.
+# Stored on the task as ``metadata.review_note_auto``: {state, at, reason}.
+AUTO_KEY = "review_note_auto"
+# A write cut off by a restart is never finished; after this long a 'writing'
+# counts as stopped, and 学完了 offers it again.
+AUTO_STALE_SECONDS = 2 * 3600
+
+
+def _auto_state(job: dict[str, Any]) -> dict[str, Any]:
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    state = metadata.get(AUTO_KEY)
+    return state if isinstance(state, dict) else {}
+
+
+def _writing(state: dict[str, Any]) -> bool:
+    if state.get("state") != "writing":
+        return False
+    try:
+        started = datetime.fromisoformat(str(state.get("at") or ""))
+    except ValueError:
+        return False
+    return (datetime.now().astimezone() - started).total_seconds() < AUTO_STALE_SECONDS
+
+
+def offer_after_studied(job: dict[str, Any] | None) -> bool:
+    """Whether 学完了 on this task asks to write its review note."""
+    from backend.core import feishu_sync, test_copy
+
+    if not job or not test_copy.writable(job.get("task_id")):
+        return False
+    result = job.get("result") if isinstance(job.get("result"), dict) else None
+    if feishu_sync.recorded_sync(result) is None:
+        return False
+    state = _auto_state(job)
+    if state.get("state") == "written" or _writing(state):
+        return False
+    try:
+        path, _ = locate(str(job.get("task_id") or ""))
+    except ReviewNoteError:
+        return False
+    return not review_path_for(path).exists()
+
+
+def _set_auto(task_id: str, state: str, reason: str | None = None) -> None:
+    job_store.update_job_metadata(task_id, {AUTO_KEY: {
+        "state": state, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "reason": reason,
+    }})
+
+
+def write_after_studied(task_id: str, *, chat: tuple[Chat, str] | None = None) -> None:
+    """Start writing the review note he said yes to, off the request's thread
+    (it takes up to 45 minutes); the outcome is kept under ``AUTO_KEY``."""
+    job = job_store.get_job(task_id)
+    if not offer_after_studied(job):
+        raise ReviewNoteError("这篇已经有复习笔记、正在写，或者笔记没在飞书上，不用再写。", code="not_offered")
+    _set_auto(task_id, "writing")
+
+    def run() -> None:
+        try:
+            generate(task_id, chat=chat)
+        except ReviewNoteError as exc:
+            _set_auto(task_id, "failed", str(exc))
+        except Exception as exc:  # noqa: BLE001 - kept on the task for the page and the agent
+            logger.exception("review note after 学完了 failed for %s", task_id)
+            _set_auto(task_id, "failed", f"复习笔记没写成（{exc}）。")
+        else:
+            _set_auto(task_id, "written")
+
+    threading.Thread(target=run, name=f"review-note-{task_id}", daemon=True).start()
+
+
 __all__ = [
     "AGENT_PART_CHARS",
     "ANSWER_MAX_TOKENS",
+    "AUTO_KEY",
     "agent_material",
     "save_from_agent",
     "RESULT_KEY",
@@ -905,6 +983,8 @@ __all__ = [
     "expand_sources",
     "generate",
     "locate",
+    "offer_after_studied",
+    "write_after_studied",
     "revise",
     "replace_text",
     "review_version",
