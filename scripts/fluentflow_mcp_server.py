@@ -135,11 +135,8 @@ def handle_jsonrpc_message(message: dict[str, Any]) -> dict[str, Any] | None:
                 "instructions": "Use FluentFlow tools to submit video or transcript tasks, wait for them, inspect task packages, diagnose failures, regenerate notes, and export results.",
             },
         )
-    if method == "server/discover":
-        return _success(
-            message_id,
-            {"supportedVersions": [PROTOCOL_VERSION], "capabilities": {"tools": {"listChanged": False}}, "serverInfo": SERVER_INFO},
-        )
+    # We implement the 2025-06-18 initialize handshake only. Let discovery
+    # fall through to Method not found so Codex retries with initialize.
     if method == "ping":
         return _success(message_id, {})
     if method == "tools/list":
