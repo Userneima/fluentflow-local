@@ -376,7 +376,9 @@ async def _write_transcript_note(
         )
         return result
 
-    kwargs = local_ai_kwargs(
+    from backend.core import link_note_writer
+    selected = link_note_writer.selected(get_job(task_id_value, client_id=client_id))
+    kwargs = {} if selected else local_ai_kwargs(
         deepseek_api_key=deepseek_api_key,
         openai_api_key=openai_api_key,
         qwen_api_key=qwen_api_key,
@@ -392,6 +394,8 @@ async def _write_transcript_note(
         # requests too (``model_usage.unless_stopping``): stopping this
         # coroutine alone left the thread writing the note to the end.
         with task_stop.bound(task_id_value):
+            if selected:
+                return link_note_writer.captions(selected, note_transcript_text)
             return summarize_transcript_with_metadata(
                 note_transcript_text, speaker_labeled=speaker_labeled, task_id=task_id_value,
                 client_id=client_id, **kwargs,
@@ -420,7 +424,7 @@ async def _write_transcript_note(
             success=True,
             metadata=event_metadata(
                 route=route,
-                ai_provider=(ai_provider or "").strip() or None,
+                ai_provider=selected or (ai_provider or "").strip() or None,
                 ai_model=(ai_model or "").strip() or None,
                 requested_note_mode=summary_result.requested_mode,
                 note_generation_transcript_source=base_result.get(

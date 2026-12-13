@@ -1,0 +1,114 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.core import link_note_writer as writer, local_config, local_intake_flow as flow
+from backend.routers import local_video_sources as links
+
+
+def test_link_binding_survives_reload_and_cannot_be_switched_by_submission(tmp_path, monkeypatch):
+    file = tmp_path / "preferences.json"
+    save = local_config.save_preferences
+    read = local_config.get_preference
+    monkeypatch.setattr(local_config, "save_preferences", lambda patch: save(patch, file))
+    monkeypatch.setattr(local_config, "get_preference", lambda key: read(key, file))
+    monkeypatch.setattr(writer, "readiness", lambda agent: None if agent == "codex" else "offline")
+    calls = []
+
+    async def submit(**kw):
+        calls.append(kw["raw_options"])
+        return {"task_id": "x"}
+
+    monkeypatch.setattr(links, "submit_video_source_job", submit)
+    app = FastAPI()
+    app.include_router(links.router)
+    client = TestClient(app, client=("127.0.0.1", 123))
+    path = "/video-sources/note-writer"
+    assert "link_note_writer" not in local_config.LOCAL_PREFERENCE_FIELDS
+    assert not client.get(path).json()["writer"]
+    assert client.put(path, json={"writer": "codex"}).status_code == 200
+    assert client.put(path, json={"writer": "claude"}).status_code == 409
+    assert client.get(path).json()["writer"] == "codex"
+    job = "/video-sources/jobs"
+    assert client.post(job, json={"writer": "claude"}).status_code == 409
+    for field in ["", "skip_summary", "download_only"]:
+        options = {"link_note_writer": "claude"}
+        if field:
+            options[field] = "true"
+        assert client.post(job, json={"options": options}).status_code == 200
+    assert calls == [{"link_note_writer": "codex"}, {"skip_summary": "true"}, {"download_only": "true"}]
+    client.put(path, json={"writer": "configured"})
+    client.post(job, json={})
+    assert calls[-1] == {} and calls[0]["link_note_writer"] == "codex"
+
+
+def test_clean_codex_process_for_each_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "ignored")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "AGENTS.md").write_text("private rules")
+    (tmp_path / "auth.json").write_text("{}")
+    monkeypatch.setattr(writer, "_binary", lambda: "codex")
+    monkeypatch.setattr(writer, "_check_login", lambda *args: None)
+    monkeypatch.setattr(writer.test_copy, "enabled", lambda: False)
+    roots = []
+
+    def fake(cmd, **kw):
+        home = Path(kw["env"]["CODEX_HOME"])
+        assert not (home / "AGENTS.md").exists()
+        assert "OPENAI_API_KEY" not in kw["env"]
+        assert "--ephemeral" in cmd and "--ignore-user-config" in cmd and "resume" not in cmd
+        assert {"apps", "hooks", "plugins", "shell_tool", "memories", "read-only"} <= set(cmd)
+        assert "prior video" not in kw["input"] or not roots
+        roots.append(home)
+        Path(cmd[cmd.index("--output-last-message")+1]).write_text(json.dumps({"note_markdown": "Note"}))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(writer.native, "_run_tracked", fake)
+    for text in ["prior video", "second video"]:
+        assert writer.write_codex(text, []).markdown == "Note"
+    assert roots[0] != roots[1] and not any(path.exists() for path in roots)
+    assert (tmp_path / "auth.json").read_text() == "{}"
+
+
+def test_no_fallback_after_disconnect(monkeypatch):
+    monkeypatch.setattr(flow, "get_job", lambda *a, **k: {"metadata": {"queue_options": {"link_note_writer": "codex"}}})
+    monkeypatch.setattr(writer, "readiness", lambda _: "offline")
+    monkeypatch.setattr(flow, "_write_text_note_instead", lambda *a, **k: pytest.fail("fallback"))
+    monkeypatch.setattr(flow, "resolve_secret", lambda *a: pytest.fail("api key"))
+    changes = []
+    monkeypatch.setattr(flow, "_patch_result", lambda task, owner, patch: changes.append(patch))
+    monkeypatch.setattr(flow, "upsert_job", lambda **kw: None)
+    flow.write_note("x", "local")
+    assert changes[-1]["summary_status"] == "failed" and "offline" in changes[-1]["summary_error"]
+
+
+def test_video_draft_and_review_use_the_bound_writer(monkeypatch):
+    monkeypatch.setattr(flow, "get_job", lambda *a, **k: {"metadata": {"queue_options": {"link_note_writer": "codex"}}})
+    monkeypatch.setattr(writer, "readiness", lambda _: None)
+    monkeypatch.setattr(flow, "resolve_secret", lambda *a: pytest.fail("unexpected key lookup"))
+    monkeypatch.setattr(flow, "upsert_job", lambda **kw: None)
+    routed = []
+    monkeypatch.setattr(flow.visual_note_job, "run_visual_note", lambda task, **kw: routed.append(kw))
+    flow.write_note("x", "local")
+    assert routed[0]["writer"] is writer.write_codex
+    assert routed[0]["checker"][0] is routed[0]["reviser"] is writer.codex
+    assert routed[0]["api_key"] is None
+
+
+def test_captions_keep_the_writer_without_a_text_model(monkeypatch):
+    from backend.core import visual_note_job
+    monkeypatch.setattr(writer, "readiness", lambda _: None)
+    calls = []
+
+    def reply(system, user, frames, *, structured):
+        calls.append((user, frames, structured))
+        return json.dumps({"note_markdown": "# Testing\n\nObserve the first pause."})
+
+    monkeypatch.setattr(writer, "codex", reply)
+    monkeypatch.setattr(visual_note_job, "_covered_draft", lambda draft, *a, **k: (draft, {}))
+    note = writer.captions("codex", "Observe the first pause.")
+    assert "first pause" in note.markdown and calls[0][1:] == ([], True)

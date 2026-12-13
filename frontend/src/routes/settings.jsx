@@ -1,3 +1,4 @@
+import {LinkNoteWriter, useLinkWriter} from '../components/LinkNoteWriter.jsx';
 import {useEffect, useState} from 'react';
 import {SecretSaveBar} from '../components/settingsPrimitives.jsx';
 import {
@@ -67,6 +68,7 @@ const Settings = () => {
     const steps = Object.fromEntries((workflow?.steps || []).map((step) => [step.id, step]));
     // What the service says it will do decides which options are shown, so an
     // option that would change nothing is not offered.
+    const linkWriter = useLinkWriter(lang === 'zh');
     const claudeWritesNote = steps.notes?.writer === 'claude';
     const claudeChannel = steps.notes?.claude_channel || '';
     const claudeJudgesCut = steps.cutting?.judge === 'claude';
@@ -117,7 +119,9 @@ const Settings = () => {
     const attention = workflow?.attention || [];
     const card = (id, children) => {
         const step = steps[id];
-        const summary = step
+        const summary = id === 'notes' && linkWriter.name
+            ? (zh ? `链接由 ${linkWriter.name} 单独写。其他素材仍按常规设置处理。` : `Links use ${linkWriter.name}. Other inputs use standard settings.`)
+            : step
             ? pick(step.summary)
             : workflowError ? (zh ? '读不到现状，刷新页面再试。' : 'Could not read the status. Reload the page.') : (zh ? '正在读取…' : 'Loading…');
         return (
@@ -189,6 +193,7 @@ const Settings = () => {
 
             {card('notes', (
                 <div className="divide-y divide-[#ece8e8] dark:divide-white/[0.1]">
+                    <div className="p-5"><LinkNoteWriter state={linkWriter}/></div>
                     {claudeWritesNote ? <NoteStylePanel/> : (
                         <div className="grid gap-3 p-5"><AutoIllustrateRow state={state}/></div>
                     )}

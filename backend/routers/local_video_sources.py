@@ -9,6 +9,8 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from backend.core import local_config, link_note_writer, visual_note_channel
+from backend.core.local_request_scope import request_is_localhost
 from backend.core.link_submission import (
     _ALLOWED_COOKIE_BROWSERS,
     allow_duplicate_requested,
@@ -29,14 +31,41 @@ async def video_source_cookie_check(payload: dict[str, Any] = Body(default={})) 
     return await asyncio.to_thread(check_browser_cookies, browser)
 
 
+@router.get("/video-sources/note-writer")
+def link_writer_status():
+    return {"writer": local_config.get_preference("link_note_writer") or "",
+            "claude": visual_note_channel.preferred_channel() == visual_note_channel.CHANNEL_SUBSCRIPTION}
+
+
+@router.put("/video-sources/note-writer")
+def bind_link_writer(request: Request, payload: dict[str, Any] = Body(...)):
+    if not request_is_localhost(request):
+        raise HTTPException(status_code=403, detail="请在本机设置链接笔记。")
+    name = payload.get("writer")
+    if name != "configured":
+        reason = link_note_writer.readiness(name)
+        if reason:
+            raise HTTPException(status_code=409, detail=reason)
+    local_config.save_preferences({"link_note_writer": name})
+    return link_writer_status()
+
+
 @router.post("/video-sources/jobs")
 async def create_video_source_job(
     request: Request, payload: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
+    options = dict(payload["options"]) if isinstance(payload.get("options"), dict) else {}
+    options.pop("link_note_writer", None)
+    writer = local_config.get_preference("link_note_writer") or ""
+    if not any(str(options.get(k)).lower() in ("true", "1", "on", "yes") for k in ("download_only", "skip_summary")):
+        if "writer" in payload and payload["writer"] != writer:
+            raise HTTPException(status_code=409, detail="链接笔记设置已变化，请刷新后重新提交。")
+        if writer in ("codex", "claude"):
+            options["link_note_writer"] = writer
     job = await submit_video_source_job(
         input_text=str(payload.get("input") or "").strip(),
         title=str(payload.get("title") or "").strip(),
-        raw_options=payload.get("options") if isinstance(payload.get("options"), dict) else {},
+        raw_options=options,
         client_id=local_client_scope(request),
         allow_duplicate=allow_duplicate_requested(payload),
     )

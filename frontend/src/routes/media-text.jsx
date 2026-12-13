@@ -1,3 +1,4 @@
+import {LinkNoteWriter, useLinkWriter} from '../components/LinkNoteWriter.jsx';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useNavigate, useSearchParams} from 'react-router-dom';
 import {Pin, XCircle} from 'lucide-react';
@@ -109,6 +110,7 @@ const MediaText = () => {
     // Which way in this page opens on, from settings. Someone whose material is
     // always files on this machine was clicking past the link box every time.
     const [sourceMode, setSourceMode] = useState(() => normalizeSourceMode(loadSettings().defaultSourceMode));
+    const linkWriter = useLinkWriter(lang === 'zh');
     const [videoLinkInput, setVideoLinkInput] = useState('');
     const [uploadError, setUploadError] = useState(null);
     const [processingResult, setProcessingResult] = useState(null);
@@ -176,15 +178,16 @@ const MediaText = () => {
     // The first-run note setup (lib/noteKeyOnboarding.js). Decided once, when
     // the key status first arrives; after that only the person opens or
     // closes it, so a status refresh cannot pop it back up.
+    const linkUsesAgent = mode === 'media' && sourceMode === 'link' && !!linkWriter.name;
     const [keySetupOpen, setKeySetupOpen] = useState(false);
     const keySetupDecidedRef = useRef(false);
     useEffect(() => {
-        if (keySetupDecidedRef.current || credentialStatus === null) return;
+        if (keySetupDecidedRef.current || credentialStatus === null || linkUsesAgent || (sourceMode === 'link' && linkWriter.required)) return;
         keySetupDecidedRef.current = true;
         if (shouldAutoOpenNoteKeyOnboarding({writer: noteWriter, credentialStatus, dismissed: noteKeyOnboardingDismissed()})) {
             setKeySetupOpen(true);
         }
-    }, [credentialStatus, noteWriter]);
+    }, [credentialStatus, noteWriter, linkUsesAgent, sourceMode, linkWriter.required]);
     const closeKeySetup = ({completed} = {}) => {
         if (!completed) dismissNoteKeyOnboarding();
         setKeySetupOpen(false);
@@ -195,7 +198,7 @@ const MediaText = () => {
     const subtitleNeedsTextKey = mode === 'subtitle' && credentialStatus !== null
         && !textModelKeyConfigured({credentialStatus, settings: choiceSettings()});
     // The subtitle notice says the same thing more precisely; one is enough.
-    const showWriterBanner = !subtitleNeedsTextKey && noteAttention.length > 0;
+    const showWriterBanner = !linkUsesAgent && !subtitleNeedsTextKey && noteAttention.length > 0;
     const subtitleKeyText = lang === 'zh'
         ? '用字幕生成笔记需要一个文本模型的 Key（例如 DeepSeek），去设置填写'
         : 'Turning subtitles into a note needs a text-model key (for example DeepSeek). Add one in Settings';
@@ -559,7 +562,7 @@ const MediaText = () => {
             const options = {
                 ...buildSubmitOptions(settings),
                 ...(allowDuplicate ? {allowDuplicate: true} : {}),
-                ...(downloadOnly ? {downloadOnly: true} : {}),
+                ...(downloadOnly ? {downloadOnly: true} : {linkWriter:linkWriter.info?.writer}),
             };
             const data = await createVideoSourceJob(input, options, ac.signal);
             const job = data?.job || {};
@@ -608,6 +611,10 @@ const MediaText = () => {
         const input = videoLinkInput.trim();
         if (!input) {
             setUploadError(t('dash.linkEmpty'));
+            return;
+        }
+        if (!downloadOnly && !loadSettings().skipAiSummary && linkWriter.required) {
+            setUploadError(lang === 'zh' ? '请先选择链接笔记的写作者。' : 'Choose a link note writer first.');
             return;
         }
         await submitVideoLink(input, {downloadOnly});
@@ -829,6 +836,7 @@ const MediaText = () => {
                                             className="min-h-[116px] w-full resize-none rounded-[10px] border border-[#dedada] bg-[#fbfbfb] px-4 py-3 text-[14px] font-semibold text-[#111111] outline-none placeholder:text-[#aaa] focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white dark:placeholder:text-white/30 dark:focus:border-white/[0.4]"
                                             placeholder={lang === 'zh' ? '粘贴一个抖音、Bilibili 或 YouTube 的视频链接（分享文本也行），或 .mp4 直链' : 'Paste one Douyin, Bilibili, or YouTube video link (share text works too), or a direct .mp4 link'}
                                         />
+                                        {!loadSettings().skipAiSummary && <div className="mt-3"><LinkNoteWriter state={linkWriter}/></div>}
                                     </div>
                                 ) : (
                                     // Clicking opens the system dialog rather than

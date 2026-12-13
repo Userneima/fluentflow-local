@@ -70,6 +70,7 @@ const fetchStub = vi.fn(async (url, init = {}) => {
     if (path.includes('/local/locate-dropped')) return json({found: false});
     if (path.includes('/queue/process-local-files')) { sent.paths = body; return json({count: 1, queued: []}); }
     if (path.includes('/queue/process-folder')) { sent.folder = body; return json({count: 2, queued: []}); }
+    if (path.includes('/video-sources/note-writer')) return json({writer:'configured'});
     if (path.includes('/video-sources/jobs')) { sent.link = body.options; return json({job: {task_id: 'L1', status: 'queued'}}); }
     return json({});
 });
@@ -126,6 +127,7 @@ const submitThroughEveryEntry = async () => {
     mount();
     fireEvent.click(screen.getByRole('tab', {name: '视频链接'}));
     fireEvent.change(screen.getByRole('textbox'), {target: {value: 'https://www.bilibili.com/video/BV1xx411c7mD'}});
+    await screen.findByText('沿用常规设置');
     await act(async () => { fireEvent.click(screen.getByTestId('submit-video-link')); });
     await waitFor(() => expect(sent.link).toBeTruthy());
 };

@@ -257,6 +257,14 @@ const createApi = () => {
             xhr.send(fd);
         });
     };
+    const linkWriter = async (writer) => {
+        const response = await apiFetch(`${API_BASE}/video-sources/note-writer`, writer ? {
+            method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({writer}),
+        } : {cache:'no-store'});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || String(response.status));
+        return data;
+    };
     const createVideoSourceJob = async (input, options={}, signal) => {
         const payloadOptions = submitOptionFields(options);
         if(options.cookiesFromBrowser) payloadOptions.cookies_from_browser = options.cookiesFromBrowser;
@@ -267,7 +275,7 @@ const createApi = () => {
             headers: {"Content-Type":"application/json", ...localExecutionHeaders(options)},
             // allow_duplicate is a request flag, not a run option: it sits beside
             // `options`, so it is never stored with the task or reused on retry.
-            body: JSON.stringify({input, options: payloadOptions, ...(options.allowDuplicate ? {allow_duplicate: true} : {})}),
+            body: JSON.stringify({input, writer: options.linkWriter, options: payloadOptions, ...(options.allowDuplicate ? {allow_duplicate: true} : {})}),
             signal,
         });
         const data = await r.json().catch(()=>({}));
@@ -791,7 +799,7 @@ const createApi = () => {
         return r.ok && data?.providers ? data.providers : {};
     };
     const checkHealth = async () => { try{ const r = await apiFetch(`${API_BASE}/health`); return r.ok ? await r.json() : false;}catch(_){return false;} };
-    return {processVideoSSE, enqueueProcessFiles, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
+    return {processVideoSSE, enqueueProcessFiles, linkWriter, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
 };
 
 export const useSettings = () => {

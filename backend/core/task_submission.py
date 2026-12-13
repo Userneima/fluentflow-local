@@ -163,7 +163,7 @@ def _local_media_job_context(
     in before the options are stored (``_collect_options``), not here, so a
     retry runs with what the task recorded (decision 6.31)."""
     skip_summary = truthy(options.get("skip_summary"))
-    visual_note_will_run = local_intake_flow.auto_note_will_run()
+    visual_note_will_run = bool(options.get("link_note_writer")) or local_intake_flow.auto_note_will_run()
     note_after_cut = visual_note_will_run or local_intake_flow.survey_first_enabled()
     note_fallback_reason = None
     if announce_fallback and not skip_summary and local_intake_flow.auto_note_enabled() and not visual_note_will_run:

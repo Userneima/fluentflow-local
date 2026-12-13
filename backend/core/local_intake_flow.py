@@ -320,19 +320,27 @@ def write_note(
     are already theirs, and losing those to a note failure would be the worst
     possible trade.
     """
-    channel = visual_note_channel.resolve_channel(resolve_secret(None, "anthropic_api_key"))
-    if not channel.available:
-        _write_text_note_instead(task_id, client_id, channel, on_local_work_done=on_local_work_done)
-        return
+    from backend.core import link_note_writer
+    selected = link_note_writer.selected(get_job(task_id, client_id=client_id))
+    if not selected:
+        channel = visual_note_channel.resolve_channel(resolve_secret(None, "anthropic_api_key"))
+        if not channel.available:
+            _write_text_note_instead(task_id, client_id, channel, on_local_work_done=on_local_work_done)
+            return
     try:
         visual_note_job.claim(task_id)
     except visual_note_job.VisualNoteError:
         return
     try:
+        overrides = {}
+        if selected:
+            channel, chat = link_note_writer.components(selected)
+            overrides = dict(channel=channel, writer=channel.write, checker=(chat, channel.name), reviser=chat)
         visual_note_job.run_visual_note(
             task_id,
             client_id=client_id,
-            api_key=resolve_secret(None, "anthropic_api_key"),
+            api_key=None if selected else resolve_secret(None, "anthropic_api_key"),
+            **overrides,
             claimed=True,
             replace_note=True,
             keyframe_extractor=extract_keyframes,

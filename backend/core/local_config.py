@@ -249,6 +249,9 @@ LOCAL_PREFERENCE_FIELDS = {
     "video_cookies_browser", "lark_export_route", "lark_folder_token", "cpu_usage", "processing_preset",
     "ai_provider", "ai_model", "speaker_diarization", "export_to_lark", "align_note_sections",
 }
+# Binding checks the local CLI login first. The generic preferences and
+# agent settings endpoints cannot silently change where link notes go.
+_STORED_PREFERENCES = LOCAL_PREFERENCE_FIELDS | {"link_note_writer"}
 _BOOLEAN_PREFERENCES = ("speaker_diarization", "export_to_lark", "align_note_sections")
 # Preferences that no longer exist, dropped from the file on the next save.
 # ``allow_miuistore`` switched the Douyin third-party resolver, which now
@@ -292,12 +295,16 @@ def _next_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[st
     next_preferences = dict(preferences)
     for key in _RETIRED_PREFERENCES:
         next_preferences.pop(key, None)
-    for key in LOCAL_PREFERENCE_FIELDS:
+    for key in _STORED_PREFERENCES:
         if key not in patch:
             continue
         value = patch.get(key)
         if value is None:
             next_preferences.pop(key, None)
+        elif key == "link_note_writer":
+            if value not in ("codex", "claude", "configured"):
+                raise ValueError("请选择链接笔记的写作者。")
+            next_preferences[key] = value
         elif key == "lark_export_route":
             route = str(value).strip().lower()
             if route and route not in LARK_EXPORT_ROUTES:
@@ -346,7 +353,7 @@ def _next_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[st
 
 
 def get_preference(name: str, path: Path | str | None = None) -> Any:
-    if name not in LOCAL_PREFERENCE_FIELDS:
+    if name not in _STORED_PREFERENCES:
         return None
     return load_preferences(path).get(name)
 
