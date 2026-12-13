@@ -707,6 +707,7 @@ async def submit_video_source_job(
     raw_options: dict[str, Any],
     client_id: Optional[str],
     route: str = _ROUTE,
+    bound_writer: str | None = None,
     extra_metadata: dict[str, Any] | None = None,
     allow_duplicate: bool = False,
 ) -> dict[str, Any]:
@@ -735,6 +736,9 @@ async def submit_video_source_job(
 
     # The saved choices filled in before the options are stored (decision 6.31).
     options = saved_choices(_queue_options_from_mapping(raw_options))
+    # Only local preferences or an existing task can supply this internal argument.
+    if bound_writer in ("codex", "claude"):
+        options["link_note_writer"] = bound_writer
     task_id_value = claim_task_id(None, client_id=client_id)
     raw_title = title or display_title_for_source_input(input_text, input_text[:80])
     display_name = display_title_for_user(raw_title, raw_title)

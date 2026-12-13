@@ -597,7 +597,7 @@ def _in_place_origin(job: dict) -> Optional[dict]:
 def _stored_queue_options(job: dict) -> dict:
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     stored = metadata.get("queue_options")
-    return as_recorded(_queue_options_from_mapping(stored if isinstance(stored, dict) else metadata))
+    return as_recorded(_queue_options_from_mapping(stored if isinstance(stored, dict) else metadata, stored_task=True))
 
 
 async def _retry_in_place(
@@ -705,6 +705,7 @@ async def _retry_link_task(
         input_text=link,
         title=str(metadata.get("video_source_title") or "").strip(),
         raw_options=raw_options,
+        bound_writer=stored.get("link_note_writer") if isinstance(stored, dict) else None,
         client_id=client_id,
         extra_metadata={"retry_source_task_id": task_id, **(carry or {})},
         # Retrying this task is the confirmation: a completed copy of the same
@@ -824,7 +825,7 @@ async def retry_task(
 
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     stored = metadata.get("queue_options")
-    options = as_recorded(_queue_options_from_mapping(stored if isinstance(stored, dict) else metadata))
+    options = as_recorded(_queue_options_from_mapping(stored if isinstance(stored, dict) else metadata, stored_task=True))
     options.update(overrides or {})
     raw_title_value = str(
         options.get("title") or metadata.get("raw_title") or Path(filename).stem

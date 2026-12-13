@@ -110,3 +110,9 @@ describe('a pasted text with several links', () => {
         expect(submitIgnoredExtraUrls({ok: true, job: {}})).toBe(false);
     });
 });
+
+it('keeps download-only retries free of any writer', () => {
+    const options = retryOptionsForJob({metadata:{queue_options:{download_only:'true'}}});
+    expect(options.downloadOnly).toBe(true);
+    expect(options.linkWriter).toBeUndefined();
+});

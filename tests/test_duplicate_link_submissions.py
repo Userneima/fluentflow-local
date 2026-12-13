@@ -239,3 +239,21 @@ def test_the_mcp_tool_describes_what_happens_to_a_duplicate():
     assert "allow_duplicate" in tool["inputSchema"]["properties"]
     text = tool["description"]
     assert "duplicate_of_active" in text and "duplicate_link" in text and "409" in text
+
+
+def test_agent_cannot_select_a_subscription_but_local_web_binding_is_kept(client, started, monkeypatch):
+    from backend.core import local_config
+
+    response = _agent_submit(client, VIDEO + "agentwriter", options={"link_note_writer": "codex"})
+    assert response.status_code == 200, response.text
+    agent_job = job_store.get_job(started[-1])
+    assert "link_note_writer" not in agent_job["metadata"]["queue_options"]
+
+    original = local_config.get_preference
+    monkeypatch.setattr(local_config, "get_preference", lambda key, *a, **kw:
+                        "claude" if key == "link_note_writer" else original(key, *a, **kw))
+    response = client.post("/video-sources/jobs", headers={"x-fluentflow-access-token": _TOKEN},
+                           json={"input": VIDEO + "webwriter", "options": {"link_note_writer": "codex"}})
+    assert response.status_code == 200, response.text
+    assert len(started) == 2
+    assert job_store.get_job(started[-1])["metadata"]["queue_options"]["link_note_writer"] == "claude"

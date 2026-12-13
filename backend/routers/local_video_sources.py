@@ -57,16 +57,18 @@ async def create_video_source_job(
 ) -> dict[str, Any]:
     options = dict(payload["options"]) if isinstance(payload.get("options"), dict) else {}
     options.pop("link_note_writer", None)
+    bound_writer = None
     writer = local_config.get_preference("link_note_writer") or ""
     if not any(str(options.get(k)).lower() in ("true", "1", "on", "yes") for k in ("download_only", "skip_summary")):
         if "writer" in payload and (payload["writer"] or "configured") != (writer or "configured"):
             raise HTTPException(status_code=409, detail="写作者已变化，未提交。请在设置中切回原写作者，或从开始处理页按新设置提交。")
         if writer in ("codex", "claude"):
-            options["link_note_writer"] = writer
+            bound_writer = writer
     job = await submit_video_source_job(
         input_text=str(payload.get("input") or "").strip(),
         title=str(payload.get("title") or "").strip(),
         raw_options=options,
+        bound_writer=bound_writer,
         client_id=local_client_scope(request),
         allow_duplicate=allow_duplicate_requested(payload),
     )

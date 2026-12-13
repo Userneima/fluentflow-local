@@ -38,7 +38,7 @@ export const retryOptionsForJob = (job, {cookiesBrowser = ''} = {}) => {
     const base = queueOptions && typeof queueOptions === 'object' ? queueOptions : metadata;
     const durationLimit = Number(base.duration_limit_seconds);
     const options = {
-        linkWriter: base.link_note_writer || 'configured',
+        ...(truthy(base.download_only) ? {downloadOnly:true} : {linkWriter:base.link_note_writer || 'configured'}),
         exportToLark: truthy(base.export_to_lark),
         larkExportRoute: base.lark_export_route,
         larkViaCli: truthy(base.lark_via_cli),

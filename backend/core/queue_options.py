@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 
-def _queue_options_from_mapping(payload: dict[str, Any] | None) -> dict[str, str]:
+def _queue_options_from_mapping(payload: dict[str, Any] | None, *, stored_task: bool = False) -> dict[str, str]:
     allowed = {
         "export_to_lark",
         "lark_export_route",
@@ -32,8 +32,9 @@ def _queue_options_from_mapping(payload: dict[str, Any] | None) -> dict[str, str
         "duration_limit_seconds",
         "cookies_from_browser",
         "download_only",
-        "link_note_writer",
     }
+    if stored_task:
+        allowed.add("link_note_writer")
     result: dict[str, str] = {}
     for key, value in (payload or {}).items():
         if key not in allowed or value is None:

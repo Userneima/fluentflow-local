@@ -20,7 +20,11 @@ def test_link_binding_survives_reload_and_cannot_be_switched_by_submission(tmp_p
     calls = []
 
     async def submit(**kw):
-        calls.append(kw["raw_options"])
+        from backend.core.queue_options import _queue_options_from_mapping
+        options = _queue_options_from_mapping(kw["raw_options"])
+        if kw["bound_writer"]:
+            options["link_note_writer"] = kw["bound_writer"]
+        calls.append(options)
         return {"task_id": "x"}
 
     monkeypatch.setattr(links, "submit_video_source_job", submit)
@@ -61,6 +65,8 @@ def test_clean_codex_process_for_each_link(tmp_path, monkeypatch):
     monkeypatch.setattr(writer, "_binary", lambda: "codex")
     monkeypatch.setattr(writer, "_check_login", lambda *args: None)
     monkeypatch.setattr(writer.test_copy, "enabled", lambda: False)
+    records = []
+    monkeypatch.setattr(writer.model_usage, "_record", lambda call, *a, **k: records.append(call))
     roots = []
 
     def fake(cmd, **kw):
@@ -72,11 +78,14 @@ def test_clean_codex_process_for_each_link(tmp_path, monkeypatch):
         assert "prior video" not in kw["input"] or not roots
         roots.append(home)
         Path(cmd[cmd.index("--output-last-message")+1]).write_text(json.dumps({"note_markdown": "Note"}))
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=0, stdout=json.dumps({
+            "type": "turn.completed", "usage": {"input_tokens": 101, "cached_input_tokens": 80, "output_tokens": 3},
+        }))
 
     monkeypatch.setattr(writer.native, "_run_tracked", fake)
     for text in ["prior video", "second video"]:
         assert writer.write_codex(text, []).markdown == "Note"
+    assert [(r.input_tokens, r.cached_input_tokens, r.output_tokens) for r in records] == [(101, 80, 3)] * 2
     assert roots[0] != roots[1] and not any(path.exists() for path in roots)
     assert (tmp_path / "auth.json").read_text() == "{}"
 
@@ -116,8 +125,9 @@ def test_captions_keep_the_writer_without_a_text_model(monkeypatch):
         return json.dumps({"note_markdown": "# Testing\n\nObserve the first pause."})
 
     monkeypatch.setattr(writer, "codex", reply)
-    monkeypatch.setattr(visual_note_job, "_covered_draft", lambda draft, *a, **k: (draft, {}))
+    monkeypatch.setattr(visual_note_job, "_covered_draft", lambda draft, *a, **k: (draft, {"checked": True, "revised": True}))
     note = writer.captions("codex", "Observe the first pause.")
+    assert note.coverage_checked and note.coverage_revision_used
     assert "first pause" in note.markdown and calls[0][1:] == ([], True)
 
 
@@ -133,3 +143,26 @@ def test_uncut_link_uses_original_only_when_cutting_disabled(tmp_path, monkeypat
     assert vn.cut_media("link", {}).path == source
     monkeypatch.setattr(flow, "cut_first_enabled", lambda: True)
     assert vn.cut_media("link", {}) is None
+
+
+def test_untrusted_options_cannot_choose_local_subscription():
+    from backend.core.queue_options import _queue_options_from_mapping
+    options = {"link_note_writer": "codex"}
+    assert not _queue_options_from_mapping(options)
+    assert _queue_options_from_mapping(options, stored_task=True) == options
+
+
+def test_fake_and_denied_calls_never_start_codex(monkeypatch):
+    monkeypatch.setattr(writer, "_binary", lambda: pytest.fail("no real CLI"))
+    monkeypatch.setattr(writer.model_usage, "_record", lambda *a, **k: None)
+    monkeypatch.setattr(writer.fake_model, "enabled", lambda: True)
+    assert writer.readiness("codex") is None
+    assert writer.write_codex("fake", []).markdown
+    monkeypatch.setattr(writer.fake_model, "enabled", lambda: False)
+
+    def deny(*args):
+        raise writer.model_usage.BudgetExceeded("limit")
+
+    monkeypatch.setattr(writer.model_usage, "_admit", deny)
+    with pytest.raises(writer.model_usage.BudgetExceeded):
+        writer.codex("check", "test")
