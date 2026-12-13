@@ -72,3 +72,37 @@ def test_another_machine_cannot_open_a_window_here(monkeypatch, tmp_path):
     answer = TestClient(create_local_app()).post(f"/jobs/{task_id}/output-folder/open")
     assert answer.status_code == 403
     job_store.delete_jobs([task_id])
+
+
+def test_relocate_requires_a_local_pick_and_the_right_marker(client, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.routers import local_processing
+    from backend.core import output_folder
+    task = _task({"output_folder": {"path": str(tmp_path / "Old")}})
+    url = f"/jobs/{task}/output-folder/manage"
+    folder = tmp_path / "Moved"
+    folder.mkdir()
+    monkeypatch.setattr(local_processing.local_file_chooser, "choose_media_folder",
+                        lambda **kw: SimpleNamespace(cancelled=False, paths=[folder]))
+    assert client.post(url, json={"locate": True}).status_code == 409
+    (folder / output_folder.MARKER_NAME).write_text(task)
+    assert client.post(url, json={"locate": True}).status_code == 200
+    assert client.post(url, json={"name": "New"}).status_code == 200
+    assert job_store.get_job(task)["metadata"]["record_name"] == "New"
+    monkeypatch.setattr(local_processing, "request_is_localhost", lambda _: False)
+    assert client.post(url, json={"name": "Oops"}).status_code == 403
+    assert (tmp_path / "New").is_dir()
+    job_store.delete_jobs([task])
+
+
+def test_skip_and_restore_do_not_set_studied(client):
+    task = _task({})
+    url = f"/jobs/{task}/study-skip"
+    assert client.post(url, json={"skip": "false"}).status_code == 422
+    for skip in (True, False):
+        response = client.post(url, json={"skip": skip})
+        assert response.status_code == 200
+        metadata = job_store.get_job(task)["metadata"]
+        assert metadata["study_skipped"] is skip
+        assert not metadata.get("studied")
+    job_store.delete_jobs([task])

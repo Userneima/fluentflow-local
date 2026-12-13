@@ -461,7 +461,8 @@ def build_agent_task_package(
         correction_meta = {"status": result.get("transcript_correction_status")}
     diagnosis = note_generation_diagnosis(job, result, diagnose_error=policy.diagnose_error)
     title = (
-        _text(result.get("display_title"))
+        _text(metadata.get("record_name"))
+        or _text(result.get("display_title"))
         or _text(metadata.get("display_title"))
         or _text(video_source.get("display_title"))
         or display_title_for_user(video_source.get("title"), result.get("filename") or job.get("source_filename"))

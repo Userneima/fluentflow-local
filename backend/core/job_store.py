@@ -1988,3 +1988,24 @@ def _row_to_summary_dict(row: sqlite3.Row) -> dict[str, Any]:
         "metadata": metadata,
         "progress_message": _progress_message(row["status"], row["stage"], metadata),
     }
+
+
+def save_folder_location(job: dict[str, Any], result: dict[str, Any], metadata_changes: dict[str, Any],
+                         db_path: Path | str = DEFAULT_DB_PATH) -> bool:
+    """Commit paths and their display name together, rejecting a concurrent edit."""
+    with sqlite_connection(Path(db_path), timeout=10) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM jobs WHERE task_id = ?", (job["task_id"],)).fetchone()
+        if not row or _row_to_dict(row) != job:
+            return False
+        metadata = {**(job.get("metadata") or {}), **metadata_changes, MARKS_CHANGED_AT_KEY: marks_changed_stamp()}
+        stored = _json_loads(row["result_json"]) or {}
+        for key in ("output_folder", "debreath", "compressed_copy"):
+            if key in result:
+                stored[key] = result[key]
+        conn.execute(
+            "UPDATE jobs SET metadata_json = ?, result_json = ?, list_result_json = ?, list_result_at = ? WHERE task_id = ?",
+            (json.dumps(metadata, ensure_ascii=False), *_stored_result(stored), job["task_id"]),
+        )
+    return True

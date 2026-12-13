@@ -15,7 +15,7 @@ const WorkspaceApi = lazy(() => import('../routes/workspace-api.jsx'));
 export const localRouteRegistry = [
     {path: '/', redirectTo: '/media-text'},
     {path: '/media-text', element: () => <MediaText/>},
-    {path: '/agent', element: () => <AgentTasks/>},
+    {path: '/agent', element: () => <AgentTasks learning/>},
     {path: '/tasks', redirectTo: '/agent'},
     {path: '/tasks/:taskId/agent', element: () => <AgentTrace/>},
     {path: '/editor', element: () => <Editor/>},

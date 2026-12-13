@@ -377,3 +377,5 @@ The MCP tools disappear from your next conversation.
   says so): ask the user to install "App Installer" from the Microsoft Store.
 - **Videos that need a login** (some Bilibili and YouTube links): the user chooses a
   browser in the app's settings whose login FluentFlow may reuse.
+
+When the user explicitly skips a failed task, call `dismiss_problem(task_id)` to close the problem without retrying or deleting the task. Use `dismissed=false` to reopen it.

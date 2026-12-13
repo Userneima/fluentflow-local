@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.core import review_note, study_record, task_actions, task_activity
-from backend.core.job_store import get_job, list_job_summaries
+from backend.core.job_store import get_job, list_job_summaries, update_job_marks
 from backend.core.local_request_scope import request_client_id
 from backend.core.local_task_detail import build_task_snapshot
 from backend.core import problem_records
@@ -125,6 +125,19 @@ def mark_problem_dismissed(
         raise exc.as_http() from exc
     # The same shape as GET /jobs/{id}, so the page can drop it into its list.
     return _task_row(job, client_id)
+
+
+@router.post("/jobs/{task_id}/study-skip")
+def skip_reading(request: Request, task_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    client = _local_client_scope(request)
+    if not get_job(task_id, client_id=client):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    skip = payload.get("skip")
+    if not isinstance(skip, bool):
+        raise HTTPException(status_code=422, detail="skip must be true or false")
+    if not update_job_marks(task_id, {"study_skipped": skip}):
+        raise HTTPException(status_code=409, detail="无法更新，刷新记录再试")
+    return _task_row(get_job(task_id, client_id=client) or {}, client)
 
 
 @router.post("/jobs/{task_id}/studied")

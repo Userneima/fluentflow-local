@@ -1,3 +1,4 @@
+import {folderItems} from './agent-tasks-folder.jsx';
 // One record on the records page: its title, facts, progress, failure and
 // resume lines, cut-file notice and processing report. Memoised on what it
 // shows, so a 5-second poll that did not change a row does not render it.
@@ -59,7 +60,7 @@ const OUTCOME_PILL_CLASS = {
 };
 
 // Keep actionable states visible. Only finished notes get a compact reading row.
-const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, problemTaskId, onCancel, onChatUse, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onProblemDismiss, onRetry, onResume, onStop}) => {
+const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, problemTaskId, onCancel, onChatUse, onManage, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onProblemDismiss, onRetry, onResume, onStop}) => {
     const zh = lang === 'zh';
     const taskId = taskIdForJob(job);
     const highlightRef = useRef(null);
@@ -126,6 +127,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // click from the right side, in the slot 置顶 has elsewhere (2026-12-11).
     const quickDelete = problemOpen && deletable && !pinned;
     const menuItems = [
+        ...folderItems(job, lang, onManage),
         cancellableLive ? {label: zh ? '取消任务' : 'Cancel task', disabled: cancellingTaskId === taskId, onClick: () => onCancel(job)} : null,
         stoppable ? {label: zh ? '停下这一步' : 'Stop this step', disabled: stoppingTaskId === taskId, onClick: () => onStop(job)} : null,
         // Step-by-step state and the failure diagnosis of this one task.
@@ -169,7 +171,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
         ? readPlaybackPosition(playbackPositionKey(taskId), cutDuration || result.audio_duration_seconds, duration)
         : 0;
     const noteTitle = canRead && String(result.note_title || '').trim();
-    const heading = noteTitle || displayTitle;
+    const heading = job.metadata?.record_name || noteTitle || displayTitle;
     const readButton = canRead ? (
         <button type="button" disabled={opening} onClick={() => onOpenResult(job, {readNote: true})} className={`${button(pinned ? 'primary' : 'quiet', 'sm')} min-w-24`}>
             <BookOpen className="size-4"/>
@@ -209,7 +211,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                                     {heading}
                                 </button>
                             ) : (
-                                <span className="line-clamp-2 break-words">{displayTitle}</span>
+                                <span className="line-clamp-2 break-words">{heading}</span>
                             )}
                         </h2>
                         {canRead ? (
@@ -439,7 +441,7 @@ const cardRenderKey = (job) => {
         // off changes them without moving the row's time (2026-12-04, B1).
         debreath.survey?.to_judge, debreath.survey?.has_report, !!debreath.survey?.report,
         meta.video_source_url, meta.video_source_input_preview,
-        meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.problem_dismissed_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
+        meta.record_name, result.output_folder?.path, meta.display_title, meta.pinned_at, meta.studied?.at, meta.chat_use_at, meta.problem_dismissed_at, meta.queue_position, meta.queue_total, meta.queue_provisional,
         meta.queue_wait?.waiting_for, meta.queue_wait?.since,
         meta.video_source_progress?.message, meta.video_source_progress?.loaded_bytes,
         meta.video_source_progress?.total_bytes, meta.video_source_progress?.percent,

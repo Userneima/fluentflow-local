@@ -120,7 +120,7 @@ const Editor = () => {
     const study = useTaskStudied({activeTaskId, tasks, markStudied, writeReviewNote, getJob, ingestJobs, saving: noteDraft.summaryUnsaved, lang});
     const summaryFailureHint = summaryFailureNextStep(result, lang);
     const resultTitle = resultDisplayTitle(result, {name: t('edit.title')});
-    const rawEditorTitle = resultTitle || result?.filename || t('edit.title');
+    const rawEditorTitle = tasks?.find((item) => item.task_id === activeTaskId)?.metadata?.record_name || resultTitle || result?.filename || t('edit.title');
     const playingCutVersion = !matchedLocalSourceFile && playbackMediaChoice(result)?.isCut === true;
     // What already happened to this recording, for the one line under the title.
     // Gated on the same condition as the badge above: the bar's sentence is about

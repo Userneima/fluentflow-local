@@ -96,6 +96,25 @@ def _delete_one(task_id: str, confirm: bool, api_base: str | None, client_id: st
 
 
 @tool(
+    description=("Set aside a failed task after the user says to skip it (不管了). "
+                 "Check list_tasks with problem=true first. This hides its problem, never deletes "
+                 "or marks a note studied. Use dismissed=false to put it back."),
+    input_schema={
+        "type": "object",
+        "properties": {"task_id": {"type": "string"}, "dismissed": {"type": "boolean", "default": True}},
+        "required": ["task_id"],
+    },
+)
+def dismiss_problem(
+    task_id: str, dismissed: bool = True, api_base: str | None = None, client_id: str | None = None,
+) -> dict[str, Any]:
+    return core._agent_request(
+        "POST", f"/agent/v1/tasks/{task_id}/problem-dismissed",
+        api_base=api_base, client_id=client_id, payload={"dismissed": dismissed},
+    )
+
+
+@tool(
     description=("Pin a record to the top of the records list (置顶), or take the pin back with "
         "pinned=false. The pinned ones read 正在学 on the page and sit under the live tasks; the order is "
         "the page's own. Marking a note 学完了 (mark_studied) takes its pin away by itself, so do not pin "

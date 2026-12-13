@@ -6,8 +6,8 @@ import {jobDisplayTitle, isPinnedJob, isStudiedJob, studiedOf} from '../app/shar
 import {isLiveTask, isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob, isTranscriptOnlyJob} from '../lib/taskState.js';
 import {jobsFromCurrentJob, mergeJobs, sourceKindOf, taskIdForJob} from './agent-tasks-jobs.js';
 
-const matchesSearch = (job, lang, needle) => [
-    jobDisplayTitle(job, lang), job.source_filename, job.result?.note_title,
+export const matchesSearch = (job, lang, needle) => [
+    jobDisplayTitle(job, lang), job.metadata?.record_name, job.source_filename, job.result?.note_title,
     (job.result?.summary_preview || job.result?.summary_markdown || '').slice(0, 240),
 ].some((part) => String(part || '').toLowerCase().includes(needle));
 
@@ -60,7 +60,7 @@ export const LONG_MIN_SECONDS = 60 * 60;
 // audio_duration_seconds; the cut plan keeps the original's (2026-12-04, B6).
 export const durationSecondsOf = (job) => (
     Number(job?.result?.debreath?.plan?.source_duration_seconds || job?.result?.audio_duration_seconds
-        || job?.metadata?.duration_seconds || 0) || 0
+        || job?.source_duration_seconds || job?.metadata?.duration_seconds || 0) || 0
 );
 
 export const LENGTH_FILTERS = [
@@ -245,7 +245,7 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
         return quietTasks.filter((job) => matchesSearch(job, lang, needle));
     }, [quietTasks, query, lang]);
     return {
-        queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
+        mainJobs, queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, pinnedStartTaskId, restStartTaskId, courseStarts,
         queuedCount, runningCount,
         source, setSource, length, setLength, sourceChoices, lengthChoices,

@@ -155,7 +155,7 @@ const ToolbarButton = ({className = 'inline-flex', disabled = false, icon, label
 // A note written with Windows line ends keeps them; any other note uses \n.
 const lineSeparatorFor = (text) => (text.includes('\r\n') ? '\r\n' : undefined);
 
-const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChange, taskId = '', apiBase = '', follow = null, viewMode = 'preview'}) => {
+const NoteEditor = ({readOnly = false, lang = 'zh', markdown: source = '', onChange, onEditingChange, taskId = '', apiBase = '', follow = null, viewMode = 'preview'}) => {
     const hostRef = useRef(null);
     const viewRef = useRef(null);
     // The reader's own place in the note (noteReadingPlace.js): the place this
@@ -230,7 +230,8 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
         taskId,
         apiBase,
         lang,
-        onCropImage: (request) => cropRequestRef.current?.(request),
+        readOnly,
+        onCropImage: readOnly ? undefined : (request) => cropRequestRef.current?.(request),
         onViewImage: (request) => viewRequestRef.current?.(request),
         onCellEditing: (open) => {
             cellOpenRef.current = open;
@@ -267,12 +268,16 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
     useEffect(() => {
         const extensions = (text) => [
             ...(lineSeparatorFor(text) ? [EditorState.lineSeparator.of(lineSeparatorFor(text))] : []),
-            history(),
+            ...(readOnly ? [
+                EditorState.readOnly.of(true), EditorView.editable.of(false),
+                EditorState.changeFilter.of(() => false),
+            ] : [history()]),
             markdown(),
             keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
             EditorView.lineWrapping,
             EditorView.contentAttributes.of({
                 'aria-label': lang === 'zh' ? '笔记正文' : 'Note body',
+                ...(readOnly ? {tabindex: '0', 'aria-readonly': 'true'} : {}),
                 spellcheck: 'false',
             }),
             EditorView.updateListener.of((update) => {
@@ -420,7 +425,6 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
 
     useEffect(() => {
         pushFollow(viewRef.current);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [follow?.rows, follow?.activeKey, follow?.alsoKeys]);
 
     useEffect(() => {
@@ -470,7 +474,7 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
 
     return (
         <div className="@container flex min-h-0 flex-1 flex-col">
-            <div data-testid="note-toolbar" className="flex shrink-0 flex-nowrap items-center gap-1.5 border-b border-outline-variant bg-surface-container-low px-4 py-2">
+            {!readOnly && <div data-testid="note-toolbar" className="flex shrink-0 flex-nowrap items-center gap-1.5 border-b border-outline-variant bg-surface-container-low px-4 py-2">
                 <SelectField
                     id="note-line-style"
                     label={labels.style}
@@ -494,7 +498,7 @@ const NoteEditor = ({lang = 'zh', markdown: source = '', onChange, onEditingChan
                 {/* A narrow pane keeps the formatting buttons on one row; undo and redo stay on Ctrl+Z and Ctrl+Shift+Z there. */}
                 <ToolbarButton className="hidden @[25rem]:inline-flex" disabled={cellOpen || !toolbar.canUndo} icon="undo" label={labels.undo} onClick={() => run((view) => { undo(view); view.focus(); })}/>
                 <ToolbarButton className="hidden @[25rem]:inline-flex" disabled={cellOpen || !toolbar.canRedo} icon="redo" label={labels.redo} onClick={() => run((view) => { redo(view); view.focus(); })}/>
-            </div>
+            </div>}
             <div ref={hostRef} data-testid="note-editor" className="min-h-0 flex-1"/>
             {crop ? (
                 <NoteImageCropDialog

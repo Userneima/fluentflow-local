@@ -155,3 +155,38 @@ it('finds a pinned note by title, file and opening, and combines notes with unfi
         expect(titles()).toEqual(value === '尾部' ? [] : ['网络课程']);
     }
 });
+
+describe('learning library', () => {
+    const lesson = (id, seconds, metadata = {}) => {
+        const job = withNote(id, '2026-11-03T10:00:00Z');
+        return {...job, study_course: 'Course', metadata: {...job.metadata, ...metadata},
+            result: {...job.result, audio_duration_seconds: 100, debreath: {plan: {source_duration_seconds: seconds}}}};
+    };
+    it('opens long lessons first, uses the original duration and remembers the short queue', () => {
+        tasks = [lesson('long', 901), lesson('clip', 900), failedClip('failed', '2026-11-03T10:00:00Z')];
+        const show = () => render(<MemoryRouter><AgentTasks learning/></MemoryRouter>);
+        show();
+        expect(titles()).toEqual(['录像 long']);
+        fireEvent.click(screen.getByRole('button', {name: /短视频/}));
+        expect(titles()).toEqual(['录像 clip']);
+        cleanup();
+        show();
+        expect(titles()).toEqual(['录像 clip']);
+        fireEvent.click(screen.getByRole('button', {name: /全部记录/}));
+        expect(screen.getByText(/失败或取消/)).toBeTruthy();
+    });
+    it('counts pinned lessons once and excludes skipped or studied clips from navigation', async () => {
+        const {learningLists, adjacentId} = await import('./agent-tasks-learning.js');
+        const jobs = [lesson('first', 900), lesson('skipped', 300, {study_skipped: true}),
+            lesson('second', 10), lesson('pin', 901, {pinned_at: '2026-11-03T10:00:00Z'}),
+            lesson('done', 902, {studied: {at: '2026-11-03T10:00:00Z', course: 'Course'}})];
+        const lists = learningLists(jobs, 'zh', 'course');
+        expect(lists.courses.get('Course')).toMatchObject({total: 2, done: 1, jobs: []});
+        expect(lists.pinned).toEqual([jobs[3]]);
+        expect(lists.skipped).toEqual([jobs[1]]);
+        expect(lists.studied.ordered).toEqual([jobs[4]]);
+        expect(adjacentId(lists.short, 'first', 1)).toBe('second');
+        expect(adjacentId(lists.short, 'first', -1)).toBe('');
+        expect(adjacentId(lists.short, 'second', -1)).toBe('first');
+    });
+});

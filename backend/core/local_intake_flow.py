@@ -171,8 +171,8 @@ def _settled(
 
 def _compress_beside(path: Path, watch: TaskWatch, task_id: str, *, phase: str = "") -> dict[str, Any]:
     try:
-        folder, suffix = output_folder.place(task_id, path)
-        target = folder / output_folder.file_name(path, output_folder.COMPRESSED_LABEL, suffix, ".mp4")
+        target = output_folder.media_target(task_id, path, output_folder.COMPRESSED_LABEL, ".mp4")
+        folder = target.parent
     except (OSError, output_folder.OutputFolderError) as exc:
         logger.warning("no output folder for %s, compressing beside it: %s", path, exc)
         folder, target = None, None

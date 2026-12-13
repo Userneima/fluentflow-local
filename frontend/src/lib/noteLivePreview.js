@@ -143,7 +143,7 @@ class ImageWidget extends WidgetType {
         // Pressing the picture does not put the caret in the note either: the
         // editor would then show that line's markdown under the pointer.
         figure.addEventListener('mousedown', (event) => event.preventDefault());
-        if (this.cropEnabled) {
+        if (this.cropEnabled && !this.context.readOnly) {
             const crop = document.createElement('button');
             crop.type = 'button';
             crop.className = `${button('secondary', 'sm')} cm-ob-image-crop`;
@@ -436,6 +436,7 @@ class TableWidget extends WidgetType {
             let justOpened = false;
             const cell = document.createElement(tag);
             cell.innerHTML = renderInlineHtml(text);
+            if (this.context.readOnly) return cell;
             cell.contentEditable = 'true';
             cell.spellcheck = false;
             cell.dataset.row = String(r);

@@ -706,3 +706,113 @@ def test_a_symlink_with_that_name_is_not_written_through(tmp_path, pdfs):
     output_folder.sync(task)
 
     assert elsewhere.read_text(encoding="utf-8") == "http://127.0.0.1:8000/editor?task=别的任务\n"
+
+
+def test_manage_folder_without_original_and_reconnect(tmp_path, pdfs):
+    from backend.core import record_folder
+    source = _recording(tmp_path)
+    task = _task(source, "test note")
+    folder = Path(output_folder.sync(task)["path"])
+    source.unlink()
+    (folder / "week-8_去气口.mp4").write_bytes(b"media")
+    (folder / "personal.txt").write_text("unchanged")
+    record_folder.change(task, None, name="New")
+    new = folder.with_name("New")
+    assert (new / "New_去气口.mp4").read_bytes() == b"media"
+    assert (new / "personal.txt").read_text() == "unchanged"
+    assert (new / "过程文件/New.srt").exists()
+    assert (new / "New_笔记.pdf").is_file()
+    assert not folder.exists()
+    moved = tmp_path / "Moved"
+    new.rename(moved)
+    record_folder.change(task, None, selected=moved)
+    assert output_folder.sync(task)["md_path"] == str(moved / "New_笔记.md")
+    assert not (moved / "week-8_笔记.md").exists()
+    record_folder.change(task, None, name="week-8")
+    assert (tmp_path / "week-8/week-8_笔记.md").is_file()
+
+
+def test_manage_folder_conflict_and_rollback(tmp_path, pdfs, monkeypatch):
+    from backend.core import record_folder
+    task = _task(_recording(tmp_path), "text")
+    folder = Path(output_folder.sync(task)["path"])
+    conflict = folder / "New_笔记.md"
+    conflict.write_text("private")
+    with pytest.raises(output_folder.OutputFolderError):
+        record_folder.change(task, None, name="New")
+    assert conflict.read_text() == "private"
+    for name in ("..", "bad/name", " "):
+        with pytest.raises(output_folder.OutputFolderError):
+            record_folder.change(task, None, name=name)
+    with pytest.raises(output_folder.OutputFolderError):
+        record_folder.change(task, None, selected=tmp_path)
+    monkeypatch.setattr(job_store, "save_folder_location", lambda *_: False)
+    with pytest.raises(output_folder.OutputFolderError):
+        record_folder.change(task, None, name="Other")
+    assert (folder / "week-8_笔记.md").is_file()
+    assert not (folder.parent / "Other").exists()
+
+
+def test_renaming_link_keeps_original_name_and_checks_missing_video_target(tmp_path, pdfs, monkeypatch):
+    from backend.core import record_folder
+    monkeypatch.setenv(output_folder.LINK_ROOT_ENV, str(tmp_path / "Links"))
+    task = _link_task("Old", note="notes")
+    folder = Path(output_folder.sync(task)["path"])
+    (folder / "New_去气口.mp4").write_bytes(b"user")
+    with pytest.raises(output_folder.OutputFolderError):
+        record_folder.change(task, None, name="New")
+    record_folder.change(task, None, name="Renamed")
+    new = folder.with_name("Renamed")
+    assert (new / "New_去气口.mp4").read_bytes() == b"user"
+    assert output_folder.sync(task)["md_path"] == str(new / "Renamed_笔记.md")
+    assert (new / "Old.mp4").exists() and not (new / "Renamed.mp4").exists()
+    (new / "Old.mp4").unlink()
+    moved = tmp_path / "another"
+    new.rename(moved)
+    record_folder.change(task, None, selected=moved)
+    assert output_folder.sync(task)["md_path"] == str(moved / "Renamed_笔记.md")
+    assert not (moved / "Old.mp4").exists()
+
+
+def test_renaming_keeps_history_and_review_discoverable(tmp_path, pdfs):
+    from backend.core import note_versions, record_folder, review_note
+    task = _task(_recording(tmp_path), "note")
+    md = Path(output_folder.sync(task)["md_path"])
+    note_versions.keep(md, "before edit", note_versions.LOCAL)
+    review_note.review_path_for(md).write_text("review")
+    record_folder.change(task, None, name="Updated")
+    updated = Path(output_folder.sync(task)["md_path"])
+    assert [p.read_text() for p in note_versions.versions(updated)] == ["before edit"]
+    assert review_note.review_path_for(updated).read_text() == "review"
+
+
+def test_rename_repoints_both_compression_records_and_future_writes(tmp_path, pdfs):
+    from backend.core import record_folder
+    source = _recording(tmp_path)
+    task = _task(source, "note")
+    folder = Path(output_folder.sync(task)["path"])
+    compressed = folder / "week-8_压缩.mp4"
+    compressed.write_bytes(b"compressed")
+    state = {"compressed_path": str(compressed), "compressed_name": compressed.name, "output_folder": str(folder)}
+    job_store.update_job_result(task, {**job_store.get_job(task)["result"], "compressed_copy": state, "debreath": state})
+    record_folder.change(task, None, name="New")
+    target = output_folder.media_target(task, source, output_folder.COMPRESSED_LABEL, ".mp4")
+    assert target == folder.with_name("New") / "New_压缩.mp4"
+    assert target.read_bytes() == b"compressed"
+    for field in ("debreath", "compressed_copy"):
+        saved = job_store.get_job(task)["result"][field]
+        assert saved["compressed_path"] == str(target)
+        assert saved["compressed_name"] == target.name
+        assert saved["output_folder"] == str(target.parent)
+
+
+def test_sorting_link_folder_does_not_recreate_deleted_video(tmp_path, pdfs, monkeypatch):
+    monkeypatch.setenv(output_folder.LINK_ROOT_ENV, str(tmp_path / "Links"))
+    task = _link_task("Lesson", note="notes")
+    folder = Path(output_folder.sync(task)["path"])
+    (folder / "Lesson.mp4").unlink()
+    moved = folder.parent / "Course" / folder.name
+    moved.parent.mkdir()
+    folder.rename(moved)
+    assert output_folder.sync(task)["md_path"] == str(moved / "Lesson_笔记.md")
+    assert not (moved / "Lesson.mp4").exists()

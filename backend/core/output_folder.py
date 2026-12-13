@@ -172,6 +172,12 @@ def _link_original(task_id: str, job: dict[str, Any]) -> Path | None:
 
     downloaded = find_source_file(task_id)
     metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    known = ((job.get("result") or {}).get(RESULT_KEY) or {}).get("path")
+    kept_path = metadata.get("kept_original_path")
+    if known and kept_path and _owner(Path(known)) == task_id:
+        # The folder was already filled. A user may have removed the original;
+        # never recreate it or change its name just to refresh the note.
+        return Path(known) / Path(kept_path).name
     if downloaded is None:
         # FluentFlow's own copy was cleaned up; the one in the folder stays,
         # also when the folder was sorted into a topic folder since.
@@ -183,7 +189,7 @@ def _link_original(task_id: str, job: dict[str, Any]) -> Path | None:
             return None
         name = Path(recorded).name
         moved = next((child / name for child in _link_folders(link_root())
-                      if _owner(child) == task_id and (child / name).is_file()), None)
+                      if _owner(child) == task_id), None)
         if moved is not None:
             job_store.upsert_job(
                 task_id=task_id, status=str(job.get("status") or "completed"),
@@ -212,8 +218,8 @@ def _link_original(task_id: str, job: dict[str, Any]) -> Path | None:
             raise OutputFolderError(f"「{stem}」开头的文件夹太多了，先清理一下：{root}")
         folder.mkdir()
         _add_owner(folder, task_id, "")
-    original = folder / f"{folder.name}{downloaded.suffix.lower()}"
-    if not original.exists():
+    original = folder / (Path(kept_path).name if kept_path else f"{folder.name}{downloaded.suffix.lower()}")
+    if not kept_path and not original.exists():
         _link_or_copy(downloaded, original)
     if str(metadata.get("kept_original_path") or "") != str(original):
         job_store.upsert_job(
@@ -473,14 +479,24 @@ def _link_or_copy(src: Path, target: Path) -> str:
     return "copy"
 
 
+def _output_stem(task_id: str, source: Path) -> str:
+    metadata = (job_store.get_job(task_id) or {}).get("metadata") or {}
+    return metadata.get("record_name") or _stem(source)
+
+
+def media_target(task_id: str, source: Path, label: str, extension: str) -> Path:
+    folder, suffix = _folder_for(task_id, source)
+    return folder / f"{_output_stem(task_id, source)}_{label}{suffix}{extension}"
+
+
 def deliver_media(task_id: str, source: Path, media: Path, label: str) -> dict[str, Any]:
     """Put a finished video (the cut, or the compressed copy) in the task's folder.
 
     Returns the fields the cut state has always carried (``delivered_path`` and
     so on) plus where the folder is."""
     try:
-        folder, suffix = _folder_for(task_id, source)
-        target = folder / file_name(source, label, suffix, media.suffix.lower() or ".mp4")
+        target = media_target(task_id, source, label, media.suffix.lower() or ".mp4")
+        folder = target.parent
         how = _link_or_copy(media, target)
     except (OSError, OutputFolderError) as exc:
         logger.warning("could not put %s in the output folder for %s: %s", media, source, exc)
@@ -675,7 +691,7 @@ def _sync_files(task_id: str, source: Path, result: dict[str, Any], note_changed
     folder, suffix = _folder_for(task_id, source)
     process = folder / PROCESS_DIRNAME
     process.mkdir(exist_ok=True)
-    stem = _stem(source)
+    stem = _output_stem(task_id, source)
     artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {}
 
     previous_record = result.get(RESULT_KEY) if isinstance(result.get(RESULT_KEY), dict) else {}

@@ -311,9 +311,9 @@ def list_agent_tasks(
         if problem is not None and bool(entry.get("open")) != bool(problem):
             continue
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        title = str(result.get("display_title") or result.get("filename") or job.get("source_filename") or "")
+        title = str((job.get("metadata") or {}).get("record_name") or result.get("display_title") or result.get("filename") or job.get("source_filename") or "")
         note_title = job_store.note_title_of(result)
-        haystack = " ".join([title, note_title, str(job.get("source_filename") or "")]).lower()
+        haystack = " ".join([title, note_title, str(result.get("display_title") or ""), str(job.get("source_filename") or "")]).lower()
         if needle and needle not in haystack:
             continue
         matched.append((job, title, note_title))

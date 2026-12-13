@@ -1,6 +1,10 @@
 // The records page's filter bar (filters, live counts, title search) and the
 // list under it (loading, empty and no-match states, the cards).
-import {Fragment} from 'react';
+import {isOpenProblemRecord, normalizeTaskState, TASK_STATE_FAILED, TASK_STATE_CANCELLED, markBackendJob} from '../lib/taskState.js';
+import {useApi} from '../app/shared.jsx';
+import {useApp} from '../app/AppContext.jsx';
+import {taskStateRow} from '../lib/jobMappers.js';
+import {Fragment, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ChevronDown, ChevronRight, History, LoaderCircle, Plus, Search} from 'lucide-react';
 import {button, chip, linkButton} from '../lib/ui.js';
@@ -115,7 +119,63 @@ const QuietGroup = ({testId, label, hint, open, setOpen, jobs, lang, queueAheadN
     </div>
 );
 
-export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, pinnedStartTaskId, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}, quietJobs = [], quietOpen = false, setQuietOpen = () => {}}) => (
+const failed = (job) => [TASK_STATE_FAILED, TASK_STATE_CANCELLED].includes(normalizeTaskState(job));
+
+function FailureGroup({jobs, lang, confirm, render}) {
+    const zh = lang === 'zh';
+    const {markProblemDismissed} = useApi();
+    const {ingestJobs} = useApp();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const open = jobs.filter(isOpenProblemRecord);
+    const dismiss = async () => {
+        if (!await confirm({title: zh ? `忽略这 ${open.length} 条失败或取消的任务？` : `Dismiss ${open.length} tasks?`, message: zh ? '保留记录和文件，可从更多菜单放回「有问题」。' : 'Records and files are kept.', confirmLabel: zh ? '忽略' : 'Dismiss', tone: 'primary'})) return;
+        setBusy(true); setError('');
+        try {
+            for (const job of open) {
+                const updated = await markProblemDismissed(taskIdForJob(job), true);
+                ingestJobs([taskStateRow(markBackendJob(updated))]);
+            }
+        } catch (err) { setError(err.message); }
+        finally { setBusy(false); }
+    };
+    return <details className="space-y-2">
+        <summary className="cursor-pointer py-3 text-[13px] font-semibold">{zh ? '失败或取消' : 'Failed or cancelled'} {jobs.length}</summary>
+        {!!open.length && <button type="button" className={button('secondary','sm')} disabled={busy} onClick={dismiss}>{zh ? '批量忽略' : 'Dismiss all'} {open.length}</button>}
+        {error && <p role="alert">{error}</p>}
+        {jobs.map(render)}
+    </details>;
+}
+
+export const RecordsList = ({confirm, foldFailures, lang, loading, displayJobs, visibleJobs, queueUploadJob, pinnedStartTaskId, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}, quietJobs = [], quietOpen = false, setQuietOpen = () => {}}) => {
+    const hidden = foldFailures ? visibleJobs.filter(failed) : [];
+    const render = (job) => (
+            <Fragment key={taskIdForJob(job)}>
+            {pinnedStartTaskId && pinnedStartTaskId === taskIdForJob(job) ? (
+                <h2 className="px-1 text-[16px] font-bold text-[#111111] dark:text-white">{lang === 'zh' ? '正在学' : 'Learning'}</h2>
+            ) : null}
+            {restStartTaskId && restStartTaskId === taskIdForJob(job) ? (
+                <p data-testid="records-after-pinned" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
+                    {lang === 'zh' ? '其余记录' : 'Other records'}
+                </p>
+            ) : null}
+            {courseStarts?.has(taskIdForJob(job)) ? (
+                <p data-testid="records-course" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
+                    {courseStarts.get(taskIdForJob(job))}
+                </p>
+            ) : null}
+            <AgentTaskCard
+                job={job}
+                lang={lang}
+                aheadName={queueAheadName(job)}
+                retryError={retryError?.taskId === taskIdForJob(job) ? retryError.message : ''}
+                highlighted={!!highlightTaskId && highlightTaskId === taskIdForJob(job)}
+                {...busy}
+                {...cardHandlers}
+            />
+            </Fragment>
+    );
+    return (
     <section className="space-y-2">
         {loading && !displayJobs.length && !queueUploadJob && (
             <div className="flex h-48 items-center justify-center rounded-[16px] border border-[#e4e0e0] bg-white text-sm font-semibold text-[#676970] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
@@ -145,32 +205,8 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
                 {lang === 'zh' ? '没有符合的记录。' : 'No matching records.'}
             </p>
         )}
-        {visibleJobs.map((job) => (
-            <Fragment key={taskIdForJob(job)}>
-            {pinnedStartTaskId && pinnedStartTaskId === taskIdForJob(job) ? (
-                <h2 className="px-1 text-[16px] font-bold text-[#111111] dark:text-white">{lang === 'zh' ? '正在学' : 'Learning'}</h2>
-            ) : null}
-            {restStartTaskId && restStartTaskId === taskIdForJob(job) ? (
-                <p data-testid="records-after-pinned" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
-                    {lang === 'zh' ? '其余记录' : 'Other records'}
-                </p>
-            ) : null}
-            {courseStarts?.has(taskIdForJob(job)) ? (
-                <p data-testid="records-course" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
-                    {courseStarts.get(taskIdForJob(job))}
-                </p>
-            ) : null}
-            <AgentTaskCard
-                job={job}
-                lang={lang}
-                aheadName={queueAheadName(job)}
-                retryError={retryError?.taskId === taskIdForJob(job) ? retryError.message : ''}
-                highlighted={!!highlightTaskId && highlightTaskId === taskIdForJob(job)}
-                {...busy}
-                {...cardHandlers}
-            />
-            </Fragment>
-        ))}
+        {(hidden.length ? visibleJobs.filter((job) => !failed(job)) : visibleJobs).map(render)}
+        {!!hidden.length && <FailureGroup jobs={hidden} lang={lang} confirm={confirm} render={render}/>}
         {/* Clips the user only wanted read in the conversation, and tasks that
             only produce a transcript or a download: out of every filter and
             count above, kept here so nothing is lost. */}
@@ -208,3 +244,4 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
         ) : null}
     </section>
 );
+};

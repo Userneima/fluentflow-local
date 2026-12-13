@@ -591,3 +591,24 @@ def test_a_running_task_ranks_above_a_pinned_one(client):
     finally:
         job_store.upsert_job(task_id=running, status="completed", client_id=LOCAL_OWNER_ID)
     assert listed == [running, pinned]
+
+
+def test_agent_can_set_aside_and_restore_a_failed_record(client, monkeypatch):
+    task_id = _task(title="Failed", status="failed")
+    url = f"/agent/v1/tasks/{task_id}/problem-dismissed"
+    assert client.post(url, headers=_HEADERS, json={"dismissed": "yes"}).status_code == 422
+    for value in (True, False):
+        reply = client.post(url, headers=_HEADERS, json={"dismissed": value})
+        assert reply.json()["dismissed"] is value
+        row = job_store.get_job(task_id)
+        assert bool(job_store.problem_dismissed_at_of(row)) is value
+        assert row["status"] == "failed"
+    monkeypatch.setattr(core, "_agent_request", lambda method, path, **kw: (method, path, kw["payload"]))
+    assert mcp.dismiss_problem(task_id) == ("POST", url, {"dismissed": True})
+
+
+def test_renamed_record_is_found_under_both_titles(client):
+    task = _task(title="original file", metadata={"record_name": "renamed lesson"}, result=_note())
+    for query in ("original file", "renamed lesson"):
+        rows = client.get("/agent/v1/tasks", headers=_HEADERS, params={"query": query}).json()["tasks"]
+        assert next(row for row in rows if row["task_id"] == task)["title"] == "renamed lesson"

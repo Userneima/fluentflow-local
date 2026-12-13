@@ -113,6 +113,17 @@ def delete_agent_task(request: Request, task_id: str, payload: Optional[dict[str
         raise exc.as_http(agent=True) from exc
 
 
+@router.post("/tasks/{task_id}/problem-dismissed")
+def dismiss_problem(request: Request, task_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        job = task_actions.mark_problem_dismissed(
+            task_id, payload.get("dismissed"), common._local_client_scope(request),
+        )
+    except task_actions.Refused as exc:
+        raise exc.as_http(agent=True) from exc
+    return {"ok": True, "task_id": task_id, "dismissed": bool(job_store.problem_dismissed_at_of(job))}
+
+
 @router.post("/tasks/{task_id}/pin")
 def pin_agent_task(request: Request, task_id: str, payload: Optional[dict[str, Any]] = Body(None)) -> dict[str, Any]:
     """Pin the task to the top of the records list, or unpin it

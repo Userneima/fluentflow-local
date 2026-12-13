@@ -108,7 +108,8 @@ def job_title(job: dict[str, Any], result: dict[str, Any], metadata: dict[str, A
     package and anything that has to name a task (a refusal included)."""
     video_source = _video_source(metadata)
     return (
-        _text(result.get("display_title"))
+        _text(metadata.get("record_name"))
+        or _text(result.get("display_title"))
         or _text(metadata.get("display_title"))
         or _text(video_source.get("display_title"))
         or display_title_for_user(

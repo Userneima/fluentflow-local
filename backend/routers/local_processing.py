@@ -32,6 +32,8 @@ from backend.core import (
     local_file_chooser,
     local_folder_intake,
     open_folder,
+    output_folder,
+    record_folder,
 )
 from backend.core.local_job_runtime import JOB_EVENTS
 from backend.core.local_limits_config import (
@@ -479,6 +481,28 @@ def locate_dropped_media(request: Request, payload: dict = Body(None)) -> dict:
         "folder": str(resolved.parent),
         "name": resolved.name,
     }
+
+
+@router.post("/jobs/{task_id}/output-folder/manage")
+def manage_task_folder(task_id: str, request: Request, payload: dict = Body(...)) -> dict:
+    if not request_is_localhost(request):
+        raise HTTPException(status_code=403, detail="只有本机能整理产出文件夹。")
+    client = local_client_scope(request)
+    if not get_job(task_id, client_id=client):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    try:
+        if payload.get("locate") is True:
+            picked = local_file_chooser.choose_media_folder(prompt="选择这条记录的产出文件夹", start_in=None)
+            if picked.cancelled or not picked.paths:
+                return {"cancelled": True}
+            record_folder.change(task_id, client, selected=Path(picked.paths[0]))
+        elif isinstance(payload.get("name"), str):
+            record_folder.change(task_id, client, name=payload["name"])
+        else:
+            raise HTTPException(status_code=422, detail="需要新名称。")
+    except (OSError, output_folder.OutputFolderError, local_file_chooser.FileChooserError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True}
 
 
 @router.post("/jobs/{task_id}/output-folder/open")

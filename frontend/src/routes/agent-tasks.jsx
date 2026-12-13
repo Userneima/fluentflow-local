@@ -1,4 +1,6 @@
-import {useEffect} from 'react';
+import Library from './agent-tasks-library.jsx';
+import {FolderDialog} from './agent-tasks-folder.jsx';
+import {useEffect, useState} from 'react';
 import {useLocation, useNavigate} from 'react-router-dom';
 import {useConfirm} from '../components/ConfirmDialog.jsx';
 import {useI18n} from '../app/shared.jsx';
@@ -27,7 +29,8 @@ import {RecordsToolbar, RecordsList} from './agent-tasks-records.jsx';
 // list (its filter follows a highlighted task), polling, then the seeded job
 // and the queue-submit error and address cleanup below. useTaskActions has no
 // effects and comes after polling because it needs loadJobs and setError.
-const AgentTasks = () => {
+const AgentTasks = ({learning = false}) => {
+    const [folder, manage] = useState(null);
     const {lang, t} = useI18n();
     const [confirm, confirmDialog] = useConfirm();
     // Read the shared task list + mutations from AppProvider; this page no
@@ -39,7 +42,7 @@ const AgentTasks = () => {
     const seededJob = location.state?.job && typeof location.state.job === 'object' ? location.state.job : null;
     const {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice} = useNavigationNotices(location);
     const {
-        queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
+        mainJobs, queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, pinnedStartTaskId, restStartTaskId, courseStarts,
         queuedCount, runningCount, chatUseJobs, chatUseOpen, setChatUseOpen,
         source, setSource, length, setLength, sourceChoices, lengthChoices,
@@ -69,6 +72,52 @@ const AgentTasks = () => {
     }, [location.state?.queueSubmitError, location.state?.queueSubmittedAt, navigate]);
 
     const {busy, retryError, cancelPendingUpload, cardHandlers} = useTaskActions({confirm, t, lang, navigate, loadJobs, setError});
+
+    const records = (
+        <>
+            <RecordsToolbar
+                lang={lang}
+                loading={loading}
+                filter={filter}
+                setFilter={setFilter}
+                filterCounts={filterCounts}
+                runningCount={runningCount}
+                queuedCount={queuedCount}
+                query={query}
+                setQuery={setQuery}
+                source={source}
+                setSource={setSource}
+                length={length}
+                setLength={setLength}
+                sourceChoices={sourceChoices}
+                lengthChoices={lengthChoices}
+            />
+            <RecordsList
+                lang={lang}
+                loading={loading}
+                displayJobs={displayJobs}
+                visibleJobs={visibleJobs}
+                queueUploadJob={queueUploadJob}
+                pinnedStartTaskId={pinnedStartTaskId}
+                restStartTaskId={restStartTaskId}
+                courseStarts={courseStarts}
+                queueAheadName={queueAheadName}
+                retryError={retryError}
+                highlightTaskId={highlightTaskId}
+                busy={busy}
+                cardHandlers={{...cardHandlers, onManage: manage}}
+                foldFailures={learning && filter === 'all' && !highlightTaskId && !query.trim()}
+                confirm={confirm}
+                chatUseJobs={chatUseJobs}
+                chatUseOpen={chatUseOpen}
+                setChatUseOpen={setChatUseOpen}
+                quietJobs={quietJobs}
+                quietOpen={quietOpen}
+                setQuietOpen={setQuietOpen}
+            />
+            <LarkExportList exports={larkExports} lang={lang}/>
+        </>
+    );
 
     return (
         <main className="ml-[var(--sidebar-offset)] h-dvh flex-1 overflow-y-auto bg-[#f8f7fb] px-6 py-5 max-[539px]:px-3 text-[#111111] transition-[margin] duration-200 ease-out hide-scrollbar dark:bg-[#101010] dark:text-white/[0.92] lg:px-10">
@@ -100,50 +149,14 @@ const AgentTasks = () => {
 
                 {queueUploadJob ? <QueueUploadBanner upload={queueUploadJob} lang={lang} onCancel={cancelPendingUpload}/> : null}
 
-                {/* One line instead of three tiles: the count of records only
-                    once the full list is in (it used to climb from the cached 100
-                    to the real total), and what is running only when something is. */}
-                <RecordsToolbar
-                    lang={lang}
-                    loading={loading}
-                    filter={filter}
-                    setFilter={setFilter}
-                    filterCounts={filterCounts}
-                    runningCount={runningCount}
-                    queuedCount={queuedCount}
-                    query={query}
-                    setQuery={setQuery}
-                    source={source}
-                    setSource={setSource}
-                    length={length}
-                    setLength={setLength}
-                    sourceChoices={sourceChoices}
-                    lengthChoices={lengthChoices}
-                />
-
-                <RecordsList
-                    lang={lang}
-                    loading={loading}
-                    displayJobs={displayJobs}
-                    visibleJobs={visibleJobs}
-                    queueUploadJob={queueUploadJob}
-                    pinnedStartTaskId={pinnedStartTaskId}
-                    restStartTaskId={restStartTaskId}
-                    courseStarts={courseStarts}
-                    queueAheadName={queueAheadName}
-                    retryError={retryError}
-                    highlightTaskId={highlightTaskId}
-                    busy={busy}
-                    cardHandlers={cardHandlers}
-                    chatUseJobs={chatUseJobs}
-                    chatUseOpen={chatUseOpen}
-                    setChatUseOpen={setChatUseOpen}
-                    quietJobs={quietJobs}
-                    quietOpen={quietOpen}
-                    setQuietOpen={setQuietOpen}
-                />
-
-                <LarkExportList exports={larkExports} lang={lang}/>
+                {learning ? (
+                    <Library jobs={mainJobs} lang={lang} actions={cardHandlers} live={queuedCount + runningCount}
+                        loading={loading} forceRecords={!!(highlightTaskId || seededJob || location.state?.queueSubmitError)}
+                        sources={sourceChoices} loadJobs={loadJobs} onRecords={setFilter} confirm={confirm}>
+                        {records}
+                    </Library>
+                ) : records}
+                {folder && <FolderDialog {...folder} lang={lang} onClose={() => manage(null)} reload={loadJobs}/>}
             </div>
             {confirmDialog}
         </main>

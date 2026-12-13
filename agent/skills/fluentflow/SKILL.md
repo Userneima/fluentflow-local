@@ -247,6 +247,7 @@ version only when it helps understand that change.
    text and `task_id`), and "this note is fine" as `kind=fine`; do not wait
    until it becomes a rule. When they say they finished studying a note, call
    `mark_studied` (with `verdict` only if they said good, wrong or missing).
+   When the user explicitly skips a failed task, call `dismiss_problem(task_id)` to remove it from open problems without deleting files or retrying. Use `dismissed=false` to undo.
    - **Go through studied records.** Before working on how notes are written,
      and when they mark a note studied, read `list_note_feedback` for
      `kind=studied` records with `reviewed=false`. Read the changes (all of
