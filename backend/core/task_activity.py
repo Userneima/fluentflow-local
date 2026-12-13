@@ -83,8 +83,12 @@ def _step_name(step: dict[str, Any]) -> str:
 def activity(job: dict[str, Any] | None, steps: list[dict[str, Any]] | None = None) -> Activity:
     """``steps`` are the task's recorded steps when the caller already has
     them (a list reads them for every task at once); otherwise they are read."""
+    from backend.core import topic_notes
+
     job = job or {}
     task_id = str(job.get("task_id") or "")
+    if label := topic_notes.activity_label(task_id):
+        return Activity(busy=True, label=f"总笔记 · {label}", current_step="topic_note")
     if steps is None:
         steps = task_steps.steps_of([task_id]).get(task_id, []) if task_id else []
     status = str(job.get("status") or "")

@@ -189,7 +189,7 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
                     <label className="flex items-center gap-2 px-4 text-[13px]"><input type="checkbox" className="size-4" disabled={busy} checked={picked.length === queue.length} onChange={(e) => setSelected(e.target.checked ? queue.map(idOf) : [])}/>{zh ? '全选' : 'All'} · {zh ? '待学' : 'Queue'} {queue.length}</label>
                     {picked.length ? <button type="button" className={button('primary')} disabled={busy} onClick={() => mark(picked,'done')}>{zh ? '标为学完' : 'Finish'} {picked.length}</button> : <button type="button" className={button(groups.length ? 'quiet' : 'primary')} onClick={() => {setContinuous(true); setCurrent(idOf(queue[0]));}}>{groups.length ? (zh ? '逐条学习' : 'Play queue') : (zh ? '开始学习' : 'Start learning')}</button>}
                 </div>
-                    <TopicCards groups={groups} lesson={lesson} zh={zh} selected={selected} setSelected={setSelected} busy={busy} searching={!!search.trim()}/>
+                    <TopicCards confirm={confirm} groups={groups} lesson={lesson} zh={zh} selected={selected} setSelected={setSelected} busy={busy} searching={!!search.trim()}/>
                     {!!singles.length && <section>
                         {!!groups.length && <h2 className="mb-3 text-[16px] font-semibold">{zh ? '独立短视频' : 'Individual clips'} · {singles.length}</h2>}
                         <div className={rowsStyle}>{singles.map((job) => lesson(job))}</div>

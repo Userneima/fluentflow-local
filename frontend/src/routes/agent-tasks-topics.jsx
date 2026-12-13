@@ -1,12 +1,22 @@
-import {ArrowUpRight, ChevronDown} from 'lucide-react';
+import {ArrowUpRight, ChevronDown, LoaderCircle, BookOpen} from 'lucide-react';
+import {useTopicNotes} from './agent-tasks-topic-notes.js';
 import {button, surfaceCard} from '../lib/ui.js';
 import {taskIdForJob as idOf} from './agent-tasks-jobs.js';
 
-export default function TopicCards({groups, lesson, zh, selected, setSelected, busy, searching}) {
-    return groups.map(({title, guide, url, jobs}) => {
+export default function TopicCards({confirm, groups, lesson, zh, selected, setSelected, busy, searching}) {
+    const {states, error, starting, running, refresh, start} = useTopicNotes(groups, confirm, zh);
+    return <>
+        {error && <div role="alert" className="flex items-center gap-2 text-[13px]">{error}
+            <button type="button" className={button('quiet','sm')} onClick={refresh}>{zh ? '刷新' : 'Refresh'}</button>
+        </div>}
+        {groups.map(({title, guide, url: existing, jobs}) => {
+        const item = states.get(title);
+        const url = item?.url || existing;
+        const stage = item?.stage || (starting === title ? (zh ? '正在启动' : 'Starting') : '');
+        const update = zh ? `更新总笔记 · ${item?.count} 条新增` : `Update · ${item?.count} new`;
         const ids = jobs.map(idOf);
         const checked = ids.filter((id) => selected.includes(id)).length;
-        const uncovered = url ? jobs.filter((job) => !job.study_topic?.covered).length : 0;
+        const uncovered = !item && url ? jobs.filter((job) => !job.study_topic?.covered).length : 0;
         return <section key={title} className={surfaceCard}>
             <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
                 <input type="checkbox" className="size-4" disabled={busy} checked={checked === ids.length}
@@ -14,10 +24,18 @@ export default function TopicCards({groups, lesson, zh, selected, setSelected, b
                     aria-label={zh ? `全选 ${title}` : `Select all in ${title}`}
                     onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected,...ids])] : selected.filter((id) => !ids.includes(id)))}/>
                 <h2 className="min-w-0 flex-1 break-words text-[16px] font-semibold">{title}</h2>
-                {url && <a className={`${button('primary','sm')} max-[599px]:ml-7 max-[599px]:basis-[calc(100%-28px)]`} href={url} target="_blank" rel="noopener noreferrer">
-                    {zh ? '看总笔记' : 'Topic note'}<ArrowUpRight className="size-4"/>
-                </a>}
+                <div className="flex flex-wrap items-center gap-2 max-[599px]:ml-7 max-[599px]:basis-[calc(100%-28px)]">
+                    {url && <a className={button(item?.count ? 'quiet' : 'primary','sm')} href={url} target="_blank" rel="noopener noreferrer">
+                        {zh ? '看总笔记' : 'Topic note'}<ArrowUpRight className="size-4"/>
+                    </a>}
+                    {stage ? <span role="status" className="flex items-center gap-2 text-[13px]"><LoaderCircle className="size-4 animate-spin"/>{stage}</span>
+                        : !!item?.count && <button type="button" disabled={busy || !!starting || running}
+                            onClick={() => start(item)} className={button(url ? 'primary' : 'secondary','sm')}>
+                            <BookOpen className="size-4"/>{item.error ? (zh ? '重试' : 'Retry') : url ? update : (zh ? '生成总笔记' : 'Generate note')}
+                        </button>}
+                </div>
             </div>
+            {item?.error && !stage && <p role="alert" className="mt-2 pl-11 pr-4 text-[13px] text-red-600">{item.error}</p>}
             {guide && <p className="mt-2 max-w-4xl pl-11 pr-4 text-[14px] leading-6 text-[#595960] dark:text-white/75">{guide}</p>}
             <details open={searching} className="group">
                 <summary className="flex cursor-pointer list-none items-center gap-2 py-3 pl-11 pr-4 text-[13px] font-medium [&::-webkit-details-marker]:hidden">
@@ -28,5 +46,6 @@ export default function TopicCards({groups, lesson, zh, selected, setSelected, b
                 <div className="divide-y divide-[#efeeee] border-t border-[#efeeee] dark:divide-white/10 dark:border-white/10">{jobs.map((job) => lesson(job))}</div>
             </details>
         </section>;
-    });
+        })}
+    </>;
 }

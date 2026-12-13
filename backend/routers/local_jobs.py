@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from backend.core import topic_notes
 from backend.core import cut_trust, note_progress, problem_records, study_record, study_topics, task_activity, task_steps
 from backend.core.error_diagnosis_fields import with_error_diagnoses
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
@@ -28,6 +29,20 @@ from backend.core.request_scope import local_client_scope
 
 
 router = APIRouter()
+
+
+@router.get("/study-topics")
+def study_topic_states(request: Request) -> dict[str, Any]:
+    return {"topics": topic_notes.states(local_client_scope(request))}
+
+
+@router.post("/study-topics")
+def generate_topic_note(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        return topic_notes.start(local_client_scope(request), str(payload.get("title") or ""),
+                                 str(payload.get("revision") or ""))
+    except topic_notes.TopicError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/jobs")
