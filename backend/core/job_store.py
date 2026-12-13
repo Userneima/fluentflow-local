@@ -2001,7 +2001,7 @@ def save_folder_location(job: dict[str, Any], result: dict[str, Any], metadata_c
             return False
         metadata = {**(job.get("metadata") or {}), **metadata_changes, MARKS_CHANGED_AT_KEY: marks_changed_stamp()}
         stored = _json_loads(row["result_json"]) or {}
-        for key in ("output_folder", "debreath", "compressed_copy"):
+        for key in ("output_folder", "debreath", "compressed_copy", "review_note"):
             if key in result:
                 stored[key] = result[key]
         conn.execute(

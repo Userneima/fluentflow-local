@@ -44,7 +44,8 @@ def _plan(folder: Path, old: str, name: str, result: dict) -> dict[Path, Path]:
         raise out.OutputFolderError("笔记历史是链接，未改动。")
     if name != old and note_versions.kept(md.with_name(f"{name}_{out.NOTE_LABEL}.md")):
         raise out.OutputFolderError("已有同名笔记的历史，未改动。")
-    paths += [review_note.review_path_for(md), *note_versions.versions(md)]
+    review = review_note.review_path_for(md)
+    paths += [review, review.with_suffix(".pdf"), *note_versions.versions(md)]
     paths += [process / f"{old}{ext}" for ext in (".txt", ".srt", f"_{out.CUT_LIST_LABEL}.json", f"_{out.NOTE_LABEL}.md")]
     # Include absent sources: a later render must not overwrite an unrelated
     # target left by the user while the original output was missing.
@@ -115,6 +116,17 @@ def change(task_id: str, client_id: str | None, *, name: str | None = None, sele
                 record[key] = relocate(record[key])
         record["error"] = None
         result["output_folder"] = record
+        if isinstance(result.get(review_note.RESULT_KEY), dict):
+            review = dict(result[review_note.RESULT_KEY])
+            for key in ("last_edit", "last_revision"):
+                if isinstance(review.get(key), dict):
+                    review[key] = dict(review[key])
+            for item in (review, review.get("last_edit"), review.get("last_revision")):
+                if isinstance(item, dict):
+                    for key in ("path", "pdf_path"):
+                        if item.get(key):
+                            item[key] = relocate(item[key])
+            result[review_note.RESULT_KEY] = review
         for field in ("debreath", "compressed_copy"):
             if not isinstance(result.get(field), dict):
                 continue

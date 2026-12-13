@@ -780,15 +780,33 @@ def test_renaming_link_keeps_original_name_and_checks_missing_video_target(tmp_p
 
 
 def test_renaming_keeps_history_and_review_discoverable(tmp_path, pdfs):
-    from backend.core import note_versions, record_folder, review_note
+    from backend.core import note_versions, record_folder, review_note, review_note_feishu
     task = _task(_recording(tmp_path), "note")
     md = Path(output_folder.sync(task)["md_path"])
     note_versions.keep(md, "before edit", note_versions.LOCAL)
-    review_note.review_path_for(md).write_text("review")
+    review = review_note.review_path_for(md)
+    review.write_text("review")
+    review.with_suffix(".pdf").write_bytes(b"pdf")
+    paths = {"path": str(review), "pdf_path": str(review.with_suffix(".pdf"))}
+    job_store.update_job_result(task, {
+        **job_store.get_job(task)["result"],
+        "review_note": {**paths, "last_revision": paths, "last_edit": paths},
+    })
     record_folder.change(task, None, name="Updated")
     updated = Path(output_folder.sync(task)["md_path"])
     assert [p.read_text() for p in note_versions.versions(updated)] == ["before edit"]
-    assert review_note.review_path_for(updated).read_text() == "review"
+    renamed = review_note.review_path_for(updated)
+    assert renamed.read_text() == "review"
+    assert renamed.with_suffix(".pdf").read_bytes() == b"pdf"
+    assert review_note_feishu._review_path(job_store.get_job(task)["result"]) == renamed
+    moved = tmp_path / "Relocated"
+    updated.parent.rename(moved)
+    record_folder.change(task, None, selected=moved)
+    saved = job_store.get_job(task)["result"]
+    assert review_note_feishu._review_path(saved) == moved / renamed.name
+    for item in (saved["review_note"], saved["review_note"]["last_revision"], saved["review_note"]["last_edit"]):
+        assert Path(item["path"]).read_text() == "review"
+        assert Path(item["pdf_path"]).read_bytes() == b"pdf"
 
 
 def test_rename_repoints_both_compression_records_and_future_writes(tmp_path, pdfs):
