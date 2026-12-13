@@ -113,3 +113,13 @@ def test_local_job_query_stays_off_server_helpers():
     assert "from backend.core.task_detail import" not in source
     # The local adapter must project through the local task-detail policy.
     assert "local_task_detail" in Path("backend/routers/local_jobs.py").read_text(encoding="utf-8")
+
+
+def test_downloaded_videos_are_not_grouped_by_their_own_output_names(monkeypatch):
+    rows = [{**_JOB, "task_id": title, "metadata": {
+        "video_source_url": "https://example.org/video",
+        "kept_original_path": f"/Links/{title}/{title}.mp4",
+    }} for title in ("First", "Second")]
+    monkeypatch.setattr(local_jobs, "list_job_summaries", lambda **kw: rows)
+    jobs = _client().get("/jobs").json()["jobs"]
+    assert [job["study_course"] for job in jobs] == ["链接和上传"] * 2

@@ -34,7 +34,7 @@ def _validate(folder: Path, task_id: str) -> None:
         raise out.OutputFolderError("文件夹不属于这条记录，或由多个任务共用，不能改动。")
 
 
-def _plan(folder: Path, old: str, name: str) -> dict[Path, Path]:
+def _plan(folder: Path, old: str, name: str, result: dict) -> dict[Path, Path]:
     if Path(old).name != old or old in ("", ".", ".."):
         raise out.OutputFolderError("原有名称无效。")
     process = folder / out.PROCESS_DIRNAME
@@ -49,7 +49,19 @@ def _plan(folder: Path, old: str, name: str) -> dict[Path, Path]:
     # Include absent sources: a later render must not overwrite an unrelated
     # target left by the user while the original output was missing.
     extensions = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".mp3", ".wav", ".m4a", ".aac", ".flac"}
-    paths += [folder / f"{old}_{label}{ext}" for label in (out.CUT_LABEL, out.COMPRESSED_LABEL) for ext in extensions]
+    cut = result.get("debreath") or {}
+    compressed = result.get("compressed_copy") or {}
+    known = {Path(value).name for value in (
+        result["output_folder"].get("cut_path"), cut.get("delivered_path"), cut.get("delivered_name"),
+        cut.get("compressed_path"), compressed.get("compressed_path"),
+    ) if isinstance(value, str) and value}
+    media = [f"{old}_{out.CUT_LABEL}{ext}" for ext in extensions] + [f"{old}_{out.COMPRESSED_LABEL}.mp4"]
+    for filename in media:
+        target = folder / (name + filename[len(old):])
+        if old != name and os.path.lexists(target):
+            raise out.OutputFolderError(f"有同名文件或链接，未改动：{target.name}")
+        if filename in known:
+            paths.append(folder / filename)
     moves = {}
     for path in paths:
         target = path.with_name(name + path.name[len(old):])
@@ -88,7 +100,7 @@ def change(task_id: str, client_id: str | None, *, name: str | None = None, sele
         meta = job.get("metadata") or {}
         source = out.original_path(job) or Path(meta.get("kept_original_path") or "")
         stem = meta.get("record_name") or (out._stem(source) if source.name else previous.name)
-        moves = _plan(folder, stem, name) if name else {}
+        moves = _plan(folder, stem, name, result) if name else {}
         if source.is_relative_to(previous) and folder / source.relative_to(previous) in moves:
             raise out.OutputFolderError("原片与生成文件同名，未改动。")
 

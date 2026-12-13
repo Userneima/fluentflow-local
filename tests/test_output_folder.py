@@ -715,10 +715,15 @@ def test_manage_folder_without_original_and_reconnect(tmp_path, pdfs):
     folder = Path(output_folder.sync(task)["path"])
     source.unlink()
     (folder / "week-8_去气口.mp4").write_bytes(b"media")
+    (folder / "week-8_压缩.wav").write_bytes(b"private")
+    result = job_store.get_job(task)["result"]
+    result["output_folder"]["cut_path"] = str(folder / "week-8_去气口.mp4")
+    job_store.update_job_result(task, result)
     (folder / "personal.txt").write_text("unchanged")
     record_folder.change(task, None, name="New")
     new = folder.with_name("New")
     assert (new / "New_去气口.mp4").read_bytes() == b"media"
+    assert (new / "week-8_压缩.wav").read_bytes() == b"private"
     assert (new / "personal.txt").read_text() == "unchanged"
     assert (new / "过程文件/New.srt").exists()
     assert (new / "New_笔记.pdf").is_file()
@@ -816,3 +821,14 @@ def test_sorting_link_folder_does_not_recreate_deleted_video(tmp_path, pdfs, mon
     folder.rename(moved)
     assert output_folder.sync(task)["md_path"] == str(moved / "Lesson_笔记.md")
     assert not (moved / "Lesson.mp4").exists()
+
+
+def test_untracked_video_is_not_renamed_or_overwritten_on_return(tmp_path, pdfs):
+    from backend.core import record_folder
+    task = _task(_recording(tmp_path), "text")
+    folder = Path(output_folder.sync(task)["path"])
+    (folder / "week-8_压缩.mp4").write_bytes(b"personal")
+    record_folder.change(task, None, name="New")
+    with pytest.raises(output_folder.OutputFolderError):
+        record_folder.change(task, None, name="week-8")
+    assert (folder.with_name("New") / "week-8_压缩.mp4").read_bytes() == b"personal"

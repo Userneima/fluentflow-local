@@ -13,6 +13,8 @@ import {MemoryRouter} from 'react-router-dom';
 
 let tasks = [];
 const ingestJobs = vi.fn();
+const writeReviewNote = vi.fn();
+const markStudied = vi.fn(async (id) => ({task_id: id, status: 'completed', review_note_offer: true}));
 const pinJob = vi.fn(async (taskId, pinned) => ({
     task_id: taskId, status: 'completed', updated_at: '2026-10-20T10:00:00Z',
     metadata: {pinned_at: pinned ? '2026-11-19T06:00:00Z' : null},
@@ -45,7 +47,7 @@ vi.mock('../app/shared.jsx', async () => {
             getJobs: async () => [],
             cancelJob: async () => ({}),
             deleteJob: async () => ({}),
-            pinJob,
+            pinJob, markStudied, writeReviewNote,
             retryJob: async () => ({}),
             createVideoSourceJob: async () => ({}),
             downloadJobMedia: async () => ({}),
@@ -174,6 +176,23 @@ describe('learning library', () => {
         expect(titles()).toEqual(['录像 clip']);
         fireEvent.click(screen.getByRole('button', {name: /全部记录/}));
         expect(screen.getByText(/失败或取消/)).toBeTruthy();
+    });
+    it('asks separately about sending single and batch reviews to Feishu', async () => {
+        tasks = [lesson('one', 300), lesson('two', 400)];
+        render(<MemoryRouter><AgentTasks learning/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: /短视频/}));
+        fireEvent.click(screen.getAllByRole('button', {name: '学完了'})[0]);
+        await screen.findByText('给这篇写复习笔记吗？');
+        fireEvent.click(screen.getByText('先不写'));
+        await vi.waitFor(() => expect(screen.getAllByRole('checkbox')[0].disabled).toBe(false));
+        expect(writeReviewNote).not.toHaveBeenCalled();
+        fireEvent.click(screen.getAllByRole('checkbox')[0]);
+        fireEvent.click(screen.getByRole('button', {name: /标为学完/}));
+        fireEvent.click(await screen.findByTestId('confirm-dialog-confirm'));
+        await screen.findByText('为其中 2 篇写复习笔记吗？');
+        expect(writeReviewNote).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText('写 2 篇复习笔记'));
+        await vi.waitFor(() => expect(writeReviewNote).toHaveBeenCalledTimes(2));
     });
     it('counts pinned lessons once and excludes skipped or studied clips from navigation', async () => {
         const {learningLists, adjacentId} = await import('./agent-tasks-learning.js');

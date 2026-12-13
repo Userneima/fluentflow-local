@@ -173,6 +173,10 @@ def studied_of(job: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def course_of(job: dict[str, Any]) -> str:
     """The name of the folder the task's recording came from."""
+    # Finished downloads are "video" too. Their per-video delivery folder
+    # is not a course, even when a copy of the original was kept there.
+    if output_folder._is_link_task(job) or job.get("source_type") == "video_link":
+        return NO_FOLDER
     path = output_folder.original_path(job) or original_locator._recorded(job)[1]
     name = Path(path).parent.name if path else ""
     return name or NO_FOLDER

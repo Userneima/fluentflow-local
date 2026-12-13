@@ -1,3 +1,4 @@
+import {askReviewNotes} from '../lib/askReviewNotes.js';
 // The editor's header bar, moved out of editor.jsx: where the page is
 // (处理记录 / title), the one thing that needs the user if anything
 // (headerStatus), the Feishu document, pinning the task and its output
@@ -111,21 +112,7 @@ export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNot
         }, REVIEW_NOTE_POLL_MS);
         return () => clearInterval(timer);
     }, [writing, activeTaskId, getJob, ingestJobs]);
-    const zh = lang === 'zh';
-    const askReviewNote = async () => {
-        const yes = await confirm({
-            title: zh ? '给这篇写复习笔记吗？' : 'Write the review note?',
-            message: zh
-                ? '按主线把随看笔记重新整理成一篇，写好自动发到飞书，挂在这篇笔记上面。最多要 45 分钟，用一次模型额度。'
-                : 'The note reorganised by topic, sent to Feishu above this one when written. Up to 45 minutes, one model run.',
-            confirmLabel: zh ? '写复习笔记' : 'Write it',
-            cancelLabel: zh ? '先不写' : 'Not now',
-            tone: 'primary',
-        });
-        if (!yes) return;
-        const updated = await writeReviewNote(activeTaskId);
-        if (updated?.task_id) ingestJobs([taskStateRow(markBackendJob(updated))]);
-    };
+    const askReviewNote = () => askReviewNotes([activeTaskId], {lang, confirm, writeReviewNote, ingestJobs});
     const setStudied = async (value) => {
         if (!activeTaskId || studyBusy || saving) return;
         setStudyBusy(true);

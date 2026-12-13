@@ -8,6 +8,7 @@ import OutputFolderLine from '../components/OutputFolderLine.jsx';
 import {button, iconButton, surfaceCard, textButton} from '../lib/ui.js';
 import {fmtDuration, fmtTime} from '../lib/format.js';
 import {markBackendJob} from '../lib/taskState.js';
+import {askReviewNotes} from '../lib/askReviewNotes.js';
 import {taskStateRow} from '../lib/jobMappers.js';
 import {normalizeRows, sectionAt} from '../lib/noteFollow.js';
 import {playbackPositionKey, readPlaybackPosition} from '../lib/playbackPosition.js';
@@ -89,7 +90,7 @@ function Lesson({job, lang, actions, open, manage, mark, busy, short, selected, 
 const rowsStyle = `${surfaceCard} divide-y divide-[#efeeee] dark:divide-white/10`;
 export default function Library({jobs, lang, actions, live, loading, forceRecords, sources, loadJobs, onRecords, confirm, children}) {
     const zh = lang === 'zh';
-    const {markStudied, updateRecord} = useApi();
+    const {markStudied, updateRecord, writeReviewNote} = useApi();
     const {ingestJobs} = useApp();
     const [tab, setTab] = useState(() => forceRecords ? 'records' : initialTab());
     const [search, setSearch] = useState('');
@@ -119,15 +120,18 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
         marking.current = true;
         setBusy(true); setError('');
         try {
+            const offers = [];
             for (const job of items) {
                 const updated = ['skip','restore'].includes(action)
                     ? await updateRecord(idOf(job), 'study-skip', {skip: action === 'skip'})
                     : await markStudied(idOf(job), action === 'done');
                 if (!updated?.task_id) throw new Error(zh ? '更新失败' : 'Update failed');
                 ingestJobs([taskStateRow(markBackendJob(updated))]);
+                if (action === 'done' && updated.review_note_offer) offers.push(idOf(job));
             }
             setSelected([]);
             if (current) setCurrent(next || idOf(queue.find((j) => idOf(j) !== current)));
+            await askReviewNotes(offers, {lang, confirm, writeReviewNote, ingestJobs});
         } catch (err) {
             setError(err.message);
         } finally { marking.current = false; setBusy(false); }
