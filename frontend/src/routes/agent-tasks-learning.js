@@ -20,7 +20,8 @@ export function learningLists(jobs, lang, query = '', source = 'all') {
         if (![TASK_STATE_COMPLETED, TASK_STATE_CACHED_ONLY].includes(normalizeTaskState(job))) continue;
         const seconds = durationSecondsOf(job);
         const course = courseOf(job, zh);
-        const matches = (!needle || matchesSearch(job, lang, needle) || course.toLowerCase().includes(needle))
+        const matches = (!needle || matchesSearch(job, lang, needle) || course.toLowerCase().includes(needle)
+            || (seconds > 0 && seconds <= SHORT_MAX_SECONDS && job.study_topic?.title?.toLowerCase().includes(needle)))
             && (SOURCE_FILTERS.find((item) => item.id === source) || SOURCE_FILTERS[0]).match(job);
         const done = isStudiedJob(job);
         if (done && matches) lists.studied.push(job);
@@ -49,4 +50,22 @@ export function learningLists(jobs, lang, query = '', source = 'all') {
 export function adjacentId(jobs, current, step) {
     const index = jobs.findIndex((job) => taskIdForJob(job) === current);
     return index < 0 ? '' : taskIdForJob(jobs[index + step]);
+}
+
+// Only group the visible queue. The source list of a published note can
+// include clips already studied or skipped, which must not reappear here.
+export function topicGroups(queue) {
+    const topics = new Map();
+    const singles = [];
+    for (const job of queue) {
+        const topic = job.study_topic;
+        if (!topic?.title) {
+            singles.push(job);
+            continue;
+        }
+        if (!topics.has(topic.title)) topics.set(topic.title, {...topic, jobs: []});
+        topics.get(topic.title).jobs.push(job);
+    }
+    const groups = [...topics.values()].sort((a,b) => Number(!!b.url) - Number(!!a.url));
+    return {groups, singles, topics};
 }

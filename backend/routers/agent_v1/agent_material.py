@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 
-from backend.core import agent_alignment, agent_correction
+from backend.core import agent_alignment, agent_correction, study_topics
 from backend.core import agent_note, survey_cut, note_history, visual_note_job
 from backend.core.local_keyframe_provider import extract_keyframes
 from backend.core.local_request_scope import require_local_agent_access
@@ -171,7 +171,7 @@ def agent_note_material(
             detail="有任务正在处理中，等队列空下来再取材料，避免抽帧和转录同时跑。",
         )
     try:
-        return {"ok": True, **agent_note.material(
+        return {"ok": True, **study_topics.guidance(job), **agent_note.material(
             task_id, part=part, small_parts=small_parts, instructions_only=instructions_only,
             client_id=common._local_client_scope(request),
             keyframe_extractor=extract_keyframes,
@@ -225,6 +225,7 @@ def save_agent_note(
                 },
             }
             if saved["job"] is not None:
+                study_topics.record(saved["job"], body.get("study_topic"))
                 answer["previous_note_restorable"] = True
                 answer["follows"] = note_history.follows(saved["job"].get("result") or {})
                 answer["package_url"] = f"/agent/v1/tasks/{task_id}/package"
@@ -253,6 +254,7 @@ def save_agent_note(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="part 要是一个整数") from exc
+    study_topics.record(updated, body.get("study_topic"))
     coverage = visual_note_job.visual_note_state(updated.get("result")).get("coverage") or {}
     align = _alignment_next(updated)
     return {

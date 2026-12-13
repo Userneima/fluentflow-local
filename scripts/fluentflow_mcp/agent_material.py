@@ -264,6 +264,7 @@ def get_agent_note_material(
                     "Leaving it out saves as before, over any change made meanwhile."
                 ),
             },
+            "study_topic": {"type": "string", "maxLength": 64, "description": "For a short clip, reuse a matching study_topic title from the material or name its subject."},
             "model_check": {"type": "boolean", "default": False, "description": "Explicitly delegate coverage checking to background models; otherwise check yourself."},
             "api_base": {"type": "string"},
         },
@@ -279,6 +280,7 @@ def save_agent_note(
     model: str = "",
     base_version: str | None = None,
     model_check: bool = False,
+    study_topic: str | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
@@ -286,7 +288,7 @@ def save_agent_note(
     if refusal is not None:
         return refusal
     payload = _options(note_markdown=note_markdown, part=part, part_notes=part_notes, basis_note=basis_note,
-                       model=model, base_version=base_version, model_check=model_check)
+                       model=model, base_version=base_version, model_check=model_check, study_topic=study_topic)
 
     def save() -> dict[str, Any]:
         return core._agent_request(

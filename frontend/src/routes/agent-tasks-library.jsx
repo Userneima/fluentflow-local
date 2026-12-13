@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
+import {lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {BookOpen, Check, MoreHorizontal, Pin, Search, SlidersHorizontal} from 'lucide-react';
 import {API_BASE, apiFetch, isPinnedJob, isStudiedJob, useApi} from '../app/shared.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
@@ -13,7 +13,8 @@ import {taskStateRow} from '../lib/jobMappers.js';
 import {normalizeRows, sectionAt} from '../lib/noteFollow.js';
 import {playbackPositionKey, readPlaybackPosition} from '../lib/playbackPosition.js';
 import {taskIdForJob as idOf} from './agent-tasks-jobs.js';
-import {adjacentId, learningLists, playLength, titleOf, courseOf} from './agent-tasks-learning.js';
+import TopicCards from './agent-tasks-topics.jsx';
+import {adjacentId, topicGroups, learningLists, playLength, titleOf, courseOf} from './agent-tasks-learning.js';
 import {playbackMediaChoice} from './editor-helpers.js';
 import {FolderDialog, folderItems} from './agent-tasks-folder.jsx';
 
@@ -56,11 +57,12 @@ function Lesson({job, lang, actions, open, manage, mark, busy, short, selected, 
         ...folderItems(job, lang, manage),
         {label: zh ? '打开编辑器' : 'Open editor', onClick: () => actions.onOpenResult(job, {readNote: true})},
         {label: zh ? '处理过程' : 'Processing steps', onClick: () => actions.onOpenSteps(job)},
+        ...(!short && !job.activity?.busy && id ? [{icon: 'delete', danger: true, label: zh ? '删除记录' : 'Delete record', onClick: () => actions.onDelete(job)}] : []),
         ...(short && !skipped ? [{label: zh ? '跳过' : 'Skip', onClick: () => mark([job], 'skip')}] : []),
         ...(isStudiedJob(job) ? [{label: zh ? '取消学完' : 'Mark unfinished', onClick: () => mark([job], 'undo')}] : []),
     ];
     return (
-        <article className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 ${pinned ? 'py-4' : 'py-3'}`}>
+        <article id={`lesson-${id}`} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 ${pinned ? 'py-4' : 'py-3'}`}>
             {short && !skipped && <input type="checkbox" disabled={busy} checked={selected} onChange={select} aria-label={zh ? `选择 ${name}` : `Select ${name}`} className="size-4"/>}
             <div className="min-w-0 flex-1 max-[699px]:basis-4/5">
                 <h3 className="text-[15px] font-semibold leading-6"><button type="button" onClick={open} title={name} className={`${textButton} line-clamp-2 break-words`}>{name}</button></h3>
@@ -98,6 +100,17 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
     const [source, setSource] = useState('all');
     const [selected, setSelected] = useState([]);
     const [current, setCurrent] = useState('');
+    const [continuous, setContinuous] = useState(false);
+    const returnTo = useRef('');
+    useLayoutEffect(() => {
+        if (current || !returnTo.current) return;
+        const row = document.getElementById(`lesson-${returnTo.current}`);
+        returnTo.current = '';
+        if (!row) return;
+        const group = row.closest('details');
+        if (group) group.open = true;
+        row.scrollIntoView?.({block: 'center'});
+    }, [current]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [folder, manage] = useState(null);
@@ -107,8 +120,10 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
     const queue = lists.short;
     const picked = queue.filter((job) => selected.includes(idOf(job)));
     const active = queue.find((job) => idOf(job) === current);
-    const next = adjacentId(queue, current, 1);
-    const previous = adjacentId(queue, current, -1);
+    const {groups, singles, topics} = topicGroups(queue);
+    const reading = continuous ? queue : topics.get(active?.study_topic?.title)?.jobs || singles;
+    const next = adjacentId(reading, current, 1);
+    const previous = adjacentId(reading, current, -1);
     const switchTab = (value) => {
         setTab(value); setSearch(''); setSource('all'); setFilters(false); setSelected([]); setError(''); setCurrent('');
         if (value === 'records') onRecords('all');
@@ -130,17 +145,20 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
                 if (action === 'done' && updated.review_note_offer) offers.push(idOf(job));
             }
             setSelected([]);
-            if (current) setCurrent(next || idOf(queue.find((j) => idOf(j) !== current)));
+            if (current) {
+                if (!next && !previous) returnTo.current = current;
+                setCurrent(next || previous);
+            }
             await askReviewNotes(offers, {lang, confirm, writeReviewNote, ingestJobs});
         } catch (err) {
             setError(err.message);
         } finally { marking.current = false; setBusy(false); }
     };
-    if (active && tab === 'short') return <Suspense fallback={null}><ShortReader key={current} job={active} lang={lang} count={queue.length} previous={previous} next={next} onSelect={setCurrent} busy={busy} error={error} onMark={(action) => mark([active], action)}/></Suspense>;
+    if (active && tab === 'short') return <Suspense fallback={null}><ShortReader key={current} job={active} lang={lang} count={queue.length} previous={previous} next={next} onSelect={(id) => { if (!id) returnTo.current = current; setCurrent(id); }} busy={busy} error={error} onMark={(action) => mark([active], action)}/></Suspense>;
     const lesson = (job, skipped = false) => <Lesson key={idOf(job)} job={job} lang={lang} busy={busy} actions={actions} manage={manage} mark={mark}
         short={tab === 'short'} skipped={skipped} selected={selected.includes(idOf(job))}
         select={() => setSelected((ids) => ids.includes(idOf(job)) ? ids.filter((id) => id !== idOf(job)) : [...ids, idOf(job)])}
-        open={() => {if (tab === 'short' && !skipped) {setCurrent(idOf(job)); setError('');} else actions.onOpenResult(job, {readNote: true});}}/>;
+        open={() => {if (tab === 'short' && !skipped) {setContinuous(false); setCurrent(idOf(job)); setError('');} else actions.onOpenResult(job, {readNote: true});}}/>;
     const counts = [lists.long.length, queue.length, lists.studied.ordered.length, jobs.length];
     const empty = !counts[tabs.findIndex(([key]) => key === tab)];
     return <>
@@ -169,8 +187,14 @@ export default function Library({jobs, lang, actions, live, loading, forceRecord
             {tab === 'short' && <>
                 {!!queue.length && <><div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="flex items-center gap-2 px-4 text-[13px]"><input type="checkbox" className="size-4" disabled={busy} checked={picked.length === queue.length} onChange={(e) => setSelected(e.target.checked ? queue.map(idOf) : [])}/>{zh ? '全选' : 'All'} · {zh ? '待学' : 'Queue'} {queue.length}</label>
-                    {picked.length ? <button type="button" className={button('primary')} disabled={busy} onClick={() => mark(picked,'done')}>{zh ? '标为学完' : 'Finish'} {picked.length}</button> : <button type="button" className={button('primary')} onClick={() => setCurrent(idOf(queue[0]))}>{zh ? '开始学习' : 'Start learning'}</button>}
-                </div><div className={rowsStyle}>{queue.map((job) => lesson(job))}</div></>}
+                    {picked.length ? <button type="button" className={button('primary')} disabled={busy} onClick={() => mark(picked,'done')}>{zh ? '标为学完' : 'Finish'} {picked.length}</button> : <button type="button" className={button(groups.length ? 'quiet' : 'primary')} onClick={() => {setContinuous(true); setCurrent(idOf(queue[0]));}}>{groups.length ? (zh ? '逐条学习' : 'Play queue') : (zh ? '开始学习' : 'Start learning')}</button>}
+                </div>
+                    <TopicCards groups={groups} lesson={lesson} zh={zh} selected={selected} setSelected={setSelected} busy={busy} searching={!!search.trim()}/>
+                    {!!singles.length && <section>
+                        {!!groups.length && <h2 className="mb-3 text-[16px] font-semibold">{zh ? '独立短视频' : 'Individual clips'} · {singles.length}</h2>}
+                        <div className={rowsStyle}>{singles.map((job) => lesson(job))}</div>
+                    </section>}
+                </>}
                 {!!lists.skipped.length && <details className={rowsStyle}><summary className="cursor-pointer px-4 py-3 text-[13px]">{zh ? '已跳过' : 'Skipped'} {lists.skipped.length}</summary>{lists.skipped.map((job) => lesson(job,true))}</details>}
             </>}
             {tab === 'studied' && lists.studied.ordered.map((job) => <div key={idOf(job)}>{lists.studied.courseStarts.has(idOf(job)) && <h2 className="mb-2 text-[15px] font-bold">{lists.studied.courseStarts.get(idOf(job))}</h2>}<div className={surfaceCard}>{lesson(job)}</div></div>)}

@@ -12,6 +12,7 @@ import {cleanup, fireEvent, render, screen, within} from '@testing-library/react
 import {MemoryRouter} from 'react-router-dom';
 
 let tasks = [];
+const deleteJob = vi.fn(async () => ({}));
 const ingestJobs = vi.fn();
 const writeReviewNote = vi.fn();
 const markStudied = vi.fn(async (id) => ({task_id: id, status: 'completed', review_note_offer: true}));
@@ -46,7 +47,7 @@ vi.mock('../app/shared.jsx', async () => {
             getJob: async () => ({}),
             getJobs: async () => [],
             cancelJob: async () => ({}),
-            deleteJob: async () => ({}),
+            deleteJob,
             pinJob, markStudied, writeReviewNote,
             retryJob: async () => ({}),
             createVideoSourceJob: async () => ({}),
@@ -164,6 +165,35 @@ describe('learning library', () => {
         return {...job, study_course: 'Course', metadata: {...job.metadata, ...metadata},
             result: {...job.result, audio_duration_seconds: 100, debreath: {plan: {source_duration_seconds: seconds}}}};
     };
+    it('confirms deletion from long lessons and protects busy records', async () => {
+        tasks = [lesson('long', 901), {...lesson('busy', 901), activity: {busy: true}}];
+        render(<MemoryRouter><AgentTasks learning/></MemoryRouter>);
+        const more = (name) => fireEvent.click(within(screen.getByText(name).closest('article')).getByRole('button', {name: '更多'}));
+        more('录像 busy');
+        expect(screen.queryByText('删除记录')).toBeNull();
+        fireEvent.keyDown(document, {key: 'Escape'});
+        more('录像 long');
+        fireEvent.click(await screen.findByText('删除记录'));
+        expect(deleteJob).not.toHaveBeenCalled();
+        fireEvent.click(await screen.findByTestId('confirm-dialog-confirm'));
+        await vi.waitFor(() => expect(deleteJob).toHaveBeenCalledWith('long', {}));
+    });
+    it('offers one topic note, limits selection to visible clips and searches by topic', async () => {
+        const topic = {title:'模型评测', guide:'比较两个结果', url:'https://my.feishu.cn/docx/sample', covered:true};
+        tasks = [{...lesson('one', 900), study_topic:topic}, {...lesson('two', 300), study_topic:{...topic,covered:false}},
+            {...lesson('skip', 300, {study_skipped:true}), study_topic:topic}, lesson('other', 100)];
+        render(<MemoryRouter><AgentTasks learning/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: /短视频/}));
+        expect(screen.getByRole('link', {name:'看总笔记'}).getAttribute('href')).toBe(topic.url);
+        expect(screen.getByText('1 条未纳入总笔记')).toBeTruthy();
+        expect(screen.getByText('录像 one').closest('details').open).toBe(false);
+        fireEvent.click(screen.getByLabelText('全选 模型评测'));
+        expect(screen.getByRole('button', {name:'标为学完 2'})).toBeTruthy();
+        fireEvent.change(screen.getByRole('searchbox'), {target:{value:'模型评测'}});
+        expect(screen.getByText('录像 one').closest('details').open).toBe(true);
+        expect(screen.queryByText('录像 other')).toBeNull();
+        expect(screen.queryByRole('button', {name:/标为学完/})).toBeNull();
+    });
     it('opens long lessons first, uses the original duration and remembers the short queue', () => {
         tasks = [lesson('long', 901), lesson('clip', 900), failedClip('failed', '2026-11-03T10:00:00Z')];
         const show = () => render(<MemoryRouter><AgentTasks learning/></MemoryRouter>);
