@@ -234,7 +234,12 @@ def _task_artifact_dir(task_id: str) -> Path:
 def _cut_declined(task_id: str) -> bool:
     from backend.core import agent_cut  # imports this module through local_intake_flow
 
-    return agent_cut.cut_declined(get_job(task_id) or {})
+    from backend.core import link_note_writer, local_intake_flow
+
+    job = get_job(task_id) or {}
+    return agent_cut.cut_declined(job) or (
+        bool(link_note_writer.selected(job)) and not local_intake_flow.cut_first_enabled()
+    )
 
 
 def cut_media(task_id: str, result: dict[str, Any]) -> CutMedia | None:
@@ -1343,7 +1348,8 @@ def _run_visual_note(
     if not claimed:
         claim(task_id)
 
-    note_progress.start(task_id, "claude")
+    is_codex = active.name == visual_note_channel.CHANNEL_CODEX
+    note_progress.start(task_id, "codex" if is_codex else "claude")
     note_progress.stage(task_id, note_progress.FRAMES)
     try:
         _store(
@@ -1354,7 +1360,7 @@ def _run_visual_note(
                 "stage": "extracting",
                 "started_at": _now(),
                 "model": active.model,
-                "provider": "anthropic",
+                "provider": "openai" if is_codex else "anthropic",
                 "channel": active.name,
                 "channel_label": active.label,
                 "media_source": media.as_dict(),

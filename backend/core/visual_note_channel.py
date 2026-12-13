@@ -34,6 +34,7 @@ from typing import Any, Callable
 from backend.core import claude_code_note, claude_vision
 
 CHANNEL_SUBSCRIPTION = claude_code_note.CHANNEL_NAME
+CHANNEL_CODEX = "codex_chatgpt"
 CHANNEL_ANTHROPIC_KEY = "anthropic_api_key"
 
 # What the page says out loud. Short, and specific about the thing a user would

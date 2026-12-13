@@ -10,7 +10,7 @@ export function useLinkWriter(zh) {
     useEffect(() => {
         if (!linkWriter) return;
         let live = true;
-        linkWriter().then((data) => { if (live) setInfo(data); })
+        linkWriter().then((data) => { if (live) setInfo(data.can_bind === false && !data.writer ? {...data, writer:'configured'} : data); })
             .catch(() => { if (live) setError(zh ? '读不到写作设置，请刷新。' : 'Refresh to load writer settings.'); });
         return () => { live = false; };
     }, [linkWriter,zh]);
@@ -41,8 +41,8 @@ export function LinkNoteWriter({state}) {
                 : info?.writer ? (zh ? '使用常规笔记模型和备用设置。' : 'Use the standard model and fallback.')
                 : (zh ? '选一次，以后自动使用。可在设置的「写笔记」里切换。' : 'Choose once. Change later in note settings.')}</p>
         </div>
-        <SelectField id="link-writer" size="md" label={zh ? '链接笔记写作者' : 'Link note writer'} value={info?.writer || ''}
-            options={options} disabled={busy || !info} onChange={change} className="w-full sm:w-48"/>
+        {info?.can_bind === false ? <span>{zh ? '请在运行服务的电脑上切换' : 'Change on the host computer'}</span> : <SelectField id="link-writer" size="md" label={zh ? '链接笔记写作者' : 'Link note writer'} value={info?.writer || ''}
+            options={options} disabled={busy || !info} onChange={change} className="w-full sm:w-48"/>}
         {error && <p className="w-full text-red-600" role="alert">{error}</p>}
     </div>;
 }

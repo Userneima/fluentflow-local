@@ -32,8 +32,9 @@ async def video_source_cookie_check(payload: dict[str, Any] = Body(default={})) 
 
 
 @router.get("/video-sources/note-writer")
-def link_writer_status():
-    return {"writer": local_config.get_preference("link_note_writer") or "",
+def link_writer_status(request: Request):
+    return {"can_bind": request_is_localhost(request),
+            "writer": local_config.get_preference("link_note_writer") or "",
             "claude": visual_note_channel.preferred_channel() == visual_note_channel.CHANNEL_SUBSCRIPTION}
 
 
@@ -47,7 +48,7 @@ def bind_link_writer(request: Request, payload: dict[str, Any] = Body(...)):
         if reason:
             raise HTTPException(status_code=409, detail=reason)
     local_config.save_preferences({"link_note_writer": name})
-    return link_writer_status()
+    return link_writer_status(request)
 
 
 @router.post("/video-sources/jobs")
@@ -58,8 +59,8 @@ async def create_video_source_job(
     options.pop("link_note_writer", None)
     writer = local_config.get_preference("link_note_writer") or ""
     if not any(str(options.get(k)).lower() in ("true", "1", "on", "yes") for k in ("download_only", "skip_summary")):
-        if "writer" in payload and payload["writer"] != writer:
-            raise HTTPException(status_code=409, detail="链接笔记设置已变化，请刷新后重新提交。")
+        if "writer" in payload and (payload["writer"] or "configured") != (writer or "configured"):
+            raise HTTPException(status_code=409, detail="写作者已变化，未提交。请在设置中切回原写作者，或从开始处理页按新设置提交。")
         if writer in ("codex", "claude"):
             options["link_note_writer"] = writer
     job = await submit_video_source_job(

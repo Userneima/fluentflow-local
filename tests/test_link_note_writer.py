@@ -29,6 +29,11 @@ def test_link_binding_survives_reload_and_cannot_be_switched_by_submission(tmp_p
     client = TestClient(app, client=("127.0.0.1", 123))
     path = "/video-sources/note-writer"
     assert "link_note_writer" not in local_config.LOCAL_PREFERENCE_FIELDS
+    remote = TestClient(app, client=("192.168.1.7", 123))
+    assert not remote.get(path).json()["can_bind"]
+    assert remote.put(path, json={"writer": "codex"}).status_code == 403
+    assert remote.post("/video-sources/jobs", json={"writer": "configured"}).status_code == 200
+    assert calls.pop() == {}
     assert not client.get(path).json()["writer"]
     assert client.put(path, json={"writer": "codex"}).status_code == 200
     assert client.put(path, json={"writer": "claude"}).status_code == 409
@@ -42,6 +47,8 @@ def test_link_binding_survives_reload_and_cannot_be_switched_by_submission(tmp_p
         assert client.post(job, json={"options": options}).status_code == 200
     assert calls == [{"link_note_writer": "codex"}, {"skip_summary": "true"}, {"download_only": "true"}]
     client.put(path, json={"writer": "configured"})
+    assert client.post(job, json={"writer": "codex"}).status_code == 409
+    assert len(calls) == 3
     client.post(job, json={})
     assert calls[-1] == {} and calls[0]["link_note_writer"] == "codex"
 
@@ -112,3 +119,17 @@ def test_captions_keep_the_writer_without_a_text_model(monkeypatch):
     monkeypatch.setattr(visual_note_job, "_covered_draft", lambda draft, *a, **k: (draft, {}))
     note = writer.captions("codex", "Observe the first pause.")
     assert "first pause" in note.markdown and calls[0][1:] == ([], True)
+
+
+def test_uncut_link_uses_original_only_when_cutting_disabled(tmp_path, monkeypatch):
+    from backend.core import visual_note_job as vn
+
+    source = tmp_path / "clip.mp4"
+    source.touch()
+    job = {"metadata": {"queue_options": {"link_note_writer": "codex"}}}
+    monkeypatch.setattr(vn, "get_job", lambda task: job)
+    monkeypatch.setattr(vn, "find_source_file", lambda task: source)
+    monkeypatch.setattr(flow, "cut_first_enabled", lambda: False)
+    assert vn.cut_media("link", {}).path == source
+    monkeypatch.setattr(flow, "cut_first_enabled", lambda: True)
+    assert vn.cut_media("link", {}) is None

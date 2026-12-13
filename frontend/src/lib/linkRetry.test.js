@@ -86,6 +86,13 @@ describe('the options a retry sends', () => {
         expect(retryOptionsForJob(failedLinkJob(), {cookiesBrowser: ''}).cookiesFromBrowser).toBe('');
     });
 
+    it('checks the original writer even after rebinding', () => {
+        for (const name of ['codex', 'claude', undefined]) {
+            const metadata = {queue_options: {link_note_writer: name}};
+            expect(retryOptionsForJob({metadata}).linkWriter).toBe(name || 'configured');
+        }
+    });
+
     it('leaves switches off that were off', () => {
         const options = retryOptionsForJob({metadata: {queue_options: {}}});
         expect(options.generateVisuals).toBe(false);

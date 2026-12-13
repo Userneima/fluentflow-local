@@ -131,7 +131,7 @@ def components(name):
     if reason:
         raise ClaudeVisionError(reason)
     if name == CODEX:
-        channel = visual_note_channel.Channel("codex_chatgpt", "Codex · ChatGPT", "Codex", None, write_codex)
+        channel = visual_note_channel.Channel(visual_note_channel.CHANNEL_CODEX, "Codex · ChatGPT", "Codex", None, write_codex)
         return channel, codex
     from backend.core import claude_text
     channel = visual_note_channel.resolve_channel()

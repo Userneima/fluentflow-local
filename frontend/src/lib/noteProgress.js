@@ -44,6 +44,7 @@ export const noteProgressStatus = (progress, t, lang = 'zh') => {
         const head = fill(t('noteProgress.part'), {index: count(progress.part_index), total: partsTotal});
         return lang === 'zh' ? `${head}${span}` : `${head}${span.replace('（', ' (').replace('）', ')')}`;
     }
+    if (progress.writer === 'codex') return t('noteProgress.codexOne');
     if (progress.writer === 'claude') return t('noteProgress.claudeOne');
     if (!count(progress.written_chars)) return t('noteProgress.draftWaiting');
     return fill(t('noteProgress.draft'), {chars: fmtCharCount(progress.written_chars, lang)});

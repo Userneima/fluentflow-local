@@ -31,3 +31,10 @@ it('remembers the selected agent and keeps it if the next login fails', async ()
     await screen.findByText('offline');
     expect(screen.getByText(/每条链接由 Codex/)).toBeTruthy();
 });
+
+it('lets a remote device continue with the standard writer before local binding', async () => {
+    writer.mockResolvedValue({writer:'', can_bind:false});
+    render(<Panel/>);
+    await screen.findByText(/使用常规笔记模型/);
+    expect(screen.queryByRole('button',{name:'链接笔记写作者'})).toBeNull();
+});

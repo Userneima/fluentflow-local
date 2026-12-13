@@ -140,3 +140,7 @@ describe('NoteWritingProgress on another task', () => {
         expect(screen.getByText('正在写笔记。')).toBeTruthy();
     });
 });
+
+it('names Codex for a single section written by Codex', () => {
+    expect(noteProgressStatus({...base, writer:'codex', parts_total:1}, t)).toMatch(/^Codex /);
+});
