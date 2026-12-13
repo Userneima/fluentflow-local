@@ -42,6 +42,7 @@ def read_no_developer_env(monkeypatch):
     """A developer's .env must not decide these tests: a provider key there
     would make a deleted key look configured, or a file key look unnecessary."""
     monkeypatch.setattr(local_config, "load_project_env", lambda: None)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
 
 @pytest.fixture(autouse=True)
