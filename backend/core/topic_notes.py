@@ -166,6 +166,16 @@ def _generate(owner: str, group: dict, folder: Path, request: dict) -> None:
             raise TopicError(test_copy.NO_FEISHU)
         old = folder / "previous.md"
         output = folder / "note.md"
+        receipt = folder / "delivery.json"
+        if _load(receipt).get("absent"):
+            progress("再次核对上次写入")
+            if not topic_feishu.check_receipt(folder, title, url, old.read_text(encoding="utf-8")):
+                # Keep the old draft and receipt. Start a fresh, verified batch.
+                folder = folder.parent / uuid.uuid4().hex
+                folder.mkdir()
+                request["run"] = folder.name
+                topic_feishu.store(path, request)
+                old, output = folder / "previous.md", folder / "note.md"
         if not (folder / "delivery.json").exists():
             channel = claude_text.subscription_chat()
             if not channel or channel[1] != claude_text.CHANNEL_SUBSCRIPTION:

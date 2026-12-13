@@ -200,3 +200,34 @@ def test_no_fallback_to_billed_model(setup, monkeypatch):
     notes.start("owner", "Tools", notes.states("owner")[0]["revision"])
     workers.pop().run()
     assert not published and "订阅" in notes.states("owner")[0]["error"]
+
+
+def test_absent_delivery_needs_another_confirmation_and_fresh_check(setup, monkeypatch):
+    _, workers, published = setup
+    item = notes.states("owner")[0]
+    folder = notes._root("Tools") / "abcd"
+    folder.mkdir(parents=True)
+    fs.store(folder.parent / "pending.json", {"run": "abcd", "ids": ["done", "first"], "url": ""})
+    fs.store(folder / "delivery.json", {"url": ""})
+    (folder / "previous.md").write_text("")
+    (folder / "note.md").write_text("Old draft")
+    calls = []
+    monkeypatch.setattr(fs, "_library", lambda: calls.append(1) or [])
+    with pytest.raises(notes.TopicError, match="确认未写入"):
+        fs.check_receipt(folder, "Tools", "", "")
+    assert not published
+    notes.start("owner", "Tools", item["revision"])
+    workers.pop().run()
+    assert len(calls) == 2 and len(published) == 1
+    assert published[0][0] != folder and (folder / "delivery.json").exists()
+
+
+def test_late_append_is_recognized_instead_of_resent(tmp_path, monkeypatch):
+    url = "https://my.feishu.cn/docx/abc"
+    fs.store(tmp_path / "delivery.json", {"url": url})
+    doc = ["Previous"]
+    monkeypatch.setattr(fs, "current", lambda _: doc[0])
+    with pytest.raises(notes.TopicError, match="确认未写入"):
+        fs.check_receipt(tmp_path, "Title", url, "Previous")
+    doc[0] += f"\n整理批次 {tmp_path.name}"
+    assert fs.check_receipt(tmp_path, "Title", url, "Previous")["url"] == url

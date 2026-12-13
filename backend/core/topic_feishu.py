@@ -37,7 +37,10 @@ def _document(url):
 
 def _library():
     listing = _run("wiki", "+node-list", "--space-id", "my_library", "--page-all")
-    return listing.get("nodes") or listing.get("items") or []
+    nodes = listing.get("nodes", listing.get("items"))
+    if not isinstance(nodes, list) or listing.get("has_more"):
+        raise TopicError("飞书文档库未读全，未重新发送。请重试核对。")
+    return nodes
 
 
 def current(url):
@@ -62,6 +65,32 @@ def _read(key):
     return doc["content"]
 
 
+def check_receipt(folder: Path, title: str, url: str, previous: str) -> dict | None:
+    """Recover a completed write, or ask again before allowing an absent write."""
+    receipt = folder / "delivery.json"
+    state = json.loads(receipt.read_text(encoding="utf-8"))
+    marker = f"整理批次 {folder.name}"
+    if not state.get("url"):
+        for node in _library():
+            if node.get("title") == f"{title}｜短视频总笔记" and node.get("obj_type") == "docx":
+                key = node["obj_token"]
+                if marker not in _read(key):
+                    raise TopicError("飞书有同名文档但批次不符，请核对文档，未重复新建。")
+                state["url"] = f"https://my.feishu.cn/docx/{key}"
+                store(receipt, state)
+                break
+    if state.get("url"):
+        content = current(state["url"])
+        if marker in content:
+            return state
+        if not url or content != previous:
+            raise TopicError("飞书文档已变化但未找到本次批次，请先核对文档。")
+    if not state.get("absent"):
+        store(receipt, {**state, "absent": True})
+        raise TopicError("未查到上次写入。请核对飞书账号和文档，确认未写入后再点重试，系统会再次核对并重新生成。")
+    return None
+
+
 def publish(folder: Path, title: str, url: str, previous: str, markdown: str) -> str:
     if test_copy.enabled():
         raise TopicError(test_copy.NO_FEISHU)
@@ -77,18 +106,9 @@ def publish(folder: Path, title: str, url: str, previous: str, markdown: str) ->
     if "⟦FFIMG-" in previous:
         raise TopicError("原文有尚未完成的配图，请先核对飞书文档。")
     if receipt.exists():
-        state = json.loads(receipt.read_text(encoding="utf-8"))
-        if not state.get("url"):
-            # A create timed out. Never create a second document on a blind retry.
-            for node in _library():
-                if node.get("title") == doc_title and node.get("obj_type") == "docx":
-                    key = node["obj_token"]
-                    if marker in _read(key):
-                        state["url"] = f"https://my.feishu.cn/docx/{key}"
-                        store(receipt, state)
-                        break
-        if not state.get("url") or marker not in current(state["url"]):
-            raise TopicError("飞书写入结果待核对，为避免重复，未再次写入。请检查文档库和账号。")
+        state = check_receipt(folder, title, url, previous)
+        if not state:
+            raise TopicError("未查到上次写入，请重新确认。")
     else:
         if url and current(url) != previous:
             raise TopicError("生成期间飞书原文有修改，未追加。请按最新内容重试。")
