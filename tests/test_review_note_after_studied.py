@@ -14,6 +14,7 @@ From the requirement (owner, 2026-12-11):
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -45,6 +46,16 @@ def feishu(monkeypatch):
     return sent
 
 
+# Keep the stand-ins local to review_note. Replacing threading.Thread
+# process-wide breaks unrelated executor workers during shutdown.
+class _Paused:
+    def __init__(self, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+
 class _Now:
     """Runs the write on the caller's thread, so the test sees how it ended."""
 
@@ -59,7 +70,7 @@ class _Now:
 def chat(monkeypatch):
     found = FakeChat()
     monkeypatch.setattr(review_note, "default_chat", lambda: (found, "claude_code_subscription"))
-    monkeypatch.setattr(review_note.threading, "Thread", _Now)
+    monkeypatch.setattr(review_note, "threading", SimpleNamespace(Thread=_Now))
     return found
 
 
@@ -130,7 +141,7 @@ def test_a_lesson_with_a_review_note_already_is_not_offered(tmp_path, chat):
 
 def test_one_being_written_is_not_offered_again(tmp_path, monkeypatch):
     _task(tmp_path, "t-after-5")
-    monkeypatch.setattr(review_note.threading, "Thread", lambda **_: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(review_note, "threading", SimpleNamespace(Thread=_Paused))
     _studied("t-after-5")
     _yes("t-after-5")
 
@@ -141,7 +152,7 @@ def test_one_being_written_is_not_offered_again(tmp_path, monkeypatch):
 def test_a_failed_write_keeps_its_reason_and_is_offered_again(tmp_path, monkeypatch):
     folder = _task(tmp_path, "t-after-6")
     monkeypatch.setattr(review_note, "default_chat", lambda: (FakeChat(error=RuntimeError("额度用完了")), "x"))
-    monkeypatch.setattr(review_note.threading, "Thread", _Now)
+    monkeypatch.setattr(review_note, "threading", SimpleNamespace(Thread=_Now))
     _studied("t-after-6")
     _yes("t-after-6")
 
@@ -158,7 +169,7 @@ def test_taking_studied_back_offers_nothing(tmp_path, chat):
 
 def test_a_write_cut_off_by_a_restart_is_kept_as_not_written_and_offered_again(tmp_path, monkeypatch):
     _task(tmp_path, "t-after-8")
-    monkeypatch.setattr(review_note.threading, "Thread", lambda **_: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(review_note, "threading", SimpleNamespace(Thread=_Paused))
     _studied("t-after-8")
     _yes("t-after-8")
 
