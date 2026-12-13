@@ -313,3 +313,25 @@ def test_card_delivers_ticket_to_selected_thread_once_without_note_content(setup
     workers.pop().run()
     assert notes.agent_step("owner", {"run": state["run"]})["status"] == "needs_answer"
     assert not published
+
+
+def test_agent_retry_after_invalid_answer_starts_a_clean_batch(setup):
+    _, workers, sent = setup
+    revision = notes.states("owner")[0]["revision"]
+    old = notes.start("owner", "Tools", revision)["run"]
+    workers.pop().run()
+    original = notes.agent_step("owner", {"run": old})
+    notes.agent_step("owner", {"run": old, "step": original["step"], "answer": "invalid JSON"})
+    workers.pop().run()
+    assert notes.states("owner")[0]["error"] and not sent
+    new = notes.start("owner", "Tools", revision)["run"]
+    workers.pop().run()
+    retry = notes.agent_step("owner", {"run": new})
+    assert new != old and retry["step"] != original["step"]
+    assert retry["prompt"] == original["prompt"]
+    notes.agent_step("owner", {"run": new, "step": retry["step"],
+                               "answer": '{"points":[{"line":1,"text":"Read"}]}'})
+    workers.pop().run()
+    assert "2/2" in notes.agent_step("owner", {"run": new})["stage"]
+    assert len(list(notes._root("Tools").glob("*/answer-1.json"))) == 2
+    assert not sent

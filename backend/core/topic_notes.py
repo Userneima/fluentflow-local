@@ -108,13 +108,14 @@ def start(owner: str, title: str, revision: str, writer: str = "agent") -> dict:
         prior = _load(path)
         if prior.get("waiting"):
             raise TopicError("这个主题已有待处理任务，请继续或取消原任务。")
-        folder = path.parent / prior.get("run", uuid.uuid4().hex)
-        if (folder / "delivery.json").exists():
+        # Writing and validation retries always start empty. Only a Feishu
+        # receipt warrants reopening an earlier run, to prevent a second send.
+        folder = path.parent / uuid.uuid4().hex
+        if prior.get("run") and (path.parent / prior["run"] / "delivery.json").is_file():
+            folder = path.parent / prior["run"]
             if not set(prior["ids"]).issubset(group["new"]) or prior["url"] != group["url"]:
                 raise TopicError("上次飞书写入尚未核实，来源已变化，请先核对原文。")
             group["new"] = prior["ids"]
-        else:
-            folder = path.parent / uuid.uuid4().hex
         for key in group["new"]:
             job = job_store.get_job(key, client_id=owner)
             if not job or task_activity.activity(job).busy:
