@@ -134,6 +134,7 @@ def long_task(monkeypatch):
 # The read tools whose answer grows with the recording, and the arguments
 # that read the long task. A new tool like them belongs here.
 READS = [
+    ("topic_note", {}),
     ("get_task", {}),
     ("get_task_package", {}),
     ("list_transcript_corrections", {"source": "glossary"}),
@@ -146,7 +147,7 @@ READS = [
 def test_a_long_recording_fits_in_one_result(long_task, name, arguments):
     definition = next(d for d in mcp.TOOL_DEFINITIONS if d["name"] == name)
     limit = (definition.get("_meta") or {}).get("anthropic/maxResultSizeChars") or HOST_INLINE_CHARS
-    answer = mcp._call_tool(name, {"task_id": long_task, **arguments})
+    answer = mcp._call_tool(name, arguments if name == "topic_note" else {"task_id": long_task, **arguments})
     assert not answer.get("isError"), answer["content"][0]["text"][:300]
     size = len(answer["content"][0]["text"])
     assert size <= limit, f"{name} {arguments}: {size} characters > {limit}"

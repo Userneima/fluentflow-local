@@ -1,11 +1,13 @@
+import {TopicDialog} from './agent-tasks-topic-dialog.jsx';
 import {ArrowUpRight, ChevronDown, LoaderCircle, BookOpen} from 'lucide-react';
 import {useTopicNotes} from './agent-tasks-topic-notes.js';
 import {button, surfaceCard} from '../lib/ui.js';
 import {taskIdForJob as idOf} from './agent-tasks-jobs.js';
 
 export default function TopicCards({confirm, groups, lesson, zh, selected, setSelected, busy, searching}) {
-    const {states, error, starting, running, refresh, start} = useTopicNotes(groups, confirm, zh);
+    const {states, error, starting, running, refresh, dialog, setDialog, submit, copy, copied, manual} = useTopicNotes(groups, confirm, zh);
     return <>
+        {dialog && <TopicDialog item={dialog} zh={zh} close={() => setDialog(null)} submit={submit}/>}
         {error && <div role="alert" className="flex items-center gap-2 text-[13px]">{error}
             <button type="button" className={button('quiet','sm')} onClick={refresh}>{zh ? '刷新' : 'Refresh'}</button>
         </div>}
@@ -29,12 +31,20 @@ export default function TopicCards({confirm, groups, lesson, zh, selected, setSe
                         {zh ? '看总笔记' : 'Topic note'}<ArrowUpRight className="size-4"/>
                     </a>}
                     {stage ? <span role="status" className="flex items-center gap-2 text-[13px]"><LoaderCircle className="size-4 animate-spin"/>{stage}</span>
-                        : !!item?.count && <button type="button" disabled={busy || !!starting || running}
-                            onClick={() => start(item)} className={button(url ? 'primary' : 'secondary','sm')}>
+                        : item?.waiting ? <>
+                            <span role="status" className="text-[13px]">{zh ? '等待 Agent · ' : 'Waiting for agent · '}{item.waiting}</span>
+                            <button type="button" className={button('secondary','sm')} onClick={() => copy(item)}>
+                                {copied === item.run ? (zh ? '已复制，粘贴到对话' : 'Copied, paste in chat') : (zh ? '复制任务' : 'Copy task')}
+                            </button>
+                            <button type="button" className={button('quiet','sm')} onClick={() => submit(item,'cancel')}>{zh ? '取消任务' : 'Cancel task'}</button>
+                        </> : !!item?.count && <button type="button" disabled={busy || !!starting || running}
+                            onClick={() => setDialog(item)} className={button(url ? 'primary' : 'secondary','sm')}>
                             <BookOpen className="size-4"/>{item.error ? (zh ? '重试' : 'Retry') : url ? update : (zh ? '生成总笔记' : 'Generate note')}
                         </button>}
                 </div>
             </div>
+            {manual && manual === item?.run && item.waiting && <textarea className="mx-4 mt-2 w-[calc(100%-32px)] text-[13px]" readOnly
+                aria-label={zh ? '手动复制任务' : 'Copy manually'} onFocus={(e) => e.target.select()} value={item.instruction}/>}
             {item?.error && !stage && <p role="alert" className="mt-2 pl-11 pr-4 text-[13px] text-red-600">{item.error}</p>}
             {guide && <p className="mt-2 max-w-4xl pl-11 pr-4 text-[14px] leading-6 text-[#595960] dark:text-white/75">{guide}</p>}
             <details open={searching} className="group">

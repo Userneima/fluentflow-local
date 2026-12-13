@@ -55,7 +55,7 @@ def test_card_route_and_one_worker_per_topic(setup):
     item = client.get("/study-topics").json()["topics"][0]
     assert item["count"] == 2
     for _ in range(2):
-        assert client.post("/study-topics", json=item).json()["stage"]
+        assert client.post("/study-topics", json={**item, "writer": "claude"}).json()["stage"]
     assert len(workers) == 1
     assert task_activity.activity(rows["first"]).busy
     workers.pop().run()
@@ -68,7 +68,7 @@ def test_card_route_and_one_worker_per_topic(setup):
     assert updated["url"].endswith("/abc")
     assert updated["count"] == 1
     with pytest.raises(notes.TopicError, match="变化"):
-        notes.start("owner", "Tools", item["revision"])
+        notes.start("owner", "Tools", item["revision"], writer="claude")
 
 
 def test_update_includes_only_new_source_and_reads_existing(setup, tmp_path, monkeypatch):
@@ -79,7 +79,7 @@ def test_update_includes_only_new_source_and_reads_existing(setup, tmp_path, mon
     monkeypatch.setattr(topic_writing, "synthesize", lambda title, inputs, prev, *args: inputs[0]["id"] + prev)
     state = notes.states("owner")[0]
     assert state["count"] == 1
-    notes.start("owner", "Tools", state["revision"])
+    notes.start("owner", "Tools", state["revision"], writer="claude")
     workers.pop().run()
     assert "doneUser text" in published[0][-1] and "task=first" not in published[0][-1]
     assert published[0][2].endswith("/old")
@@ -92,12 +92,12 @@ def test_blocks_changed_sources_and_test_copies(setup, monkeypatch):
         return "draft"
     monkeypatch.setattr(topic_writing, "synthesize", changed)
     revision = notes.states("owner")[0]["revision"]
-    notes.start("owner", "Tools", revision)
+    notes.start("owner", "Tools", revision, writer="claude")
     workers.pop().run()
     assert not published and "修改" in notes.states("owner")[0]["error"]
     monkeypatch.setattr(notes.test_copy, "enabled", lambda: True)
     with pytest.raises(notes.TopicError):
-        notes.start("owner", "Tools", revision)
+        notes.start("owner", "Tools", revision, writer="claude")
 
 
 def test_uncovered_point_cannot_pass_even_if_reviewer_accepts(tmp_path):
@@ -197,7 +197,7 @@ def test_review_can_fix_a_misleading_qualification(tmp_path):
 def test_no_fallback_to_billed_model(setup, monkeypatch):
     _, workers, published = setup
     monkeypatch.setattr(notes.claude_text, "subscription_chat", lambda: (None, "api"))
-    notes.start("owner", "Tools", notes.states("owner")[0]["revision"])
+    notes.start("owner", "Tools", notes.states("owner")[0]["revision"], writer="claude")
     workers.pop().run()
     assert not published and "订阅" in notes.states("owner")[0]["error"]
 
@@ -216,7 +216,7 @@ def test_absent_delivery_needs_another_confirmation_and_fresh_check(setup, monke
     with pytest.raises(notes.TopicError, match="确认未写入"):
         fs.check_receipt(folder, "Tools", "", "")
     assert not published
-    notes.start("owner", "Tools", item["revision"])
+    notes.start("owner", "Tools", item["revision"], writer="claude")
     workers.pop().run()
     assert len(calls) == 2 and len(published) == 1
     assert published[0][0] != folder and (folder / "delivery.json").exists()
@@ -231,3 +231,85 @@ def test_late_append_is_recognized_instead_of_resent(tmp_path, monkeypatch):
         fs.check_receipt(tmp_path, "Title", url, "Previous")
     doc[0] += f"\n整理批次 {tmp_path.name}"
     assert fs.check_receipt(tmp_path, "Title", url, "Previous")["url"] == url
+
+
+def test_agent_topic_workflow_uses_the_current_writer_and_resumes(setup, monkeypatch):
+    from backend.routers.agent_v1.agent_material import router
+    from backend.core.local_request_scope import require_local_agent_access
+    from scripts.fluentflow_mcp import agent_material
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_local_agent_access] = lambda: None
+    client = TestClient(app)
+    monkeypatch.setattr(agent_material.core, "_require_local_edition", lambda _: None)
+    monkeypatch.setattr(agent_material.core, "_agent_request",
+                        lambda method, path, payload, **_: client.post(path, json=payload).json())
+    monkeypatch.setattr(notes.claude_text, "subscription_chat", lambda: pytest.fail("unexpected model call"))
+    _, workers, sent = setup
+    call = agent_material.topic_note
+    item = call()["topics"][0]
+    assert not workers
+    run = call(title=item["title"], revision=item["revision"], publish=True)["run"]
+    for answer in ['{"points":[{"line":1,"text":"Read"}]}'] * 2 + [
+        "Plan", "Read.〔1.1、2.1〕", '{"passed":true,"issues":[]}']:
+        assert not sent
+        workers.pop().run()
+        assert not notes._active
+        prompt = call(run=run)
+        assert prompt["status"] == "needs_answer" and prompt["prompt"]
+        assert call(run=run, step="stale", answer=answer)["ok"] is False
+        assert call(run=run, step=prompt["step"], answer=answer)["status"] == "working"
+    workers.pop().run()
+    assert call(run=run)["url"].endswith("/abc")
+    assert len(sent) == 1 and "Read.〔1.1、2.1〕" in sent[0][-1]
+
+
+def test_waiting_request_can_be_cancelled_and_rejects_late_answers(setup):
+    _, workers, sent = setup
+    run = notes.start("owner", "Tools", notes.states("owner")[0]["revision"])["run"]
+    workers.pop().run()
+    assert notes.states("owner")[0]["waiting"]
+    notes.cancel("owner", "Tools", run)
+    with pytest.raises(notes.TopicError):
+        notes.agent_step("owner", {"run": run})
+    assert not workers and not sent
+
+
+def test_dispatch_only_to_explicit_project_thread(setup, monkeypatch):
+    agent = notes.topic_agent
+    calls = []
+    monkeypatch.setattr(agent, "threads", lambda: [{"id": "chosen"}])
+    monkeypatch.setattr(agent, "_cli", lambda: "t3")
+    monkeypatch.setattr(agent.subprocess, "run", lambda args, **kw: calls.append(args))
+    with pytest.raises(notes.TopicError):
+        agent.send("wrong", "f" * 32)
+    agent.send("chosen", "a" * 32)
+    assert len(calls) == 1 and calls[0][:4] == ["t3", "thread", "send", "chosen"]
+    assert "topic_note" in calls[0][-1]
+
+
+def test_agent_pages_reassemble_long_material():
+    prompt = {"step": "test", "prompt": "正文" * 40000}
+    pages = [notes.topic_agent.page(prompt, i) for i in range(1, 15)]
+    assert "".join(p["prompt"] for p in pages) == prompt["prompt"]
+    assert all(len(json.dumps(p, ensure_ascii=False)) < 50000 for p in pages)
+
+
+def test_card_delivers_ticket_to_selected_thread_once_without_note_content(setup, monkeypatch):
+    from backend.routers.local_jobs import router
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    _, workers, published = setup
+    calls = []
+    monkeypatch.setattr(notes.topic_agent, "send", lambda target, ticket: calls.append((target, ticket)))
+    item = client.get("/study-topics").json()["topics"][0]
+    data = {"title": item["title"], "revision": item["revision"], "thread": "selected", "writer": "agent"}
+    state = client.post("/study-topics", json=data).json()
+    assert calls == [("selected", state["run"])]
+    assert "Tools" not in state["instruction"] and "Read the instructions" not in state["instruction"]
+    assert client.post("/study-topics", json=data).status_code == 409
+    assert len(calls) == 1
+    workers.pop().run()
+    assert notes.agent_step("owner", {"run": state["run"]})["status"] == "needs_answer"
+    assert not published

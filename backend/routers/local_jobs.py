@@ -9,7 +9,8 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from backend.core import topic_notes
+from backend.core import topic_agent, topic_notes
+from backend.core.local_request_scope import request_is_localhost
 from backend.core import cut_trust, note_progress, problem_records, study_record, study_topics, task_activity, task_steps
 from backend.core.error_diagnosis_fields import with_error_diagnoses
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
@@ -36,11 +37,26 @@ def study_topic_states(request: Request) -> dict[str, Any]:
     return {"topics": topic_notes.states(local_client_scope(request))}
 
 
+@router.get("/study-topics/threads")
+def topic_threads(request: Request) -> dict[str, Any]:
+    return {"threads": topic_agent.threads() if request_is_localhost(request) else []}
+
+
 @router.post("/study-topics")
 def generate_topic_note(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    owner = local_client_scope(request)
+    title = str(payload.get("title") or "")
     try:
-        return topic_notes.start(local_client_scope(request), str(payload.get("title") or ""),
-                                 str(payload.get("revision") or ""))
+        if payload.get("cancel"):
+            return topic_notes.cancel(owner, title, payload["cancel"])
+        target = payload.get("thread")
+        writer = payload.get("writer", "agent")
+        if target and (writer != "agent" or not request_is_localhost(request)):
+            raise topic_notes.TopicError("请从本机选择对话。")
+        state = topic_notes.start(owner, title, str(payload.get("revision") or ""), writer)
+        if target and state.get("run"):
+            topic_agent.send(target, state["run"])
+        return state
     except topic_notes.TopicError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

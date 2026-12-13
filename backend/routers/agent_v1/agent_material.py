@@ -291,3 +291,15 @@ def get_agent_note_part(request: Request, task_id: str, part: int) -> dict[str, 
         )}
     except visual_note_job.VisualNoteError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/topic-note")
+def topic_note(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from backend.core import topic_notes
+    from backend.core.request_scope import local_client_scope
+
+    try:
+        return topic_notes.agent_step(local_client_scope(request), payload)
+    except topic_notes.TopicError as exc:
+        return {"ok": False, "code": "topic_changed", "detail": str(exc),
+                "next": "Call topic_note() for current topics. Do not start a second request automatically."}

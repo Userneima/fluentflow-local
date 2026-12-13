@@ -15,14 +15,19 @@ afterEach(() => {cleanup();api.mockReset();});
 
 it('creates only after confirmation, renders progress and reads back the new link', async () => {
     api.mockResolvedValueOnce(reply({topics:[state]}))
+        .mockResolvedValueOnce(reply({threads:[{id:'picked',title:'My thread',model:'Codex'}]}))
         .mockResolvedValueOnce(reply({...state, stage:'提取知识点 1/3'}))
         .mockResolvedValueOnce(reply({topics:[{...state, url, count:0}]}));
     const confirm = vi.fn(async () => true);
     show(confirm);
     fireEvent.click(await screen.findByText('生成总笔记'));
+    await screen.findByText('My thread');
+    expect(screen.getByText('发送到对话').disabled).toBe(true);
+    expect(screen.getByText(/3 篇/)).toBeTruthy();
+    fireEvent.click(screen.getByText('My thread'));
+    fireEvent.click(screen.getByText('发送到对话'));
     expect(await screen.findByText('提取知识点 1/3')).toBeTruthy();
-    expect(confirm.mock.calls[0][0].message).toContain('3 篇');
-    expect(JSON.parse(api.mock.calls[1][1].body)).toEqual({title, revision:'rev'});
+    expect(JSON.parse(api.mock.calls[2][1].body)).toEqual({title, revision:'rev',writer:'agent',thread:'picked'});
     expect((await screen.findByRole('link', {}, {timeout:5000})).getAttribute('href')).toBe(url);
     expect(screen.queryByText('生成总笔记')).toBeNull();
 }, 7000);
@@ -33,8 +38,9 @@ it('keeps the published link while offering an update and respects cancel', asyn
     show(confirm);
     fireEvent.click(await screen.findByText('更新总笔记 · 3 条新增'));
     expect(screen.getByRole('link').getAttribute('href')).toBe(url);
-    expect(confirm.mock.calls[0][0].message).toContain('追加');
-    expect(api).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/追加/)).toBeTruthy();
+    fireEvent.click(screen.getByText('取消'));
+    expect(api.mock.calls.every(([,opts]) => !opts.body)).toBe(true);
 });
 
 it('keeps the old document accessible after a failed update', async () => {
@@ -43,4 +49,19 @@ it('keeps the old document accessible after a failed update', async () => {
     expect(await screen.findByText('核对失败')).toBeTruthy();
     expect(screen.getByRole('link').getAttribute('href')).toBe(url);
     expect(screen.getByText('重试')).toBeTruthy();
+});
+
+it('waits for a pasted task and only selects the subscription explicitly', async () => {
+    const writeText = vi.fn();
+    Object.defineProperty(navigator,'clipboard',{value:{writeText}, configurable:true});
+    api.mockResolvedValueOnce(reply({topics:[state]})).mockResolvedValueOnce(reply({threads:[]}))
+        .mockResolvedValueOnce(reply({...state,run:'abc',instruction:'task',waiting:'审查'}));
+    show(vi.fn());
+    fireEvent.click(await screen.findByText('生成总笔记'));
+    await screen.findByText(/未找到本项目/);
+    fireEvent.click(screen.getByText(/复制任务到其他/));
+    fireEvent.click(screen.getByRole('button',{name:'复制任务'}));
+    expect(await screen.findByText(/等待 Agent/)).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith('task');
+    expect(JSON.parse(api.mock.calls[2][1].body)).toEqual({title,revision:'rev',writer:'agent'});
 });

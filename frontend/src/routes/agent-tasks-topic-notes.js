@@ -15,6 +15,9 @@ export function useTopicNotes(groups, confirm, zh) {
     const [states, setStates] = useState(new Map());
     const [error, setError] = useState('');
     const [starting, setStarting] = useState('');
+    const [dialog,setDialog] = useState(null);
+    const [manual,setManual] = useState('');
+    const [copied,setCopied] = useState('');
     const serial = useRef(0);
     const refresh = useCallback(async () => {
         const id = ++serial.current;
@@ -35,24 +38,32 @@ export function useTopicNotes(groups, confirm, zh) {
         return () => { window.removeEventListener('focus',refresh); };
     }, [titles,refresh]);
     const running = [...states.values()].some((item) => item.stage);
+    const waiting = [...states.values()].some((item) => item.waiting);
     useEffect(() => {
-        if (!running) return;
+        if (!running && !waiting) return;
         const timer = setInterval(refresh, 2500);
         return () => clearInterval(timer);
-    }, [running, refresh]);
+    }, [running, waiting, refresh]);
 
-    const start = async (item) => {
-        if (starting || running || !item.count) return;
-        const {title, count, revision, url} = item;
-        const label = url ? (zh ? '更新总笔记' : 'Update note') : (zh ? '生成总笔记' : 'Generate note');
-        const message = zh
-            ? `用本机登录的 Claude 订阅整理这个主题的 ${count} 篇${url ? '新增' : ''}笔记，包含已学完的，排除已跳过的，不受当前筛选影响。\n${url ? '同时读取飞书现稿，核对后追加到原文，保留已有内容。' : '核对后保存到飞书「我的文档库」。'}不改变学习状态。`
-            : `Use the signed-in Claude subscription for ${count} notes across this topic, including completed clips and excluding skipped ones, regardless of filters. ${url ? 'Read the current document and append to it.' : 'Save to My Document Library in Feishu.'} Study status stays unchanged.`;
-        if (!await confirm({title: `${label} · ${title}`, message, confirmLabel: label})) return;
+    const copy = async (item) => {
+        try {
+            await navigator.clipboard.writeText(item.instruction);
+            setCopied(item.run);
+        } catch { setManual(item.run); }
+    };
+    const submit = async (item, choice, chosen) => {
+        if (starting || (running && choice !== 'cancel')) return;
+        const {title, revision} = item;
+        if (choice === 'cancel' && !await confirm({title:zh ? '取消这次写作？' : 'Cancel writing?',
+            message:zh ? '保留本机草稿，后续回复将不再写入飞书。' : 'Keep drafts and reject late replies.'})) return;
+        setDialog(null);
+        const payload = choice === 'cancel' ? {title,cancel:item.run}
+            : {title,revision,writer:choice === 'claude' ? 'claude' : 'agent',thread:chosen?.id};
         setStarting(title);
         serial.current++;
         try {
-            const state = await request({title,revision});
+            const state = await request(payload);
+            if (choice === "copy" && state.instruction) await copy(state);
             setStates((items) => new Map(items).set(title,state));
             setError('');
         } catch (err) {
@@ -60,5 +71,5 @@ export function useTopicNotes(groups, confirm, zh) {
             setError(err.message);
         } finally { setStarting(''); }
     };
-    return {states, error, starting, running, refresh, start};
+    return {states, error, starting, running, refresh, dialog, setDialog, submit, copy, copied, manual};
 }

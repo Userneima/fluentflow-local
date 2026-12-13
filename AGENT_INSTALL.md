@@ -188,7 +188,7 @@ directly. When asked for a note: submit with `submit_local_media` (a recording o
 `submit_video_link` using the default `intelligence="agent"`; hand `agent_cut` to a subagent with a fresh context, which uses
 `get_agent_cut_material`, `save_agent_cut` and `save_agent_cut_report`; when `wait_task` returns `agent_note` ready, the cut is
 rendering and the note can start. Fetch `get_agent_note_material`, write and check the note
-yourself (in a subagent with a fresh context), and `save_agent_note` with its `base_version`. When the material provides `study_topic`, pass the matching or newly chosen subject as `study_topic` to group short clips in the study queue.
+yourself (in a subagent with a fresh context), and `save_agent_note` with its `base_version`. When the material provides `study_topic`, pass the matching or newly chosen subject as `study_topic` to group short clips in the study queue. For a topic synthesis, use `topic_note` in the current conversation. A card supplies its run ID. Start a new run only when asked to publish to Feishu.
 A note left half written (`get_task`'s `note_draft`) goes to a new subagent for the parts left.
 Between `wait_task` calls say nothing; call it as a tool call of its own (not from a
 script), and each call holds up to four minutes. On Codex spawn subagents with

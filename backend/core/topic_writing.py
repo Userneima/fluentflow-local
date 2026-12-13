@@ -1,4 +1,4 @@
-"""Topic synthesis. Each call is stateless; the auditor sees the sources, not the writer's conversation."""
+"""Topic synthesis. Supply original sources again at review time, including for a same-session agent."""
 from __future__ import annotations
 
 import json
@@ -95,7 +95,7 @@ def synthesize(title: str, sources: list, previous: str, folder: Path, ask, prog
     inputs = dict(topic=title, sources=notes, previous=previous, points=points)
     draft = _call(ask, style, **inputs, plan=plan, rules=rules)
     for turn in range(3):
-        progress("复核修订稿" if turn else "独立核对遗漏、误引和重复")
+        progress("复核修订稿" if turn else "对照原文核对遗漏、误引和重复")
         (folder / f"draft-{turn}.md").write_text(draft, encoding="utf-8")
         issues = _check(draft, points, figures)
         audit = _call(ask, """独立审查，不信任初稿和清单。从每篇原文向正文查漏，再逐句反查依据、归属、
