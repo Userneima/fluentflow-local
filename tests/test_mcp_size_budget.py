@@ -126,6 +126,7 @@ def long_task(monkeypatch):
         assert response.status_code < 400, (path, response.text[:300])
         return response.json()
 
+    monkeypatch.setattr(core, "_backend_edition", lambda base: ("local", None))
     monkeypatch.setattr(core, "_agent_request", bridge)
     yield task_id
     job_store.delete_jobs([task_id])
