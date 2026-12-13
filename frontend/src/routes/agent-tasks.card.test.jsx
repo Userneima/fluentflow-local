@@ -208,13 +208,15 @@ describe('a finished record', () => {
 describe('the list of records', () => {
     const withFolder = (id, result) => finished(id, {output_folder: {path: `/Users/me/Movies/${id}/很长很长的产出文件夹路径`}, ...result});
 
-    it('shows a finished record as fact blocks and keeps the folder path behind a button', () => {
+    it('keeps duration visible and moves cut and note size into details', () => {
         tasks = [withFolder('a', {audio_duration_seconds: 3110, debreath: {status: 'completed', plan: {cut_count: 501, removed_seconds: 1136}}})];
         mount();
         const facts = screen.getByTestId('task-facts').textContent;
         expect(facts).toMatch(/51 分 50 秒/);
-        expect(facts).toMatch(/去气口 剪掉 18 分 56 秒/);
-        expect(facts).toMatch(/笔记 1200 字/);
+        expect(screen.queryByText(/去气口|笔记 1200 字/)).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: '详情'}));
+        expect(screen.getByText('去气口 剪掉 18 分 56 秒')).toBeTruthy();
+        expect(screen.getByText('笔记 1200 字')).toBeTruthy();
         // How long processing took is not on the row any more.
         expect(facts).not.toMatch(/处理|占原时长/);
         expect(screen.queryByText(/很长很长的产出文件夹路径/)).toBeNull();
@@ -295,11 +297,11 @@ describe('the list of records', () => {
         expect(screen.getByText('没有符合的记录。')).toBeTruthy();
     });
 
-    it('opens the processing report in one click on the cut block, and closes it again', () => {
+    it('opens the processing report in one click on details, and closes it again', () => {
         tasks = [finished('a', {debreath: {status: 'completed', survey: {has_report: true, to_judge: 0}, plan: {cut_count: 3, removed_seconds: 223}}})];
         mount();
         expect(screen.queryByTestId('cut-report-panel')).toBeNull();
-        const cut = screen.getByRole('button', {name: /去气口 剪掉 3 分 43 秒/});
+        const cut = screen.getByRole('button', {name: '详情'});
         fireEvent.click(cut);
         expect(screen.getByTestId('cut-report-panel')).toBeTruthy();
         expect(cut.getAttribute('aria-expanded')).toBe('true');
@@ -320,7 +322,7 @@ describe('the list of records', () => {
         mount();
         const slots = screen.getAllByRole('button', {name: '更多'}).map((button) => button.closest('span')?.previousElementSibling?.className || '');
         expect(slots).toHaveLength(2);
-        slots.forEach((className) => expect(className).toMatch(/size-9/));
+        slots.forEach((className) => expect(className).toMatch(/size-7/));
     });
 
     it('cancels a running task from the 更多 menu, after asking', async () => {
@@ -352,19 +354,15 @@ describe('the list of records', () => {
         expect(screen.getByRole('heading', {level: 2}).getAttribute('title')).toBe(longTitle);
     });
 
-    // Review 2026-10-23: the cut block that opens a report must look different
-    // from the ones that do not, without hovering over it.
-    it('marks the cut block that opens a report with a visible border', () => {
+    it('shows the cut summary without opening a missing report', () => {
         tasks = [
             finished('a', {debreath: {status: 'completed', survey: {has_report: true}, plan: {cut_count: 3, removed_seconds: 223}}}),
             finished('b', {debreath: {status: 'completed', plan: {cut_count: 3, removed_seconds: 46}}}),
         ];
         mount();
-        const openable = screen.getByRole('button', {name: /去气口 剪掉 3 分 43 秒/});
-        const plain = screen.getByText(/去气口 剪掉 46 秒/);
-        const visibleBorder = /(^|\s)!?border-\[#[0-9a-f]+\]/;
-        expect(openable.className).toMatch(visibleBorder);
-        expect(plain.className).not.toMatch(visibleBorder);
+        fireEvent.click(screen.getAllByRole('button', {name: '详情'})[1]);
+        expect(screen.getByText(/去气口 剪掉 46 秒/)).toBeTruthy();
+        expect(screen.queryByTestId('cut-report-panel')).toBeNull();
     });
 });
 
@@ -418,4 +416,37 @@ describe('a failed or cancelled record', () => {
         expect(facts).toMatch(/去气口 剪掉 30 秒/);
         expect(facts).toMatch(/笔记 800 字/);
     });
+});
+
+it('keeps one pinned heading during a recut, and lets the reader skip cut review without losing the warning', async () => {
+    tasks = [
+        finished('a', {audio_duration_seconds: 60, debreath: {status: 'completed', survey: {has_report: true, to_judge: 4}}}),
+        finished('b', {debreath: {status: 'running'}}),
+        finished('c', {}),
+    ];
+    tasks.forEach((job, index) => { job.metadata.pinned_at = `2026-12-10T10:00:0${3 - index}Z`; });
+    localStorage.setItem('fluentflow_playback_position_a', JSON.stringify({time: 90, duration: 120}));
+    mount();
+    expect(screen.getAllByText('正在学')).toHaveLength(1);
+    expect(screen.queryByText(/上次看到/)).toBeNull();
+    const card = screen.getByText('录像 a').closest('article');
+    expect(within(card).getByTestId('task-outcome')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', {name: '继续学习'}));
+    expect((await screen.findByTestId('editor-address')).textContent).toBe('/editor?task=a');
+});
+
+it('shows playable length for a cut recording and keeps original length in details', () => {
+    const lesson = finished('shorter', {
+        task_id: 'shorter', audio_duration_seconds: 600, transcript_media: 'debreath_media',
+        artifacts: {debreath_media: {filename: 'shorter.mp4'}},
+        debreath: {status: 'completed', plan: {kept_seconds: 360, source_duration_seconds: 600, removed_seconds: 240}},
+    });
+    lesson.metadata.pinned_at = '2026-12-10T10:00:00Z';
+    tasks = [lesson];
+    localStorage.setItem('fluentflow_playback_position_shorter', JSON.stringify({time: 410, duration: 600}));
+    mount();
+    expect(screen.queryByText(/上次看到/)).toBeNull();
+    expect(screen.getByTestId('task-facts').textContent).toMatch(/^6 分/);
+    fireEvent.click(screen.getByRole('button', {name: '详情'}));
+    expect(screen.getByText(/原片 10 分/)).toBeTruthy();
 });

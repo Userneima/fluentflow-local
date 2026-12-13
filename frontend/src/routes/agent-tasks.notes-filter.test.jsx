@@ -130,3 +130,28 @@ describe('the 有笔记 filter', () => {
         expect(titles()).toContain('短片 clip1');
     });
 });
+
+it('finds a pinned note by title, file and opening, and combines notes with unfinished', () => {
+    const stamp = '2026-11-25T01:00:00Z';
+    const lesson = withNote('001', stamp);
+    lesson.metadata.pinned_at = stamp;
+    lesson.result.note_title = '网络课程';
+    lesson.result.summary_markdown = '开头有 TCP' + '示'.repeat(240) + '尾部';
+    const done = withNote('002', stamp);
+    done.metadata.studied = {at: stamp, course: '课程'};
+    tasks = [lesson, done, failedClip('003', stamp)];
+    localStorage.setItem('fluentflow_playback_position_001', JSON.stringify({time: 125, duration: 360}));
+    mount();
+    expect(screen.getByText('正在学')).toBeTruthy();
+    expect(screen.getByText('上次看到 02:05')).toBeTruthy();
+    expect(screen.getByRole('button', {name: '继续学习'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: /有笔记/}));
+    fireEvent.click(screen.getByRole('checkbox', {name: '只看未学完'}));
+    expect(titles()).toEqual(['网络课程']);
+    fireEvent.click(screen.getByRole('checkbox', {name: '只看未学完'}));
+    expect(titles()).toHaveLength(2);
+    for (const value of ['网络', 'tcp', '001.mp4', '录像 001', '尾部']) {
+        fireEvent.change(screen.getByRole('searchbox'), {target: {value}});
+        expect(titles()).toEqual(value === '尾部' ? [] : ['网络课程']);
+    }
+});

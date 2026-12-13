@@ -3,8 +3,13 @@
 // the 学完的 list's course groups.
 import {useEffect, useMemo, useState} from 'react';
 import {jobDisplayTitle, isPinnedJob, isStudiedJob, studiedOf} from '../app/shared.jsx';
-import {isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob, isTranscriptOnlyJob} from '../lib/taskState.js';
+import {isLiveTask, isOpenProblemRecord, normalizeTaskState, TASK_STATE_QUEUED, taskOutcome, noteCharsOf, isChatUseJob, isTranscriptOnlyJob} from '../lib/taskState.js';
 import {jobsFromCurrentJob, mergeJobs, sourceKindOf, taskIdForJob} from './agent-tasks-jobs.js';
+
+const matchesSearch = (job, lang, needle) => [
+    jobDisplayTitle(job, lang), job.source_filename, job.result?.note_title,
+    (job.result?.summary_preview || job.result?.summary_markdown || '').slice(0, 240),
+].some((part) => String(part || '').toLowerCase().includes(needle));
 
 export const RECORD_FILTERS = [
     {id: 'all', zh: '全部', en: 'All', match: () => true},
@@ -12,6 +17,7 @@ export const RECORD_FILTERS = [
     // short clips it only wanted the transcript of (the note it wrote lives
     // elsewhere); this view keeps the ones read here (2026-11-19, decision 6.77).
     {id: 'notes', zh: '有笔记', en: 'With notes', match: (job) => noteCharsOf(job) > 0},
+    {id: 'unread', zh: '只看未学完', en: 'Unfinished only', match: (job) => noteCharsOf(job) > 0 && !isStudiedJob(job)},
     // Notes he clicked 学完了 on, grouped by the folder of the recording
     // (2026-11-25; it stands in for a favourites list, decision 6.76).
     {id: 'studied', zh: '学完的', en: 'Studied', match: isStudiedJob},
@@ -163,7 +169,7 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     const [filter, setFilterState] = useState(() => (location.state?.highlightTaskId ? 'all' : readKeptFilter()));
     const setFilter = (value) => {
         setFilterState(value);
-        keepFilter(value);
+        keepFilter(value === 'unread' ? 'notes' : value);
     };
     useEffect(() => {
         if (highlightTaskId) setFilterState('all');
@@ -198,20 +204,18 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
             rule.match(job)
             && sourceRule.match(job)
             && lengthRule.match(job)
-            && (!needle || jobDisplayTitle(job, lang).toLowerCase().includes(needle))
+            && (!needle || matchesSearch(job, lang, needle))
         ));
         return filter === 'studied' ? groupStudied(matched) : {ordered: matched, courseStarts: new Map()};
     }, [mainJobs, filter, query, lang, source, length]);
     const {ordered: visibleJobs, courseStarts} = listed;
-    // Where the pinned records end: a small label above the first record after
-    // them, so the line between "pinned" and "the rest" is visible.
-    // Not in 学完的: it is grouped by course, and a studied one pinned again
-    // would put the line inside a course.
-    const restStartTaskId = useMemo(() => {
-        if (filter === 'studied') return '';
-        const firstRest = visibleJobs.findIndex((job) => !isPinnedJob(job) && taskOutcome(job).kind !== 'live');
-        if (firstRest <= 0 || !isPinnedJob(visibleJobs[firstRest - 1])) return '';
-        return taskIdForJob(visibleJobs[firstRest]);
+    // Live records precede the pinned group. Studied records have their own course headings.
+    const {pinnedStartTaskId, restStartTaskId} = useMemo(() => {
+        if (filter === 'studied') return {};
+        const first = visibleJobs.findIndex((job) => !isLiveTask(job));
+        if (first < 0 || !isPinnedJob(visibleJobs[first])) return {};
+        const rest = visibleJobs.find((job, index) => index > first && !isPinnedJob(job));
+        return {pinnedStartTaskId: taskIdForJob(visibleJobs[first]), restStartTaskId: taskIdForJob(rest)};
     }, [visibleJobs, filter]);
     // Counted over the records above only: a clip used in the conversation stays
     // out of the toolbar's numbers too (decision 6.116), or the page would say
@@ -228,7 +232,7 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     const chatUseJobs = useMemo(() => {
         const needle = query.trim().toLowerCase();
         if (!needle) return chatUseTasks;
-        return chatUseTasks.filter((job) => jobDisplayTitle(job, lang).toLowerCase().includes(needle));
+        return chatUseTasks.filter((job) => matchesSearch(job, lang, needle));
     }, [chatUseTasks, query, lang]);
     // 只转录或下载的: its own group, same rules as the conversation clips.
     const [quietOpen, setQuietOpen] = useState(false);
@@ -238,11 +242,11 @@ export const useRecordList = ({currentJob, jobs, lang, location, highlightTaskId
     const quietJobs = useMemo(() => {
         const needle = query.trim().toLowerCase();
         if (!needle) return quietTasks;
-        return quietTasks.filter((job) => jobDisplayTitle(job, lang).toLowerCase().includes(needle));
+        return quietTasks.filter((job) => matchesSearch(job, lang, needle));
     }, [quietTasks, query, lang]);
     return {
         queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
-        query, setQuery, filter, setFilter, filterCounts, visibleJobs, restStartTaskId, courseStarts,
+        query, setQuery, filter, setFilter, filterCounts, visibleJobs, pinnedStartTaskId, restStartTaskId, courseStarts,
         queuedCount, runningCount,
         source, setSource, length, setLength, sourceChoices, lengthChoices,
         chatUseJobs: filter === 'all' ? chatUseJobs : [],

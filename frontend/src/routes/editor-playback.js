@@ -1,3 +1,4 @@
+import {playbackPositionKey, readPlaybackPosition} from '../lib/playbackPosition.js';
 // Playback on the editor page and the transcript following it, moved out of
 // editor.jsx: the player's clock, speed and remembered position, seeking,
 // the sentence playing and scrolling to it, following switched off by
@@ -56,7 +57,7 @@ export const usePlaybackFollow = ({
     const mediaRef = useRef(null);
     const transcriptScrollRef = useRef(null);
     const segmentRefs = useRef({});
-    const playbackMemoryKey = result ? `fluentflow_playback_position_${activeTaskId}` : '';
+    const playbackMemoryKey = result ? playbackPositionKey(activeTaskId) : '';
     const playbackDuration = mediaDuration || durSec || 0;
     const activeReviewMode = canUseVideoReview ? transcriptReviewMode : 'text';
     const shouldShowVideoReview = shouldKeepVideoReviewMounted({activeReviewMode});
@@ -100,10 +101,8 @@ export const usePlaybackFollow = ({
             return;
         }
         try {
-            const saved = JSON.parse(localStorage.getItem(playbackMemoryKey) || '{}');
-            const savedTime = Number(saved?.time);
-            const safeDuration = nextDuration || Number(saved?.duration) || durSec || 0;
-            if (Number.isFinite(savedTime) && savedTime > 1 && (!safeDuration || savedTime < safeDuration - 1)) {
+            const savedTime = readPlaybackPosition(playbackMemoryKey, nextDuration, durSec);
+            if (savedTime) {
                 media.currentTime = savedTime;
                 updateMediaCurrentTime(savedTime, {persist: false});
                 return;

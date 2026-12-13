@@ -382,9 +382,11 @@ export const noteTileValue = (job, lang) => {
 
 // Length and size, and for a link the platform it came from: where a downloaded
 // video came from is not visible anywhere else on the row.
-export const sizeAndLengthLabel = (job, lang) => {
+export const recordDuration = (job) => Number(job?.result?.audio_duration_seconds || job?.source_duration_seconds || job?.metadata?.duration_seconds || 0) || 0;
+
+export const sizeAndLengthLabel = (job, lang, includeDuration = true) => {
     const sizeMb = Number(job?.source_file_size_mb || job?.metadata?.file_size_mb || 0) || 0;
-    const durationSec = Number(job?.result?.audio_duration_seconds || job?.source_duration_seconds || job?.metadata?.duration_seconds || 0) || 0;
+    const durationSec = includeDuration && recordDuration(job);
     const parts = [];
     if (durationSec) parts.push(fmtDuration(durationSec, lang));
     if (sizeMb) parts.push(fmtFileSize(sizeMb));

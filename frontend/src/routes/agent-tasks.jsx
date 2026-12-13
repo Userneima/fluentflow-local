@@ -40,7 +40,7 @@ const AgentTasks = () => {
     const {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice} = useNavigationNotices(location);
     const {
         queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
-        query, setQuery, filter, setFilter, filterCounts, visibleJobs, restStartTaskId, courseStarts,
+        query, setQuery, filter, setFilter, filterCounts, visibleJobs, pinnedStartTaskId, restStartTaskId, courseStarts,
         queuedCount, runningCount, chatUseJobs, chatUseOpen, setChatUseOpen,
         source, setSource, length, setLength, sourceChoices, lengthChoices,
         quietJobs, quietOpen, setQuietOpen,
@@ -71,7 +71,7 @@ const AgentTasks = () => {
     const {busy, retryError, cancelPendingUpload, cardHandlers} = useTaskActions({confirm, t, lang, navigate, loadJobs, setError});
 
     return (
-        <main className="ml-[var(--sidebar-offset)] h-dvh flex-1 overflow-y-auto bg-[#f8f7fb] px-6 py-5 text-[#111111] transition-[margin] duration-200 ease-out hide-scrollbar dark:bg-[#101010] dark:text-white/[0.92] lg:px-10">
+        <main className="ml-[var(--sidebar-offset)] h-dvh flex-1 overflow-y-auto bg-[#f8f7fb] px-6 py-5 max-[539px]:px-3 text-[#111111] transition-[margin] duration-200 ease-out hide-scrollbar dark:bg-[#101010] dark:text-white/[0.92] lg:px-10">
             <div className="mx-auto max-w-7xl space-y-5">
 
                 {error && (
@@ -127,6 +127,7 @@ const AgentTasks = () => {
                     displayJobs={displayJobs}
                     visibleJobs={visibleJobs}
                     queueUploadJob={queueUploadJob}
+                    pinnedStartTaskId={pinnedStartTaskId}
                     restStartTaskId={restStartTaskId}
                     courseStarts={courseStarts}
                     queueAheadName={queueAheadName}

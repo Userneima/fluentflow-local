@@ -47,7 +47,7 @@ export default function OutputFolderLine({taskId, result, lang = 'zh', className
                     disabled={busy}
                     aria-label={label}
                     title={error || `${label}：${path}`}
-                    className={labelled ? button('secondary', 'sm') : iconButton('secondary', 'sm')}
+                    className={labelled ? button('secondary', 'sm') : iconButton(compact ? 'quiet' : 'secondary', 'sm')}
                 >
                     <SvgIcon name="folder_open" className="text-base"/>
                     {labelled && label}

@@ -13,12 +13,21 @@ const choiceOptions = (choices, lang) => choices.map((item) => ({value: item.id,
 
 export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, runningCount, queuedCount, query, setQuery,
     source, setSource, length, setLength, sourceChoices = [], lengthChoices = []}) => (
-    <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <section className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'zh' ? '筛选' : 'Filter'}>
             {RECORD_FILTERS.map((item) => {
                 const count = filterCounts[item.id];
-                if (item.id !== 'all' && !count && filter !== item.id) return null;
-                const active = filter === item.id;
+                if (item.id !== 'all' && !count && filter !== item.id && !(item.id === 'notes' && filter === 'unread')) return null;
+                if (item.id === 'unread') {
+                    if (filter !== 'notes' && filter !== 'unread') return null;
+                    return (
+                        <label key={item.id} className="mx-1 flex cursor-pointer items-center gap-1 text-[12px]">
+                            <input type="checkbox" checked={filter === 'unread'} onChange={(event) => setFilter(event.target.checked ? 'unread' : 'notes')}/>
+                            {lang === 'zh' ? item.zh : item.en}
+                        </label>
+                    );
+                }
+                const active = filter === item.id || (item.id === 'notes' && filter === 'unread');
                 return (
                     <button
                         key={item.id}
@@ -62,13 +71,13 @@ export const RecordsToolbar = ({lang, loading, filter, setFilter, filterCounts, 
                     onChange={setLength}
                 />
             ) : null}
-            <label className="relative block sm:w-64">
+            <label className="relative block min-w-0 max-w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9a9ba0]" strokeWidth={2.15}/>
                 <input
                     type="search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder={lang === 'zh' ? '搜索标题' : 'Search titles'}
+                    placeholder={lang === 'zh' ? '搜标题、文件名或笔记开头' : 'Title, file or note opening'}
                     className="h-8 w-full rounded-[10px] border border-[#dedada] bg-white pl-9 pr-3 text-[13px] font-semibold text-[#111111] outline-none placeholder:text-[#a2a3a8] focus:border-[#111111] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white dark:focus:border-white/40"
                 />
             </label>
@@ -106,7 +115,7 @@ const QuietGroup = ({testId, label, hint, open, setOpen, jobs, lang, queueAheadN
     </div>
 );
 
-export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}, quietJobs = [], quietOpen = false, setQuietOpen = () => {}}) => (
+export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploadJob, pinnedStartTaskId, restStartTaskId, courseStarts, queueAheadName, retryError, highlightTaskId, busy, cardHandlers, chatUseJobs = [], chatUseOpen = false, setChatUseOpen = () => {}, quietJobs = [], quietOpen = false, setQuietOpen = () => {}}) => (
     <section className="space-y-2">
         {loading && !displayJobs.length && !queueUploadJob && (
             <div className="flex h-48 items-center justify-center rounded-[16px] border border-[#e4e0e0] bg-white text-sm font-semibold text-[#676970] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
@@ -131,20 +140,23 @@ export const RecordsList = ({lang, loading, displayJobs, visibleJobs, queueUploa
                 </div>
             </div>
         )}
-        {displayJobs.length > 0 && visibleJobs.length === 0 && !chatUseJobs.length && (
+        {displayJobs.length > 0 && visibleJobs.length === 0 && !chatUseJobs.length && !quietJobs.length && (
             <p className="rounded-[16px] border border-dashed border-[#dedada] bg-white px-4 py-8 text-center text-[13px] font-semibold text-[#85868c] dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white/50">
                 {lang === 'zh' ? '没有符合的记录。' : 'No matching records.'}
             </p>
         )}
         {visibleJobs.map((job) => (
             <Fragment key={taskIdForJob(job)}>
+            {pinnedStartTaskId && pinnedStartTaskId === taskIdForJob(job) ? (
+                <h2 className="px-1 text-[16px] font-bold text-[#111111] dark:text-white">{lang === 'zh' ? '正在学' : 'Learning'}</h2>
+            ) : null}
             {restStartTaskId && restStartTaskId === taskIdForJob(job) ? (
-                <p data-testid="records-after-pinned" className="px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
+                <p data-testid="records-after-pinned" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
                     {lang === 'zh' ? '其余记录' : 'Other records'}
                 </p>
             ) : null}
             {courseStarts?.has(taskIdForJob(job)) ? (
-                <p data-testid="records-course" className="px-1 pt-2 text-[12px] font-bold text-[#85868c] dark:text-white/50">
+                <p data-testid="records-course" className="px-1 pt-3 text-[15px] font-bold text-[#57585d] dark:text-white/80">
                     {courseStarts.get(taskIdForJob(job))}
                 </p>
             ) : null}

@@ -3,11 +3,14 @@
 // shows, so a 5-second poll that did not change a row does not render it.
 import {memo, useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {AlertCircle, CheckCheck, ChevronDown, ExternalLink, LoaderCircle, MoreHorizontal, Pin, Trash2} from 'lucide-react';
+import {AlertCircle, BookOpen, CheckCheck, ChevronDown, ExternalLink, LoaderCircle, MoreHorizontal, Pin, Trash2} from 'lucide-react';
 import {CutReport, hasReport} from '../components/CutReport.jsx';
 import AgentCutWait from '../components/AgentCutWait.jsx';
 import OutputFolderLine from '../components/OutputFolderLine.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
+import {playbackMediaChoice} from './editor-helpers.js';
+import {fmtDuration, fmtTime} from '../lib/format.js';
+import {playbackPositionKey, readPlaybackPosition} from '../lib/playbackPosition.js';
 import {noteFallbackSentence} from '../lib/noteWriter.js';
 import {
     fmtBytes,
@@ -43,6 +46,7 @@ import {
     formatTaskDateTime,
     liveStageDetail,
     noteTileValue,
+    recordDuration,
     sizeAndLengthLabel,
     stageLabel,
 } from './agent-tasks-labels.js';
@@ -54,12 +58,7 @@ const OUTCOME_PILL_CLASS = {
     live: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-400/20 dark:bg-blue-400/10 dark:text-blue-200',
 };
 
-// One row per record (records page redesign, 2026-10-23): the title opens the
-// editor, the facts are small blocks that wrap rather than
-// truncate, the cut block opens the processing report in place, and the right
-// side holds three icon buttons in fixed slots (pin, output folder, more). A
-// finished record with nothing wrong carries no badge, the same rule as the
-// start page's recent list.
+// Keep actionable states visible. Only finished notes get a compact reading row.
 const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highlighted = false, cancellingTaskId, deletingTaskId, openingTaskId, retryingTaskId, downloadingTaskId, resumingTaskId, stoppingTaskId, pinningTaskId, chatUseTaskId, problemTaskId, onCancel, onChatUse, onDelete, onDownloadCut, onOpenResult, onOpenSteps, onPin, onProblemDismiss, onRetry, onResume, onStop}) => {
     const zh = lang === 'zh';
     const taskId = taskIdForJob(job);
@@ -90,7 +89,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     const outcome = taskOutcome(job, lang);
     const cutTile = debreathTile(job, lang);
     const reportAvailable = hasReport(job);
-    const sizeAndLength = sizeAndLengthLabel(job, lang);
+
     const noteHint = noteFallbackSentence(job?.result, lang);
     const delivery = cutFileDelivery(job, lang);
     const opening = openingTaskId === taskId;
@@ -161,14 +160,32 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
     // A download-only task (已下载) has no cut or note by request: neither block shows.
     const showCut = !result.download_only && (!failed || (result.debreath && typeof result.debreath === 'object') || reportAvailable);
     const showNote = !result.download_only && (!failed || noteChars > 0);
+    const canRead = completed && noteChars > 0 && showNote;
+    const reading = canRead && outcome.kind === 'done' && !problemOpen;
+    const plan = result.debreath?.plan;
+    const cutDuration = playbackMediaChoice(result)?.isCut ? Number(plan?.kept_seconds) : 0;
+    const duration = cutDuration || recordDuration(job);
+    const position = pinned && canRead
+        ? readPlaybackPosition(playbackPositionKey(taskId), cutDuration || result.audio_duration_seconds, duration)
+        : 0;
+    const noteTitle = canRead && String(result.note_title || '').trim();
+    const heading = noteTitle || displayTitle;
+    const readButton = canRead ? (
+        <button type="button" disabled={opening} onClick={() => onOpenResult(job, {readNote: true})} className={`${button(pinned ? 'primary' : 'quiet', 'sm')} min-w-24`}>
+            <BookOpen className="size-4"/>
+            {pinned ? (zh ? '继续学习' : 'Continue') : (zh ? '看笔记' : 'Read note')}
+        </button>
+    ) : null;
+    const date = formatTaskDateTime(job?.updated_at || job?.created_at, lang);
+    const sizeAndLength = sizeAndLengthLabel(job, lang, !reading);
     return (
         <article
             ref={highlightRef}
             data-highlighted={highlighted ? 'true' : undefined}
-            className={`rounded-[16px] border bg-white px-4 py-3 dark:bg-white/[0.055] ${highlighted ? 'border-primary ring-2 ring-primary/30' : 'border-[#e4e1e1] dark:border-white/[0.10]'}`}
+            className={`rounded-[16px] border bg-white px-3 dark:bg-white/[0.055] ${pinned ? 'py-3' : 'py-2'} ${highlighted ? 'border-primary ring-2 ring-primary/30' : 'border-[#e4e1e1] dark:border-white/[0.10]'}`}
         >
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5">
-                <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-2 max-[699px]:col-span-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+                <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-2 max-[899px]:col-span-2">
                     {isStudiedJob(job) ? (
                         <span data-testid="task-studied" title={zh ? '已学完' : 'Studied'} className="mt-[3px] inline-flex shrink-0 text-[#85868c] dark:text-white/50">
                             <CheckCheck className="size-4" strokeWidth={2.15} aria-label={zh ? '已学完' : 'Studied'}/>
@@ -180,69 +197,90 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                             {outcome.label}
                         </span>
                     ) : null}
-                    <h2 className="min-w-0 font-headline text-[15px] font-extrabold leading-[22px] text-[#111111] dark:text-white" title={displayTitle}>
-                        {completed ? (
-                            <button
-                                type="button"
-                                disabled={opening}
-                                onClick={() => onOpenResult(job)}
-                                className={`${textButton} line-clamp-2 break-words`}
-                            >
-                                {displayTitle}
-                            </button>
-                        ) : (
-                            <span className="line-clamp-2 break-words">{displayTitle}</span>
-                        )}
-                    </h2>
-                    {opening ? <LoaderCircle className="mt-1 size-4 shrink-0 animate-spin text-[#85868c]" strokeWidth={2.15}/> : null}
-                </div>
-                <div data-testid="task-facts" className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="mr-0.5 whitespace-nowrap text-[12px] font-semibold text-[#85868c] dark:text-white/50">
-                        {formatTaskDateTime(job?.updated_at || job?.created_at, lang)}
-                    </span>
-                    {terminal ? (
-                        <>
-                            {sizeAndLength ? <span className={factBlock}>{sizeAndLength}</span> : null}
-                            {!showCut ? null : reportAvailable ? (
+                    <div className="min-w-0">
+                        <h2 className="min-w-0 font-headline text-[15px] font-semibold leading-[22px] text-[#111111] dark:text-white" title={heading}>
+                            {completed ? (
                                 <button
                                     type="button"
-                                    aria-expanded={reportOpen}
-                                    onClick={() => setReportOpen((value) => !value)}
-                                    title={zh ? (reportOpen ? '收起处理说明' : '看处理说明') : (reportOpen ? 'Hide processing report' : 'Processing report')}
-                                    className={factToggle(reportOpen)}
+                                    disabled={opening}
+                                    onClick={() => onOpenResult(job)}
+                                    className={`${textButton} line-clamp-2 break-words`}
                                 >
-                                    {cutText}
-                                    <ChevronDown className={`size-3.5 transition-transform ${reportOpen ? 'rotate-180' : ''}`} strokeWidth={2.4}/>
+                                    {heading}
                                 </button>
                             ) : (
-                                <span className={factBlock}>{cutText}</span>
+                                <span className="line-clamp-2 break-words">{displayTitle}</span>
                             )}
-                            {showNote ? <span className={factBlock}>{zh ? '笔记' : 'Note'} {noteTileValue(job, lang)}</span> : null}
-                            {sourceHref ? (
-                                <a
-                                    href={sourceHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    data-testid="task-source-link"
-                                    title={sourceHref}
-                                    className={`inline-flex items-center gap-1 whitespace-nowrap ${linkButton('blue', 'sm')}`}
-                                >
-                                    {zh ? '打开原链接' : 'Open the original'}
-                                    <ExternalLink className="size-3.5" strokeWidth={2.15}/>
-                                </a>
-                            ) : null}
-                        </>
-                    ) : (
-                        <span className={factBlock}>{stageLabel(job, lang)}{noteWritingLabel(job, lang) ? '' : ` · ${progressLabel}`}</span>
-                    )}
+                        </h2>
+                        {canRead ? (
+                            <div className="flex min-w-0 items-center gap-2 text-[12px] leading-5 text-[#676970] dark:text-white/60">
+                                {position ? <span className="shrink-0 tabular-nums text-primary dark:text-blue-300">{zh ? '上次看到' : 'Last at'} {fmtTime(position)}</span> : null}
+                                {noteTitle && noteTitle !== displayTitle ? <span className="truncate" title={displayTitle}>{displayTitle}</span> : null}
+                                {reading && !position ? <span className="shrink-0">{date}</span> : null}
+                            </div>
+                        ) : null}
+                    </div>
+                    {opening ? <LoaderCircle className="mt-1 size-4 shrink-0 animate-spin text-[#85868c]" strokeWidth={2.15}/> : null}
                 </div>
-                <div className="col-start-2 row-start-1 row-span-2 flex items-start gap-2 self-start max-[699px]:row-start-2 max-[699px]:row-span-1">
+                {reading ? (
+                    <div data-testid="task-facts" className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#57585d] dark:text-white/70 max-[539px]:justify-between max-[539px]:gap-x-0 max-[899px]:col-start-1 max-[899px]:row-start-2 max-[539px]:col-span-2">
+                        <span className="w-24 tabular-nums max-[539px]:w-auto">{duration ? fmtDuration(duration, lang) : ''}</span>
+                        {readButton}
+                        <button type="button" aria-expanded={reportOpen} onClick={() => setReportOpen((value) => !value)} className={button('quiet', 'sm')}>
+                            {zh ? '详情' : 'Details'}
+                            <ChevronDown className={`size-3.5 transition-transform ${reportOpen ? 'rotate-180' : ''}`}/>
+                        </button>
+                    </div>
+                ) : (
+                    <div data-testid="task-facts" className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 max-[539px]:col-span-2">
+                        {readButton}
+                        <span className="mr-0.5 whitespace-nowrap text-[12px] font-semibold text-[#85868c] dark:text-white/50">
+                            {date}
+                        </span>
+                        {terminal ? (
+                            <>
+                                {sizeAndLength ? <span className={factBlock}>{sizeAndLength}</span> : null}
+                                {!showCut ? null : reportAvailable ? (
+                                    <button
+                                        type="button"
+                                        aria-expanded={reportOpen}
+                                        onClick={() => setReportOpen((value) => !value)}
+                                        title={zh ? (reportOpen ? '收起处理说明' : '看处理说明') : (reportOpen ? 'Hide processing report' : 'Processing report')}
+                                        className={factToggle(reportOpen)}
+                                    >
+                                        {cutText}
+                                        <ChevronDown className={`size-3.5 transition-transform ${reportOpen ? 'rotate-180' : ''}`} strokeWidth={2.4}/>
+                                    </button>
+                                ) : (
+                                    <span className={factBlock}>{cutText}</span>
+                                )}
+                                {showNote ? <span className={factBlock}>{zh ? '笔记' : 'Note'} {noteTileValue(job, lang)}</span> : null}
+                                {sourceHref ? (
+                                    <a
+                                        href={sourceHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        data-testid="task-source-link"
+                                        title={sourceHref}
+                                        className={`inline-flex items-center gap-1 whitespace-nowrap ${linkButton('blue', 'sm')}`}
+                                    >
+                                        {zh ? '打开原链接' : 'Open the original'}
+                                        <ExternalLink className="size-3.5" strokeWidth={2.15}/>
+                                    </a>
+                                ) : null}
+                            </>
+                        ) : (
+                            <span className={factBlock}>{stageLabel(job, lang)}{noteWritingLabel(job, lang) ? '' : ` · ${progressLabel}`}</span>
+                        )}
+                    </div>
+                )}
+                <div className={`flex items-center gap-1 ${reading ? 'col-start-3 row-start-1' : 'col-start-2 row-start-1 row-span-2'} max-[899px]:col-start-2 max-[899px]:row-start-2 max-[899px]:row-span-1 max-[539px]:col-start-1 max-[539px]:col-span-2 max-[539px]:row-start-3 max-[539px]:justify-end`}>
                     {/* Fixed slots: a record without an output folder keeps the
                         space, so the menu button lines up down the list.
                         置顶 is its own button and carries the state too (dark
                         and filled when pinned), so the title stays at the left
                         edge and the point of view is one place only. */}
-                    <span className="inline-flex size-9">
+                    <span className="inline-flex size-7">
                         {quickDelete ? (
                             <button
                                 type="button"
@@ -251,7 +289,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                                 title={zh ? '删除记录' : 'Delete record'}
                                 disabled={deletingTaskId === taskId}
                                 onClick={() => onDelete(job)}
-                                className={iconButton()}
+                                className={iconButton('quiet')}
                             >
                                 <Trash2 className="size-4" strokeWidth={2.15}/>
                             </button>
@@ -264,20 +302,20 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                                 title={pinLabel}
                                 disabled={pinningTaskId === taskId}
                                 onClick={() => onPin(job)}
-                                className={iconButton()}
+                                className={iconButton('quiet')}
                             >
                                 <Pin className="size-4" strokeWidth={2.15} fill={pinned ? 'currentColor' : 'none'}/>
                             </button>
                         ) : null}
                     </span>
-                    <span className="inline-flex size-9">
+                    <span className="inline-flex size-7">
                         <OutputFolderLine taskId={taskId} result={job?.result} lang={lang} compact/>
                     </span>
-                    <span className="inline-flex size-9">
+                    <span className="inline-flex size-7">
                         {menuItems.length ? (
                             <DropdownMenu
                                 trigger={(
-                                    <button type="button" disabled={menuBusy} aria-label={zh ? '更多' : 'More'} title={zh ? '更多' : 'More'} className={iconButton()}>
+                                    <button type="button" disabled={menuBusy} aria-label={zh ? '更多' : 'More'} title={zh ? '更多' : 'More'} className={iconButton('quiet')}>
                                         {menuBusy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={2.15}/> : <MoreHorizontal className="size-4" strokeWidth={2.15}/>}
                                     </button>
                                 )}
@@ -360,8 +398,17 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                     )}
                 </div>
             ) : null}
-            <AgentCutWait job={job}/>
-            {reportOpen ? (
+            {reading && reportOpen ? (
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-[#e4e1e1] pt-2 text-[12px] text-[#57585d] dark:border-white/10 dark:text-white/70">
+                    {position ? <span>{date}</span> : null}
+                    {cutDuration > 0 && plan.source_duration_seconds > 0 ? <span>{zh ? '原片' : 'Original'} {fmtDuration(plan.source_duration_seconds, lang)}</span> : null}
+                    {sizeAndLength ? <span>{sizeAndLength}</span> : null}
+                    <span>{cutText}</span>
+                    <span>{zh ? '笔记' : 'Note'} {noteTileValue(job, lang)}</span>
+                </div>
+            ) : null}
+            {!reading || reportOpen || result.agent_cut?.status === 'waiting' ? <AgentCutWait job={job}/> : null}
+            {reportOpen && reportAvailable ? (
                 <div data-testid="cut-report-panel" className="mt-3 rounded-[12px] border border-[#dedada] bg-[#fbfbfb] px-3 py-3 dark:border-white/[0.10] dark:bg-white/[0.04]">
                     <CutReport job={job} embedded/>
                 </div>
@@ -380,13 +427,14 @@ const cardRenderKey = (job) => {
         taskIdForJob(job),
         job?.updated_at, job?.created_at, job?.status, job?.task_state, job?.stage, job?.progress,
         job?.error_reason, job?.source_filename, job?.source_file_size_mb, job?.source_duration_seconds,
-        !!job?.result, result.summary_chars, result.summary_status, result.summary_error, result.summary_skipped,
+        !!job?.result, result.note_title, result.audio_duration_seconds, result.summary_chars, result.summary_status, result.summary_error, result.summary_skipped,
         result.summary_written_from, String(result.summary_markdown || '').length,
         result.note_written_by, result.note_fallback_reason, result.agent_cut?.status, result.agent_cut?.fallback_reason,
         !!result.artifacts?.debreath_media,
         debreath.status, debreath.delivered, debreath.delivery_error, debreath.used_for_transcription,
         debreath.already_cut, debreath.not_worth_rendering, debreath.render_verified, debreath.rendered,
-        debreath.plan?.cut_count, debreath.plan?.removed_seconds,
+        debreath.plan?.cut_count, debreath.plan?.removed_seconds, debreath.plan?.kept_seconds,
+        debreath.plan?.source_duration_seconds, result.transcript_media, result.playback_media_kind,
         // The 待判断 count and whether there is a report: turning reminders
         // off changes them without moving the row's time (2026-12-04, B1).
         debreath.survey?.to_judge, debreath.survey?.has_report, !!debreath.survey?.report,

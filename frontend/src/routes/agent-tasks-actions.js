@@ -280,7 +280,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
         }
     };
 
-    const openResult = async (job) => {
+    const openResult = async (job, {readNote = false} = {}) => {
         const taskId = taskIdForJob(job);
         if (!taskId) return;
         // The task id goes in the address, and a task whose cut still has
@@ -290,7 +290,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
             setLastResult(result);
             addToHistory(jobToHistoryEntry({...sourceJob, result}));
             const params = new URLSearchParams({task: taskId});
-            if (!isChatUseJob(sourceJob) && cutsToJudge({...sourceJob, result})) params.set('review', 'cut');
+            if (!readNote && !isChatUseJob(sourceJob) && cutsToJudge({...sourceJob, result})) params.set('review', 'cut');
             navigate(`/editor?${params.toString()}`);
         };
         if (job.result) {
@@ -322,7 +322,7 @@ export const useTaskActions = ({confirm, t, lang, navigate, loadJobs, setError})
         onCancel: (job) => handlersRef.current.cancelLiveJob(job),
         onDelete: (job) => handlersRef.current.deleteTerminalJob(job),
         onDownloadCut: (job) => handlersRef.current.downloadCutFile(job),
-        onOpenResult: (job) => handlersRef.current.openResult(job),
+        onOpenResult: (job, options) => handlersRef.current.openResult(job, options),
         onOpenSteps: (job) => handlersRef.current.openSteps(job),
         onPin: (job) => handlersRef.current.togglePin(job),
         onChatUse: (job) => handlersRef.current.setChatUseOf(job),
