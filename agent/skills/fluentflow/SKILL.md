@@ -58,9 +58,8 @@ Do not change saved configuration to arrange a fallback.
 Correcting the source transcript (from on-screen subtitles and from the word list) and
 translating an English recording's subtitles are yours too on agent submissions: FluentFlow
 marks them `agent_required`, calls no model for them, and `wait_task` says so once the task
-is done (see "Correcting the transcript yourself"). Do not claim they ran before you saved
-them, and do not start a background model to fill them in. Review-note tools still use
-background models; explain that gap before invoking them as fallback.
+is done (see `references/transcript.md`). Do not claim they ran before you saved
+them, and do not start a background model to fill them in.
 
 When the user asks how FluentFlow is set up (who writes the notes, who decides the cuts, whether something needs fixing), call `get_status`: it returns, step by step, how a task you submit will be handled and anything the user has to fix first, the same list the Settings page shows. Relay it in a sentence or two.
 
@@ -74,14 +73,14 @@ The web link writer preference applies only to links pasted into the app. MCP su
 
 Use the paths relative to this skill. Read the relevant page **before** the action, including when a tool hands you the next step. If a page is missing, recover it from the same installation before continuing.
 
-Before submitting, retrying or saving, check effective Feishu export settings and destination. Keep external publication within the user's authorization. If automatic export cannot be disabled for this task, keep the source and work locally. Do not change global settings to make an exception.
+Before submitting, retrying or saving, check effective Feishu export settings and destination. Keep external publication within the user's authorization. If export is unauthorized and cannot be disabled for this task, keep the source and work locally. Do not change global settings to make an exception.
 
 - **Submit or wait** (file, folder, link, transcript, download only, cut decisions or a pending run) — `references/submit.md`. Use the matching submission tool once, then `wait_task`. Follow the returned stage, including `agent_cut` and `agent_note`.
 - **Correct or translate** — `references/transcript.md` for `agent_corrections_left`, on-screen subtitles, glossary, translation and the correction document. Complete requested corrections before writing the note.
 - **Write, resume, revise or verify a note** — `references/notes.md` before fetching material or saving, including topic notes, partial drafts, stale versions and recovery. Reuse a satisfactory note. For new work use `get_agent_note_material` and `save_agent_note`. Finish the read-through.
 - **Finish playback alignment** — after the final edit check `get_task` for note_alignment. When enabled, read `references/alignment.md` and align missing sections before reporting completion. Also use it when the tool requests alignment.
 - **Inspect or change a task** — `references/tasks.md` for cut changes, showing the task, pausing, resuming, retries, cost or timing.
-- **Review notes** (复习笔记) — `references/review.md`. Explain the background model requirement before using it.
+- **Review notes** (复习笔记) — `references/review.md`. For both `write_review_note` and `revise_review_note`, default to `writer="agent"`. Only `writer="fluentflow"` requests the background model. Explain the cost before using that fallback.
 - **Speakers** — `references/speakers.md` for speaker settings or errors and for a finished unlabeled multi-speaker recording. Offer once, wait for consent before retrying, never restart with active work.
 - **Feedback or study** — `references/feedback.md` as soon as the user comments on a note, corrects it, marks it studied, explicitly skips a failed task or asks to change future writing. Record feedback immediately. Keep one-off corrections separate from confirmed preferences.
 - **Configuration** — `references/settings.md` before changing options, keys, note style, folders or port. Read settings first, explain cost and effects, never take keys in chat, and ask before replacing a configured key.

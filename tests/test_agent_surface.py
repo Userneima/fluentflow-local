@@ -78,6 +78,20 @@ _NOT_TOOLS = frozenset({
 })
 
 
+def test_review_note_instructions_match_both_writer_defaults():
+    import inspect
+
+    from scripts.fluentflow_mcp.review_notes import revise_review_note, write_review_note
+
+    entry = (ROOT / "agent/skills/fluentflow/SKILL.md").read_text(encoding="utf-8")
+    route = next(line for line in entry.splitlines() if "references/review.md" in line)
+    for tool in (write_review_note, revise_review_note):
+        assert tool.__name__ in route
+        assert inspect.signature(tool).parameters["writer"].default == "agent"
+    assert 'default to `writer="agent"`' in route
+    assert "Review-note tools still use background models" not in " ".join(entry.split())
+
+
 def test_the_skill_names_only_tools_that_exist():
     tools = {item["name"] for item in mcp.TOOL_DEFINITIONS}
     first_words = {name.split("_", 1)[0] + "_" for name in tools}
