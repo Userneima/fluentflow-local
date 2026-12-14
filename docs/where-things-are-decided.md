@@ -75,7 +75,7 @@ exists and that no other file judges whether a task is still busy.
 - Whether a newer release is out, for the page: `backend/core/release_check.py`
 - How wide the editor's note pane is in each review scene: `frontend/src/lib/editorLayoutPrefs.js`
 - Button and card styles: `frontend/src/lib/ui.js`; a task's status as the pages show it, and what each pipeline stage is called (`stageName`): `frontend/src/lib/taskState.js`; the record card's live line (what the current stage is doing, never a line an earlier stage left in metadata): `frontend/src/routes/agent-tasks-labels.js` (`liveStageDetail`); when the task entered its stage (`stage_started_at`): `backend/core/job_store.py` (`upsert_job`)
-- What an agent is told: the MCP tools in `scripts/fluentflow_mcp/`, one module per group of tools (each tool described once, in the `tool()` decorator on its function; `scripts/fluentflow_mcp_server.py` is the entry point and loads them in the order `tools/list` gives), and `agent/skills/fluentflow/SKILL.md` (workflow)
+- What an agent is told: the MCP tools in `scripts/fluentflow_mcp/`, one module per group of tools (each tool described once, in the `tool()` decorator on its function; `scripts/fluentflow_mcp_server.py` is the entry point and loads them in the order `tools/list` gives), and `agent/skills/fluentflow/SKILL.md` (entry and common constraints) with task instructions in `agent/skills/fluentflow/references/`
 - How an MCP tool reaches the service (the request, access token, edition check), the
   hold that answers a long call "still working", the heartbeat for watched tasks, and
   whether it starts the service itself when nothing answers (`_start_local_service`):

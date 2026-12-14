@@ -81,8 +81,12 @@ _NOT_TOOLS = frozenset({
 def test_the_skill_names_only_tools_that_exist():
     tools = {item["name"] for item in mcp.TOOL_DEFINITIONS}
     first_words = {name.split("_", 1)[0] + "_" for name in tools}
-    for page in ("SKILL.md", "first-use.md"):
-        skill = (ROOT / "agent" / "skills" / "fluentflow" / page).read_text(encoding="utf-8")
+    folder = ROOT / "agent" / "skills" / "fluentflow"
+    entry = (folder / "SKILL.md").read_text(encoding="utf-8")
+    linked = set(re.findall(r"`(references/[a-z-]+\.md)`", entry))
+    assert linked and linked == {p.relative_to(folder).as_posix() for p in (folder / "references").glob("*.md")}
+    for page in ("SKILL.md", "first-use.md", *sorted(linked)):
+        skill = (folder / page).read_text(encoding="utf-8")
         named = set(re.findall(r"`([a-z][a-z0-9_]*)`", skill))
         unknown = sorted(
             name for name in named
