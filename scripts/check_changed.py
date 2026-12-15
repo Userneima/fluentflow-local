@@ -66,12 +66,16 @@ def imports(tree: ast.AST):
 def related_pytests(paths: set[str]) -> set[str]:
     sources = [Path(p) for p in paths if p.endswith(".py")]
     modules = {".".join(p.with_suffix("").parts) for p in sources}
+    packages = {".".join(p.parent.parts) for p in sources if p.name == "__init__.py"}
+    modules.update(packages)
+    children = tuple(package + "." for package in packages)
     names = {f"test_{p.stem}.py" for p in sources}
     selected = set()
     for test in Path("tests").rglob("test_*.py"):
         if test.as_posix() in paths or test.name in names:
             selected.add(test.as_posix())
-        elif modules and not modules.isdisjoint(imports(ast.parse(test.read_bytes()))):
+        elif modules and any(name in modules or name.startswith(children)
+                             for name in imports(ast.parse(test.read_bytes()))):
             selected.add(test.as_posix())
     return selected
 

@@ -45,3 +45,15 @@ def test_changed_module_selects_direct_users_even_with_unrelated_test_names(tmp_
     assert check_changed.related_pytests({"backend/core/tasks.py", "tests/test_new.py"}) == {
         "tests/test_entry.py", "tests/test_nested.py", "tests/test_new.py",
     }
+
+
+def test_package_initializer_selects_imports_of_the_package_and_its_children(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_entry.py").write_text("from backend.routers.agent_v1 import tasks\n")
+    (tests / "test_nested.py").write_text("import backend.routers.agent_v1.common\n")
+    (tests / "test_other.py").write_text("import backend.routers.agent_v10\n")
+    assert check_changed.related_pytests({"backend/routers/agent_v1/__init__.py"}) == {
+        "tests/test_entry.py", "tests/test_nested.py",
+    }
