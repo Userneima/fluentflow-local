@@ -186,4 +186,42 @@ describe('边看边问 box', () => {
             vi.useRealTimers();
         }
     });
+
+    it('an agent\'s answer keeps where in the note the passage was selected, and a list read before 清空 does not bring cleared questions back', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            const twice = '# 笔记\n\n## 一、发版\n\n每两周发一次版。\n\n## 二、计划\n\n每两周发一次版。\n';
+            const second = twice.lastIndexOf('每两周发一次版。');
+            api.listAskTurns.mockResolvedValue({turns: [], answeredBy: 'agent'});
+            const saveNote = vi.fn();
+            const {rerender} = render(<AskPanel {...baseProps(saveNote)} noteMarkdown={twice}/>);
+            rerender(<AskPanel {...baseProps(saveNote)} noteMarkdown={twice} askRequest={{text: '每两周发一次版。', at: second, nonce: 1}}/>);
+            await waitFor(() => expect(api.listAskTurns).toHaveBeenCalled());
+            const waitingTurn = {id: 7, question: '为什么？', at: 42, passage: '每两周发一次版。', answer: '', model: 'agent', pending: true};
+            api.askAboutRecording.mockResolvedValue(waitingTurn);
+            ask('为什么？');
+            await screen.findByTestId('ask-waiting');
+            api.listAskTurns.mockResolvedValue({turns: [{...waitingTurn, answer: '节奏固定。', pending: false}], answeredBy: 'agent'});
+            await act(async () => { vi.advanceTimersByTime(3100); });
+            await screen.findByText('节奏固定。');
+            fireEvent.click(screen.getByTestId('ask-save'));
+            const saved = saveNote.mock.calls[0][0];
+            expect(saved.indexOf('> [!question]')).toBeGreaterThan(saved.indexOf('## 二、计划'));
+
+            // A second question waits; a list read before 清空 arrives after it.
+            api.askAboutRecording.mockResolvedValue({...waitingTurn, id: 8, question: '还有呢？', passage: ''});
+            ask('还有呢？');
+            await screen.findByTestId('ask-waiting');
+            let late;
+            api.listAskTurns.mockReturnValue(new Promise((resolve) => { late = resolve; }));
+            await act(async () => { vi.advanceTimersByTime(3100); });
+            fireEvent.click(screen.getByTestId('ask-clear'));
+            await act(async () => { fireEvent.click(screen.getByTestId('ask-clear')); });
+            await act(async () => { late({turns: [{...waitingTurn, answer: '节奏固定。', pending: false}, {...waitingTurn, id: 8, question: '还有呢？'}], answeredBy: 'agent'}); });
+            expect(screen.queryByText('还有呢？')).toBeNull();
+            expect(screen.queryByTestId('ask-waiting')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

@@ -86,11 +86,19 @@ const OUTSIDE = '视频外补充';
 // How often a box with a question waiting for the agent looks for its answer.
 const AGENT_POLL_MS = 3000;
 
-// The kept turns, then what only this page has (stopped answers): a turn the
-// list already has is taken from the list, answered or not.
+// The kept turns, then what only this page has: stopped answers, and turns
+// kept after the list was read. A turn the list has is taken from it
+// (answered or not), keeping where in the note its passage was selected. The
+// same list again leaves the turns as they are, so the box does not scroll.
 const merged = (kept, current) => {
     const ids = new Set(kept.map((turn) => turn.id));
-    return [...kept, ...current.filter((turn) => !turn.id || !ids.has(turn.id))];
+    const newest = Math.max(-Infinity, ...kept.map((turn) => turn.id));
+    const mine = new Map(current.filter((turn) => turn.id).map((turn) => [turn.id, turn]));
+    const next = [
+        ...kept.map((turn) => (mine.get(turn.id)?.passageAt != null ? {...turn, passageAt: mine.get(turn.id).passageAt} : turn)),
+        ...current.filter((turn) => !turn.id || (!ids.has(turn.id) && turn.id > newest)),
+    ];
+    return JSON.stringify(next) === JSON.stringify(current) ? current : next;
 };
 
 const Answer = ({text, onSeek, canPlay, lang}) => {
@@ -166,6 +174,8 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
     taskRef.current = taskId;
     const abortRef = useRef(null);
     const loadedRef = useRef('');
+    // Bumped by 清空: a list read before it is not shown.
+    const clearedRef = useRef(0);
 
     // A new recording: the answer on its way for the old one is stopped, and
     // its own questions are read when the box opens.
@@ -197,8 +207,11 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         if (!open || !taskId || !waiting) return undefined;
         const asked = taskId;
         const timer = window.setInterval(() => {
+            const cleared = clearedRef.current;
             listAskTurns(asked)
-                .then(({turns: kept}) => { if (taskRef.current === asked) setTurns((current) => merged(kept, current)); })
+                .then(({turns: kept}) => {
+                    if (taskRef.current === asked && clearedRef.current === cleared) setTurns((current) => merged(kept, current));
+                })
                 .catch(() => { /* tried again on the next tick */ });
         }, AGENT_POLL_MS);
         return () => window.clearInterval(timer);
@@ -314,7 +327,9 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         }
         setConfirmClear(false);
         try {
+            clearedRef.current += 1;
             await forgetAskTurns(taskId);
+            clearedRef.current += 1;
             setTurns([]);
             setSavedKeys(new Set());
         } catch (err) {
