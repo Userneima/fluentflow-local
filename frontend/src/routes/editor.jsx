@@ -451,7 +451,11 @@ const Editor = () => {
                     taskId={result?.task_id || ''}
                     canAsk={!!result?.task_id && segments.length > 0}
                     clock={mediaUrl ? () => playback.playbackClock.get() : null}
-                    seek={(seconds) => seekMediaTo(seconds)}
+                    seek={(seconds) => {
+                        // A cited time is a request to hear it, paused or not.
+                        seekMediaTo(seconds);
+                        playback.mediaRef.current?.play()?.catch?.(() => {});
+                    }}
                     noteMarkdown={summaryMarkdownForEditor}
                     noteRows={noteFollow.editorProps?.rows || []}
                     canSaveToNote={hasEditableSummary && noteReady && !noteBeingWritten}

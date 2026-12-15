@@ -10,7 +10,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import SvgIcon from '../components/SvgIcon.jsx';
 import {useApi} from '../app/shared.jsx';
 import {fmtTime} from '../lib/format.js';
-import {answerBlocks, withQuestion} from '../lib/noteQuestion.js';
+import {answerBlocks, questionCallout, withQuestion} from '../lib/noteQuestion.js';
 import {button, floatingLayer, iconButton, timestampButton} from '../lib/ui.js';
 
 const GEOMETRY_KEY = 'fluentflow_ask_panel';
@@ -168,7 +168,8 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
             });
             setTurns((previous) => [...previous, {question, at, answer: data.answer || '', saved: false}]);
         } catch (err) {
-            setDraft(question);
+            // Given back only when nothing new was typed meanwhile.
+            setDraft((current) => (current.trim() ? current : question));
             setError(err?.message || (lang === 'zh' ? '没有问成，再试一次。' : 'The question did not go through. Try again.'));
         } finally {
             setPending(false);
@@ -177,7 +178,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
 
     const saveTurn = (index) => {
         const turn = turns[index];
-        if (!turn || turn.saved) return;
+        if (!turn) return;
         saveNote(withQuestion(noteMarkdown, {rows: noteRows, at: turn.at ?? undefined, question: turn.question, answer: turn.answer}));
         setTurns((previous) => previous.map((item, i) => (i === index ? {...item, saved: true} : item)));
     };
@@ -236,18 +237,24 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
                             {turn.question}
                         </div>
                         <Answer text={turn.answer} onSeek={seek} lang={lang}/>
-                        {canSaveToNote && (
+                        {canSaveToNote && (() => {
+                            // Saved only while the note still holds it: a save
+                            // refused for a newer note reloads that one, and
+                            // the box can then be put in again.
+                            const saved = turn.saved && String(noteMarkdown || '').includes(questionCallout({question: turn.question, at: turn.at ?? undefined, answer: turn.answer}).split('\n')[0]);
+                            return (
                             <button
                                 type="button"
                                 data-testid="ask-save"
                                 onClick={() => saveTurn(index)}
-                                disabled={turn.saved}
+                                disabled={saved}
                                 className={button('secondary', 'sm')}
                             >
-                                <SvgIcon name={turn.saved ? 'check' : 'edit_note'} className="text-[14px]"/>
-                                {turn.saved ? (lang === 'zh' ? '已存进笔记' : 'In the note') : (lang === 'zh' ? '存进笔记' : 'Save to note')}
+                                <SvgIcon name={saved ? 'check' : 'edit_note'} className="text-[14px]"/>
+                                {saved ? (lang === 'zh' ? '已存进笔记' : 'In the note') : (lang === 'zh' ? '存进笔记' : 'Save to note')}
                             </button>
-                        )}
+                            );
+                        })()}
                     </div>
                 ))}
                 {pending && (

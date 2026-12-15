@@ -77,4 +77,10 @@ describe('withQuestion', () => {
         const out = withQuestion(NOTE, {rows: ROWS, at: 100, question: 'q', answer: 'a'});
         expect(out.replace('\n> [!question] q [01:40]\n> a\n', '')).toBe(NOTE);
     });
+
+    it('prefers the section mainly about that moment over a later one that only touches on it', () => {
+        const rows = [...ROWS.slice(0, 2), {...ROWS[2], others: [[200, 260]]}];
+        const out = withQuestion(NOTE, {rows, at: 250, question: 'q', answer: 'a'});
+        expect(out.indexOf('> [!question] q')).toBeLessThan(out.indexOf('## 二、重排'));
+    });
 });

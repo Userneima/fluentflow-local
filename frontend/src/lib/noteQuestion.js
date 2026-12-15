@@ -60,12 +60,20 @@ export const withQuestion = (markdown, {rows = [], at, question, answer}) => {
     const lines = text.split('\n');
     const sections = noteSections(text);
     const matched = matchRows(rows || [], sections);
-    let target = null;
-    if (Number.isFinite(at)) {
+    // The section mainly about that moment first, as note following does; a
+    // section that only touches on it elsewhere (a closing summary) only when
+    // none is.
+    const holding = (test) => {
+        let found = null;
         sections.forEach((section) => {
-            if (rowHolds(matched.get(section.index), at)) target = section;
+            const row = matched.get(section.index);
+            if (row && test(row)) found = section;
         });
-    }
+        return found;
+    };
+    const target = Number.isFinite(at)
+        ? holding((row) => at >= row.primary[0] && at < row.primary[1]) || holding((row) => rowHolds(row, at))
+        : null;
     let end = lines.length;
     if (target) {
         const next = sections.find((section) => section.index > target.index);
