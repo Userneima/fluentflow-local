@@ -1,6 +1,8 @@
 {
   "version": "0.13.0",
   "scripts": {
+    "dev:worktree": "scripts/dev_env.sh && exec .venv/bin/python -m scripts.dev_worktree",
+    "check:changed": "python3 -m scripts.check_changed",
     "dev:frontend": "node scripts/write_frontend_config.js && vite --config vite.local.config.mjs --host 127.0.0.1",
     "build:frontend": "node scripts/write_frontend_config.js && vite build --config vite.local.config.mjs",
     "lint:frontend": "node scripts/lint_frontend.mjs",

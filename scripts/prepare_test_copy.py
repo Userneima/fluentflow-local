@@ -221,10 +221,10 @@ def interpreter(repo: Path, *, windows: bool = os.name == "nt") -> Path:
     return own
 
 
-def start_command(into: Path, *, port: int, fake: bool, max_calls: int | None, max_usd: float | None,
-                  max_cny: float | None, repo: Path, token: str, python: Path | None = None,
-                  frontend_dir: Path | None = None, windows: bool = os.name == "nt") -> str:
-    """The command that starts the test service: PowerShell on Windows, a POSIX shell elsewhere."""
+def service_environment(into: Path, *, port: int, token: str, fake: bool, frontend_dir: Path | None,
+                        max_calls: int | None = DEFAULT_MAX_CALLS, max_usd: float | None = DEFAULT_MAX_USD,
+                        max_cny: float | None = DEFAULT_MAX_CNY) -> dict[str, str]:
+    """Shared by the printed command and the foreground worktree server."""
     env = {
         "FLUENTFLOW_DATA_DIR": str(into),
         **{name: str(into / relative) for name, relative in PINNED_PATHS.items()},
@@ -241,6 +241,15 @@ def start_command(into: Path, *, port: int, fake: bool, max_calls: int | None, m
                         ("FLUENTFLOW_TEST_MAX_CNY", max_cny)):
         if value is not None:
             env[name] = f"{value:g}" if isinstance(value, float) else str(value)
+    return env
+
+
+def start_command(into: Path, *, port: int, fake: bool, max_calls: int | None, max_usd: float | None,
+                  max_cny: float | None, repo: Path, token: str, python: Path | None = None,
+                  frontend_dir: Path | None = None, windows: bool = os.name == "nt") -> str:
+    """The command that starts the test service: PowerShell on Windows, a POSIX shell elsewhere."""
+    env = service_environment(into, port=port, token=token, fake=fake, frontend_dir=frontend_dir,
+                              max_calls=max_calls, max_usd=max_usd, max_cny=max_cny)
     python = python or _venv_python(repo, windows)
     return _run_in(repo, env, python, f"-m uvicorn backend.local_main:app --host 127.0.0.1 --port {port}", windows)
 

@@ -3,7 +3,9 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const root = path.resolve(__dirname, "..");
-const outDir = path.join(root, "frontend", "public", "assets");
+// A scratch build writes its config directly into its own assets after Vite.
+const publicDir = process.argv[2] || path.join(root, "frontend", "public");
+const outDir = path.join(publicDir, "assets");
 const outFile = path.join(outDir, "config.js");
 
 const normalizeApiBase = (value) => {
