@@ -904,14 +904,11 @@ def list_jobs_for_retention(
     db_path: Path | str = DEFAULT_DB_PATH,
     client_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Every job, with only what retention reads: status, times, metadata, and
-    the two source-retention fields of the result.
+    """Every job, with only what retention reads to pick the due ones: status,
+    times, metadata, and the ``updated_at`` the cleanup pass last judged.
 
-    Retention runs after every job and used to parse every stored result in
-    full to answer it. The full result is fetched only for the rows whose
-    source file is still kept and has an expiry, which is the handful of recent
-    jobs — those are the only rows retention writes back, and the write merges
-    the whole result, so it needs the whole thing.
+    Retention runs after every job; no stored result is parsed here. The pass
+    loads the full job only for the few that are due.
     """
     ensure_job_db(db_path)
     where = "WHERE client_id = ?" if client_id is not None else ""
@@ -921,45 +918,23 @@ def list_jobs_for_retention(
         rows = conn.execute(
             f"""
             SELECT task_id, created_at, updated_at, status, client_id, metadata_json,
-                   json_extract(result_json, '$.source_file_available') AS source_file_available,
-                   json_extract(result_json, '$.source_retention_expires_at') AS source_retention_expires_at
+                   json_extract(result_json, '$.space_cleanup.checked_updated_at') AS space_checked
             FROM jobs {where} ORDER BY updated_at DESC
             """,
             params,
         ).fetchall()
-        expiring = [
-            str(row["task_id"]) for row in rows
-            if row["source_file_available"] and row["source_retention_expires_at"]
-        ]
-        full_results: dict[str, Any] = {}
-        if expiring:
-            placeholders = ",".join("?" for _ in expiring)
-            for task_id, result_json in conn.execute(
-                f"SELECT task_id, result_json FROM jobs WHERE task_id IN ({placeholders})", expiring
-            ).fetchall():
-                full_results[str(task_id)] = normalize_result_for_read(_json_loads(result_json))
-    jobs: list[dict[str, Any]] = []
-    for row in rows:
-        task_id = str(row["task_id"])
-        result = full_results.get(task_id)
-        if not isinstance(result, dict):
-            result = {
-                "source_file_available": row["source_file_available"],
-                "source_retention_expires_at": row["source_retention_expires_at"],
-            }
-            # Marks a summary rather than the stored result, so nothing writes
-            # it back in place of the real one.
-            result["_retention_summary"] = True
-        jobs.append({
-            "task_id": task_id,
+    return [
+        {
+            "task_id": str(row["task_id"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "status": row["status"],
             "client_id": row["client_id"],
-            "result": result,
+            "space_checked": row["space_checked"],
             "metadata": _json_loads(row["metadata_json"]),
-        })
-    return jobs
+        }
+        for row in rows
+    ]
 
 
 # Called after a task's result is saved with (task_id, result before, result

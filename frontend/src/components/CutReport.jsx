@@ -72,6 +72,7 @@ const Item = ({item, taskId, mode, busy, onAgree, onFlip}) => {
     // The original moved or deleted: the audio kept with the task still has
     // every second of it, only without the picture.
     const [audioOnly, setAudioOnly] = useState(false);
+    const [gone, setGone] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const removed = item.action === 'removed';
     const timed = item.start !== undefined && item.end !== undefined;
@@ -96,18 +97,20 @@ const Item = ({item, taskId, mode, busy, onAgree, onFlip}) => {
             ) : null}
             {listening && timed ? (
                 <>
-                    {audioOnly ? (
+                    {gone ? (
+                        <p className="mt-2 text-[12px] font-semibold text-[#8a5a00] dark:text-[#fdb022]">原片和原片声音都不在了（处理完一周没动的任务会清掉它们），听不了被剪的这段。</p>
+                    ) : audioOnly ? (
                         <p className="mt-2 text-[12px] font-semibold text-[#8a5a00] dark:text-[#fdb022]">原片找不到了（挪走或删掉了），先放存着的原片声音，没有画面。</p>
                     ) : null}
-                    <video
+                    {gone ? null : <video
                         key={audioOnly ? 'audio' : 'video'}
                         className={`mt-2 w-full rounded-[10px] bg-black ${audioOnly ? 'h-12' : 'max-h-[220px]'}`}
                         controls
                         autoPlay
                         preload="metadata"
-                        onError={() => setAudioOnly(true)}
+                        onError={() => (audioOnly ? setGone(true) : setAudioOnly(true))}
                         src={`${API_BASE}/jobs/${encodeURIComponent(taskId)}/${audioOnly ? 'artifacts/playback_audio' : 'source'}#t=${Math.max(0, item.start - 3)},${item.end + 1}`}
-                    />
+                    />}
                 </>
             ) : null}
             {timed ? (

@@ -7,6 +7,7 @@ import threading
 
 import pytest
 
+from backend.core.sqlite_connection import sqlite_connection
 from backend.core import history_retention, job_store
 
 
@@ -61,42 +62,31 @@ def _big_result(task_id: str, **extra) -> dict:
     return {"task_id": task_id, "transcript_text": "字" * 20000, "summary_markdown": "# 笔记", **extra}
 
 
-def test_retention_reads_only_what_it_needs_and_still_expires_a_due_source(tmp_path, monkeypatch):
+def test_retention_lists_without_parsing_results_and_loads_only_the_due_task(tmp_path):
     db = tmp_path / "jobs.sqlite"
-    job_store.upsert_job(
-        task_id="old", status="completed", client_id="me", db_path=db,
-        result=_big_result("old", source_file_available=True, source_retention_expires_at="2000-01-01T00:00:00+00:00"),
-        metadata={"route": "/process"},
-    )
-    job_store.upsert_job(
-        task_id="fresh", status="completed", client_id="me", db_path=db,
-        result=_big_result("fresh", source_file_available=True, source_retention_expires_at="2999-01-01T00:00:00+00:00"),
-    )
-    job_store.upsert_job(task_id="plain", status="completed", client_id="me", db_path=db, result=_big_result("plain"))
-    job_store.upsert_job(task_id="running", status="running", client_id="me", db_path=db)
+    for task_id, status in (("old", "completed"), ("fresh", "completed"), ("running", "running")):
+        job_store.upsert_job(task_id=task_id, status=status, client_id="me", db_path=db,
+                             result=_big_result(task_id), metadata={"route": "/process"})
+    with sqlite_connection(db) as conn:
+        conn.execute("UPDATE jobs SET updated_at = '2000-01-01T00:00:00+00:00' WHERE task_id IN ('old', 'running')")
 
     listed = {job["task_id"]: job for job in job_store.list_jobs_for_retention(db_path=db, client_id="me")}
-    assert set(listed) == {"old", "fresh", "plain", "running"}
-    assert "transcript_text" not in listed["plain"]["result"], "a row retention never writes is not parsed in full"
-    assert listed["plain"]["result"]["source_file_available"] is None
-    assert listed["running"]["result"]["source_retention_expires_at"] is None
+    assert set(listed) == {"old", "fresh", "running"}
+    assert all("result" not in job for job in listed.values()), "no stored result is parsed to list"
     assert listed["old"]["metadata"] == {"route": "/process"}
 
-    monkeypatch.setattr(history_retention, "cleanup_task_source_files", lambda task_id, metadata: {"source_retention_cleaned_at": "now"})
-    outcome = history_retention.enforce_history_retention(
-        "me", keep_count=0, artifact_days=0, source_days=1,
-        list_jobs=lambda client_id: job_store.list_jobs_for_retention(db_path=db, client_id=client_id),
-        update_result=lambda task_id, result, **kw: job_store.update_job_result(task_id, result, db_path=db, **kw),
-        delete_jobs=lambda ids, client_id=None: job_store.delete_jobs(ids, db_path=db, client_id=client_id),
-    )
+    loaded = []
 
-    assert outcome["expired_source_count"] == 1
-    expired = job_store.get_job("old", db_path=db)["result"]
-    assert expired["source_file_available"] is False
-    assert expired["source_retention_status"] == "expired"
-    assert expired["transcript_text"] == "字" * 20000, "expiring the source keeps the rest of the result"
-    untouched = job_store.get_job("fresh", db_path=db)["result"]
-    assert untouched["source_file_available"] is True
+    def load(task_id, client_id=None):
+        loaded.append(task_id)
+        return job_store.get_job(task_id, db_path=db, client_id=client_id)
+
+    history_retention.enforce_history_retention(
+        "me", source_days=7,
+        list_jobs=lambda client_id: job_store.list_jobs_for_retention(db_path=db, client_id=client_id),
+        update_result=lambda task_id, fields, **kw: None, load_job=load,
+    )
+    assert loaded == ["old"], "only the finished task quiet for the window is loaded"
 
 
 # ── two steps of one task saving side by side ─────────────────────────────

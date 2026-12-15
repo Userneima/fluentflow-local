@@ -732,7 +732,7 @@ def resolve_source(task_id: str) -> Path:
     """
     source = find_source_file(task_id) or in_place_source_path(get_job(task_id))
     if not source:
-        raise DebreathError("源文件已不在本机（可能被挪走或删掉了），无法剪辑；在首页重新提交原片")
+        raise DebreathError("源文件已不在本机（可能被挪走、删掉，或处理完一周没动后被 FluentFlow 清理了），无法剪辑；在首页重新提交原片")
     if source.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise DebreathError(f"不支持这种文件（{source.suffix or '无扩展名'}）")
     return source

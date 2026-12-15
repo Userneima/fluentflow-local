@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -17,9 +17,3 @@ def parse_job_time(value: Any) -> datetime | None:
         return parsed.astimezone(timezone.utc)
     except (TypeError, ValueError):
         return None
-
-
-def source_retention_expiry(days: int) -> str:
-    return (
-        datetime.now(timezone.utc).astimezone() + timedelta(days=days)
-    ).isoformat(timespec="seconds")

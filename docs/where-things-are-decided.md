@@ -86,3 +86,4 @@ exists and that no other file judges whether a task is still busy.
   MCP server's own start passes `0`): `open_app` in `launchers/macos/FluentFlowLocal.command`
   and `Open-AppPage` in `launchers/windows/FluentFlowLocal.ps1`
 - What a line of the service's log (`local.log`) starts with (the time): `backend/core/service_log.py`, called once when `backend.local_main` is loaded
+- When a finished task's recording, uncut playback audio and unused screenshots are removed, and what counts as used: `backend/core/history_retention.py` (when, and the `space_cleanup` record), `backend/core/space_cleanup.py` (which files); the days: `local_retention_config.source_retention_days`

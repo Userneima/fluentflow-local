@@ -47,26 +47,38 @@ def _local_stt_provider_label(_provider: str) -> str:
 
 
 def _finalize_local_result_storage(task_id: str, result: dict, metadata: dict | None) -> dict:
-    return finalize_completed_result_storage(task_id, result, metadata, source_retention_days=source_retention_days(), find_source_file=find_source_file)
+    return finalize_completed_result_storage(task_id, result, metadata, find_source_file=find_source_file)
 
 
-_SOURCE_EXPIRY_FIELDS = ("source_file_available", "source_file_storage", "source_retention_status", "source_retention_cleaned_at")
+_CLEANUP_FIELDS = ("source_file_available", "source_file_storage", "source_retention_status",
+                   "source_retention_cleaned_at", "playback_audio_available", "space_cleanup")
 
 
-def _record_source_expiry(task_id: str, result: dict, client_id: Optional[str] = None, touch_updated_at: bool = False):
-    """Write only the expiry fields onto the task as it is now; the result
-    handed in was read when the sweep began (audit, 2026-10-18)."""
+def _record_space_cleanup(task_id: str, fields: dict, client_id: Optional[str] = None):
+    """Write what the cleanup pass did onto the task as it is now; the result
+    the pass judged was read when it began (audit, 2026-10-18)."""
     job = get_job(task_id, client_id=client_id)
     if not job:
         return None
     current = dict(job.get("result") or {})
-    fields = {key: result.get(key) for key in _SOURCE_EXPIRY_FIELDS if key in result}
-    return save_result_changes(task_id, current, {**current, **fields}, client_id=client_id,
-                               touch_updated_at=touch_updated_at)
+    after = {**current, **{key: fields[key] for key in _CLEANUP_FIELDS if key in fields}}
+    if fields.get("drop_artifacts"):
+        artifacts = dict(current.get("artifacts") or {})
+        for kind in fields["drop_artifacts"]:
+            artifacts.pop(kind, None)
+        after["artifacts"] = artifacts
+    if fields.get("drop_frame_files") and isinstance(current.get("frame_artifacts"), list):
+        gone = set(fields["drop_frame_files"])
+        after["frame_artifacts"] = [
+            item for item in current["frame_artifacts"]
+            if not (isinstance(item, dict) and Path(str(item.get("filename") or "")).name in gone)
+        ]
+    return save_result_changes(task_id, current, after, client_id=client_id, touch_updated_at=False)
 
 
 def _enforce_local_history_retention(client_id: str | None) -> dict:
-    return enforce_history_retention(client_id, source_days=source_retention_days(), list_jobs=list_jobs_for_retention, update_result=_record_source_expiry, load_job=get_job)
+    return enforce_history_retention(client_id, source_days=source_retention_days(), list_jobs=list_jobs_for_retention,
+                                     update_result=_record_space_cleanup, load_job=get_job)
 
 
 def _positive_float(value: object) -> float | None:

@@ -1,11 +1,14 @@
-"""Retention takes the recording when its time is up, and nothing else.
+"""What a quiet task gives back to the disk, and what it keeps.
 
-A finished task keeps its uploaded recording for a few days so it can be
-re-run; after that the file goes, but the note and the transcript the user
-paid for stay, and the task still opens. A task still inside its retention
-window is not touched at all, and a task that is still running is never
-touched. The retention pass runs after every finished job on the local
-edition, through ``local_processing._enforce_local_history_retention``.
+Requirement (owner, 2026-12-15, decision 6.135): once a finished task has had
+no change for ``FLUENTFLOW_SOURCE_RETENTION_DAYS`` days (7 by default, 0 keeps
+everything) and its verified cut is on disk, the recording before the cut
+goes: FluentFlow's own copy, the copy of a link download in its output
+folder, and the whole uncut playback audio of a video. Screenshots the note
+does not use go too. The note, the transcript, the cut and the used
+screenshots stay; a recording read in place from the owner's folder is never
+touched; a task without a cut keeps everything. The pass runs after every
+finished job through ``task_submission._enforce_local_history_retention``.
 
 ``tests/test_job_store_concurrency.py`` checks what the pass *reads*; this
 file checks what it does to the files and the record.
@@ -13,270 +16,238 @@ file checks what it does to the files and the record.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from backend.core import job_store
+from backend.core.sqlite_connection import sqlite_connection
 from backend.core.storage_paths import _artifact_storage_dir, _source_storage_dir, find_source_file
-from backend.routers import local_processing as lp
+from backend.routers import local_processing as lp  # noqa: F401
 from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 
 CLIENT = "retention-flow-test"
+NOTE = "# 笔记\n\n![图](/jobs/x/artifacts/frame?file=note_0002_crop_ab12.jpg)\n\n正文"
 
 
-def _iso(days_from_now: float) -> str:
-    return (datetime.now(timezone.utc) + timedelta(days=days_from_now)).isoformat(timespec="seconds")
+def _age(task_id: str, days: float) -> None:
+    """Make the task's last change ``days`` ago."""
+    when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with sqlite_connection(Path(job_store.DEFAULT_DB_PATH)) as conn:
+        conn.execute("UPDATE jobs SET updated_at = ? WHERE task_id = ?", (when, task_id))
 
 
-def _finished_task(task_id: str, *, expires_in_days: float, status: str = "completed") -> dict:
-    """A task with a real recording in the store and a real note artifact."""
+def _task(task_id: str, *, quiet_days: float, cut: bool = True, status: str = "completed",
+          video: bool = True, metadata: dict | None = None) -> dict:
+    """A finished task with a stored recording, a note, screenshots, the uncut
+    playback audio and (unless ``cut=False``) a verified cut."""
     source_dir = _source_storage_dir() / task_id
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "source.mp4").write_bytes(b"the recording")
     artifact_dir = _artifact_storage_dir() / task_id
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    (artifact_dir / "note.md").write_text("# 笔记\n\n正文", encoding="utf-8")
+    frames = artifact_dir / "frames"
+    frames.mkdir(parents=True, exist_ok=True)
+    for name in ("note_0001.jpg", "note_0002.jpg", "note_0002_crop_ab12.jpg", "note_0003.jpg"):
+        (frames / name).write_bytes(b"jpg")
+    (artifact_dir / "lecture_audio.mp3").write_bytes(b"uncut audio")
     (artifact_dir / "transcript.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+    (artifact_dir / "过程文件").mkdir(exist_ok=True)
+    (artifact_dir / "过程文件" / "写成时的笔记.md").write_text("![](frames/note_0003.jpg)", encoding="utf-8")
+    artifacts = {
+        "transcript_srt": {"filename": "transcript.srt"},
+        "playback_audio": {"filename": "lecture_audio.mp3"},
+    }
     result = {
         "task_id": task_id,
-        "summary_markdown": "# 笔记\n\n正文",
+        "summary_markdown": NOTE,
         "transcript_text": "你好",
-        "artifacts": {"note": str(artifact_dir / "note.md"), "transcript": str(artifact_dir / "transcript.srt")},
+        "artifacts": artifacts,
+        "playback_audio_available": True,
         "source_file_available": True,
         "source_file_storage": "local",
         "source_retention_status": "retained",
-        "source_retention_expires_at": _iso(expires_in_days),
     }
+    if cut:
+        name = "debreath/lecture_debreath." + ("mp4" if video else "m4a")
+        (artifact_dir / "debreath").mkdir(exist_ok=True)
+        (artifact_dir / name).write_bytes(b"cut")
+        result["debreath"] = {"status": "completed", "rendered": True, "render_verified": True, "media_filename": name}
+        artifacts["debreath_media"] = {"filename": name}
     job_store.upsert_job(
-        task_id=task_id,
-        status=status,
-        client_id=CLIENT,
-        stage="done",
-        progress=100,
-        source_filename="lecture.mp4",
-        metadata={"route": "/process", "display_title": "讲座"},
-        result=result,
+        task_id=task_id, status=status, client_id=CLIENT, stage="done", progress=100,
+        source_filename="lecture.mp4", metadata=metadata or {"route": "/process"}, result=result,
     )
-    return {"source_dir": source_dir, "artifact_dir": artifact_dir, "result": result}
+    _age(task_id, quiet_days)
+    return {"source_dir": source_dir, "artifact_dir": artifact_dir, "frames": frames}
 
 
 @pytest.fixture(autouse=True)
 def retention_window(monkeypatch):
-    """The source window these tests are written against."""
-    monkeypatch.setenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", "7")
+    monkeypatch.delenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", raising=False)
     yield
+    for job in job_store.list_jobs(client_id=CLIENT, limit=100):
+        from backend.core.storage_cleanup import cleanup_task_all_files
+        cleanup_task_all_files(job["task_id"])
     job_store.delete_jobs([job["task_id"] for job in job_store.list_jobs(client_id=CLIENT, limit=100)], client_id=CLIENT)
 
 
-def test_an_expired_recording_is_removed_and_the_note_and_transcript_stay():
-    expired = _finished_task("ret-expired", expires_in_days=-1)
-    assert find_source_file("ret-expired") is not None
+def test_a_week_quiet_task_loses_the_recording_and_unused_screenshots_and_keeps_the_rest():
+    task = _task("ret-quiet", quiet_days=8)
 
     outcome = ts._enforce_local_history_retention(CLIENT)
 
     assert outcome["expired_source_count"] == 1
-    assert outcome["pruned_count"] == 0
-    assert not expired["source_dir"].exists(), "the recording is gone"
-    assert find_source_file("ret-expired") is None
-    assert (expired["artifact_dir"] / "note.md").read_text(encoding="utf-8") == "# 笔记\n\n正文"
-    assert (expired["artifact_dir"] / "transcript.srt").is_file()
+    assert find_source_file("ret-quiet") is None, "FluentFlow's copy of the recording is gone"
+    assert not (task["artifact_dir"] / "lecture_audio.mp3").exists(), "the uncut audio is gone"
+    assert (task["artifact_dir"] / "debreath" / "lecture_debreath.mp4").is_file(), "the cut stays"
+    assert (task["artifact_dir"] / "transcript.srt").is_file()
+    left = sorted(p.name for p in task["frames"].iterdir())
+    assert left == ["note_0002.jpg", "note_0002_crop_ab12.jpg", "note_0003.jpg"], \
+        "the crop in the note, the frame it was cut from, and a frame a kept md names stay"
 
-    job = job_store.get_job("ret-expired", client_id=CLIENT)
-    assert job["status"] == "completed", "the task still opens"
-    result = job["result"]
-    assert result["summary_markdown"] == "# 笔记\n\n正文"
-    assert result["transcript_text"] == "你好"
-    assert result["artifacts"] == expired["result"]["artifacts"]
+    result = job_store.get_job("ret-quiet", client_id=CLIENT)["result"]
+    assert result["summary_markdown"] == NOTE
     assert result["source_file_available"] is False
     assert result["source_retention_status"] == "expired"
-    assert result["source_retention_cleaned_at"], "the record says when the recording went"
+    assert result["playback_audio_available"] is False
+    assert "playback_audio" not in result["artifacts"] and "debreath_media" in result["artifacts"]
+    assert result["space_cleanup"]["freed_bytes"] > 0
 
 
-def test_a_recording_still_inside_its_window_is_left_exactly_as_it_was():
-    fresh = _finished_task("ret-fresh", expires_in_days=5)
+def test_a_task_changed_within_the_week_is_left_exactly_as_it_was():
+    _task("ret-fresh", quiet_days=3)
     before = job_store.get_job("ret-fresh", client_id=CLIENT)
 
-    outcome = ts._enforce_local_history_retention(CLIENT)
+    ts._enforce_local_history_retention(CLIENT)
 
-    assert outcome["expired_source_count"] == 0
-    assert (fresh["source_dir"] / "source.mp4").read_bytes() == b"the recording"
     assert job_store.get_job("ret-fresh", client_id=CLIENT) == before
+    assert find_source_file("ret-fresh") is not None
 
 
-def test_one_pass_handles_both_and_the_second_pass_finds_nothing_more():
-    expired = _finished_task("ret-old", expires_in_days=-0.01)
-    fresh = _finished_task("ret-new", expires_in_days=30)
+def test_a_task_without_a_cut_keeps_everything():
+    task = _task("ret-uncut", quiet_days=30, cut=False)
 
+    ts._enforce_local_history_retention(CLIENT)
+
+    assert find_source_file("ret-uncut") is not None, "nothing else plays this recording"
+    assert (task["artifact_dir"] / "lecture_audio.mp3").is_file()
+    assert len(list(task["frames"].iterdir())) == 4
+
+
+def test_an_audio_task_keeps_its_playback_audio():
+    task = _task("ret-audio", quiet_days=30, video=False)
+
+    ts._enforce_local_history_retention(CLIENT)
+
+    assert (task["artifact_dir"] / "lecture_audio.mp3").is_file()
+    assert find_source_file("ret-audio") is None
+
+
+def test_a_running_task_is_never_touched():
+    _task("ret-running", quiet_days=30, status="running")
+
+    ts._enforce_local_history_retention(CLIENT)
+
+    assert find_source_file("ret-running") is not None
+
+
+def test_each_quiet_spell_is_judged_once_and_again_after_a_change():
+    task = _task("ret-once", quiet_days=8)
     first = ts._enforce_local_history_retention(CLIENT)
-    second = ts._enforce_local_history_retention(CLIENT)
+    assert first["expired_source_count"] == 1
+    calls = []
+    original = job_store.get_job
 
-    assert first["expired_source_count"] == 1 and second["expired_source_count"] == 0
-    assert not expired["source_dir"].exists()
-    assert (fresh["source_dir"] / "source.mp4").is_file()
-    assert job_store.get_job("ret-new", client_id=CLIENT)["result"]["source_file_available"] is True
+    def counting(task_id, **kwargs):
+        calls.append(task_id)
+        return original(task_id, **kwargs)
+
+    second = ts.enforce_history_retention(
+        CLIENT, source_days=7, list_jobs=job_store.list_jobs_for_retention,
+        update_result=ts._record_space_cleanup, load_job=counting,
+    )
+    assert second["freed_bytes"] == 0 and calls == [], "a judged task is not loaded again"
+
+    (task["frames"] / "note_0009.jpg").write_bytes(b"new")
+    job_store.update_job_result("ret-once", job_store.get_job("ret-once")["result"], client_id=CLIENT)
+    _age("ret-once", 9)
+    ts._enforce_local_history_retention(CLIENT)
+    assert not (task["frames"] / "note_0009.jpg").exists()
 
 
-def test_a_running_task_is_never_touched_even_with_a_stale_expiry():
-    """A task mid-run may carry a date from a previous attempt; the recording is in use."""
-    running = _finished_task("ret-running", expires_in_days=-1, status="running")
+@pytest.mark.parametrize("days", ["0", "-3"])
+def test_zero_days_keeps_everything(monkeypatch, days):
+    monkeypatch.setenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", days)
+    task = _task("ret-forever", quiet_days=365)
 
-    outcome = ts._enforce_local_history_retention(CLIENT)
+    ts._enforce_local_history_retention(CLIENT)
 
-    assert outcome["expired_source_count"] == 0
-    assert (running["source_dir"] / "source.mp4").is_file()
+    assert find_source_file("ret-forever") is not None
+    assert (task["artifact_dir"] / "lecture_audio.mp3").is_file()
+    assert len(list(task["frames"].iterdir())) == 4
 
 
 def test_the_pass_only_looks_at_its_own_client():
-    """Local has one owner, but the pass is scoped so nothing else's rows are read."""
-    other = _finished_task("ret-other", expires_in_days=-1)
+    _task("ret-other", quiet_days=30)
 
-    outcome = ts._enforce_local_history_retention("someone-else")
-    assert outcome["expired_source_count"] == 0
-    assert (other["source_dir"] / "source.mp4").is_file()
+    assert ts._enforce_local_history_retention("someone-else")["expired_source_count"] == 0
+    assert find_source_file("ret-other") is not None
     assert ts._enforce_local_history_retention(None)["pruned_count"] == 0
 
 
-# ── nothing a task produced expires, however old it is ──────────────────────
+# ── a link download: the copy in its output folder goes too, nothing else ───
 
-def _age(task_id: str, days: float) -> None:
-    """Move a task's last change back in time, as if it had sat untouched."""
-    import sqlite3
-
-    stamp = (datetime.now(timezone.utc) - timedelta(days=days)).astimezone().isoformat(timespec="seconds")
-    with sqlite3.connect(job_store.DEFAULT_DB_PATH) as conn:
-        conn.execute("UPDATE jobs SET updated_at = ?, created_at = ? WHERE task_id = ?", (stamp, stamp, task_id))
-
-
-def test_a_year_old_task_keeps_everything_but_fluentflows_copy_of_the_upload():
-    """Owner's rule (2026-10-07): the de-breathed audio and video are never
-    deleted, no frame is deleted, and the user's own originals are theirs to
-    manage. Only the private copy FluentFlow made of an upload expires."""
-    task = _finished_task("ret-year-old", expires_in_days=-358)
-    artifact_dir = task["artifact_dir"]
-    (artifact_dir / "debreath").mkdir(exist_ok=True)
-    cut = artifact_dir / "debreath" / "lecture_debreath.mp4"
-    cut.write_bytes(b"v" * 1000)
-    playback = artifact_dir / "lecture_audio.mp3"
-    playback.write_bytes(b"a" * 500)
-    frames = artifact_dir / "frames"
-    frames.mkdir(exist_ok=True)
-    (frames / "note_0001.jpg").write_bytes(b"shown in the note")
-    (frames / "note_0002.jpg").write_bytes(b"only a candidate")
-    _age("ret-year-old", 365)
-
-    ts._enforce_local_history_retention(CLIENT)
-
-    job = job_store.get_job("ret-year-old")
-    assert job is not None, "the task is not deleted"
-    assert job["result"]["transcript_text"] == "你好"
-    assert job["result"]["summary_markdown"] == "# 笔记\n\n正文"
-    for kept in (cut, playback, frames / "note_0001.jpg", frames / "note_0002.jpg",
-                 artifact_dir / "note.md", artifact_dir / "transcript.srt"):
-        assert kept.is_file(), f"{kept.name} must never be removed by retention"
-    assert not (task["source_dir"] / "source.mp4").exists(), "FluentFlow's own copy expires"
+def _link_task(task_id: str, tmp_path: Path, monkeypatch, *, same_file: bool = True) -> dict:
+    root = tmp_path / "短视频"
+    monkeypatch.setenv("FLUENTFLOW_LINK_OUTPUT_DIR", str(root))
+    folder = root / "讲座"
+    folder.mkdir(parents=True)
+    task = _task(task_id, quiet_days=8, metadata={"route": "/video-sources"})
+    original = folder / "讲座.mp4"
+    if same_file:
+        os.link(task["source_dir"] / "source.mp4", original)
+    else:
+        original.write_bytes(b"the recording")
+    cut = folder / "讲座_去气口.mp4"
+    cut.write_bytes(b"cut")
+    job = job_store.get_job(task_id)
+    job_store.upsert_job(task_id=task_id, status="completed", client_id=CLIENT,
+                         metadata={**job["metadata"], "kept_original_path": str(original),
+                                   "video_source_url": "https://example.com/v"},
+                         result={**job["result"], "output_folder": {"path": str(folder), "cut_path": str(cut)}})
+    _age(task_id, 8)
+    return {**task, "original": original, "cut": cut}
 
 
-# ── a video downloaded from a link is the only copy there is ────────────────
+def test_a_link_downloads_original_in_its_output_folder_goes_and_the_cut_stays(tmp_path, monkeypatch):
+    task = _link_task("ret-link", tmp_path, monkeypatch)
 
-def _link_task(task_id: str, *, with_cut: bool) -> dict:
-    from backend.core.storage_paths import _video_source_storage_dir
+    outcome = ts._enforce_local_history_retention(CLIENT)
 
-    task = _finished_task(task_id, expires_in_days=-20)
-    download = _video_source_storage_dir() / f"{task_id}.mp4"
-    download.parent.mkdir(parents=True, exist_ok=True)
-    download.write_bytes(b"the only copy of the video")
-    result = dict(task["result"])
-    if with_cut:
-        cut_dir = task["artifact_dir"] / "debreath"
-        cut_dir.mkdir(exist_ok=True)
-        (cut_dir / "lecture_debreath.mp4").write_bytes(b"cut")
-        result["debreath"] = {"status": "completed", "rendered": True, "render_verified": True,
-                              "media_filename": "debreath/lecture_debreath.mp4"}
-        result["artifacts"] = {**result["artifacts"], "debreath_media": {"filename": "debreath/lecture_debreath.mp4"}}
-    job_store.upsert_job(
-        task_id=task_id, status="completed", client_id=CLIENT, result=result,
-        metadata={"route": "/video-sources", "video_source": {"file_path": str(download)}},
-    )
-    return {**task, "download": download}
+    assert not task["original"].exists()
+    assert task["cut"].is_file()
+    assert outcome["freed_bytes"] >= len(b"the recording")
 
 
-def test_a_link_download_with_no_de_breathed_version_is_kept_past_its_window():
-    task = _link_task("ret-link-uncut", with_cut=False)
+def test_a_file_in_the_output_folder_that_is_not_the_download_is_kept(tmp_path, monkeypatch):
+    task = _link_task("ret-link-other", tmp_path, monkeypatch, same_file=False)
 
     ts._enforce_local_history_retention(CLIENT)
 
-    assert task["download"].is_file(), "nothing else holds this recording"
-    assert (task["source_dir"] / "source.mp4").is_file()
-    assert job_store.get_job("ret-link-uncut")["result"]["source_file_available"] is True
+    assert task["original"].is_file(), "only the very file FluentFlow downloaded is ever removed there"
+    assert find_source_file("ret-link-other") is None
 
 
-def test_a_link_download_whose_de_breathed_version_exists_expires_as_usual():
-    task = _link_task("ret-link-cut", with_cut=True)
-
-    ts._enforce_local_history_retention(CLIENT)
-
-    assert not task["download"].exists()
-    assert (task["artifact_dir"] / "debreath" / "lecture_debreath.mp4").is_file(), "the cut version stays"
-    assert job_store.get_job("ret-link-cut")["result"]["source_retention_status"] == "expired"
-
-
-# ── FLUENTFLOW_SOURCE_RETENTION_DAYS=0 keeps sources forever ───────────────
-#
-# Requirement: the maintenance doc says 0 means "do not clean up". Someone who
-# sets it wants every source kept, including a link's only downloaded copy; a
-# finished task must keep its recording now and after any number of passes.
-
-@pytest.mark.parametrize("days", ["0", "-3"])
-def test_zero_days_keeps_the_recording_when_the_task_finishes(monkeypatch, days):
-    monkeypatch.setenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", days)
-    task = _finished_task("retention-forever", expires_in_days=7)
-
-    finished = ts._finalize_local_result_storage("retention-forever", task["result"], {"route": "/process"})
-
-    assert (task["source_dir"] / "source.mp4").exists(), "the recording is not deleted"
-    assert finished["source_file_available"] is True
-    assert not finished.get("source_retention_expires_at"), "no expiry, so no pass will ever take it"
-
-
-def test_zero_days_keeps_the_recording_through_later_passes(monkeypatch):
-    monkeypatch.setenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", "0")
-    task = _finished_task("retention-forever-pass", expires_in_days=7)
-    finished = ts._finalize_local_result_storage("retention-forever-pass", task["result"], {"route": "/process"})
-    job_store.update_job_result("retention-forever-pass", finished, client_id=CLIENT)
-
-    ts._enforce_local_history_retention(CLIENT)
-    ts._enforce_local_history_retention(CLIENT)
-
-    assert find_source_file("retention-forever-pass") is not None
-    assert job_store.get_job("retention-forever-pass", client_id=CLIENT)["result"]["source_file_available"] is True
-
-
-# ── by default nothing is cleaned up ───────────────────────────────────────
-#
-# Requirement (owner, 2026-10-13): FluentFlow's copy of the original is never
-# deleted on its own. The de-breathed cut does not fully replace it, and a
-# deleted original is expensive to get back. Tasks that finished while a
-# seven-day window was the default still carry its expiry; they are kept too.
-
-def test_with_no_setting_a_finished_task_keeps_its_recording_and_gets_no_expiry(monkeypatch):
-    monkeypatch.delenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", raising=False)
-    task = _finished_task("retention-default", expires_in_days=7)
-
-    finished = ts._finalize_local_result_storage("retention-default", task["result"], {"route": "/process"})
-
-    assert finished["source_file_available"] is True
-    assert not finished.get("source_retention_expires_at")
-
-
-def test_with_no_setting_an_old_expiry_no_longer_deletes_anything(monkeypatch):
-    monkeypatch.delenv("FLUENTFLOW_SOURCE_RETENTION_DAYS", raising=False)
-    upload = _finished_task("retention-old-upload", expires_in_days=-30)
-    link = _link_task("retention-old-link", with_cut=True)
+def test_a_recording_read_in_place_is_never_touched(tmp_path):
+    own = tmp_path / "我的录像.mp4"
+    own.write_bytes(b"mine")
+    task = _task("ret-inplace", quiet_days=30,
+                 metadata={"route": "/process", "local_source": {"original_path": str(own)}})
+    (task["source_dir"] / "source.mp4").unlink()
+    task["source_dir"].rmdir()
 
     ts._enforce_local_history_retention(CLIENT)
 
-    assert (upload["source_dir"] / "source.mp4").is_file()
-    assert link["download"].is_file(), "a de-breathed version existing is no reason to drop the original"
-    for task_id in ("retention-old-upload", "retention-old-link"):
-        assert job_store.get_job(task_id, client_id=CLIENT)["result"]["source_file_available"] is True
+    assert own.read_bytes() == b"mine"

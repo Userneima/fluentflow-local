@@ -406,7 +406,7 @@ def test_completing_a_link_task_keeps_the_recording_it_was_handed():
         for recorded in (task_copy, leftover):
             result = finalize_completed_result_storage(
                 task_id, {}, {"video_source": {"file_path": str(recorded)}},
-                source_retention_days=7, find_source_file=find_source_file,
+                find_source_file=find_source_file,
             )
         assert task_copy.exists()
         assert result["source_file_available"] is True

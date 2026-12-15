@@ -1,29 +1,21 @@
-"""Completed-job retention: only FluentFlow's own copy of an upload expires.
+"""Completed-job retention: what a quiet task gives back to the disk.
 
-The rule, decided by the owner on 2026-10-07: nothing a task produced is ever
-deleted automatically. The transcript, subtitles, notes, every frame and the
-de-breathed audio or video stay until the user deletes the task. The user
-manages their own original recordings, so retention does not reach into their
-folders either.
+The rule, decided by the owner on 2026-12-15 (decision 6.135, replacing the
+keep-forever default of 6.4): once a task has had no change for
+``FLUENTFLOW_SOURCE_RETENTION_DAYS`` days (7 by default, 0 keeps everything)
+and its verified cut is on disk, the recording before the cut goes:
+FluentFlow's own copy of an upload or a link download, the copy of that
+download in its output folder, and the whole uncut audio kept for playback of
+a video. Screenshots the note does not use go with them. The note, transcript,
+cut, used screenshots and the user's edits stay; recordings read in place
+from the user's own folders are never touched (``space_cleanup``).
 
-FluentFlow's own copy of the recording (an upload's copy, a link's download)
-is kept as well unless ``FLUENTFLOW_SOURCE_RETENTION_DAYS`` is set above 0
-(owner, 2026-10-13: the de-breathed cut does not fully replace the original,
-and a deleted original is expensive to get back). With the setting at 0 this
-pass expires nothing, including tasks that finished while a window was in
-force and still carry the expiry it wrote.
+A task without a cut keeps everything: its recording is the only thing that
+plays. Each task is looked at once per quiet spell: the pass records the
+``updated_at`` it judged, and looks again only after the task changed.
 
-With a window set, an upload's copy expires after it.
-
-A video downloaded from a link is different: there is no original anywhere
-else, so the task's copy is the only copy of the recording. It expires only
-once a verified de-breathed version of it exists; without one it is kept.
-The download is handed to the task when it finishes; a task from before that
-still has a second copy in the video-link folder, which goes as soon as the
-task's own copy is on disk at the same size.
-
-Before this, a thirty-day window deleted whole tasks, notes included, without
-notice: a hundred and forty-three tasks on the maintainer's machine.
+Before 2026-10-07, a thirty-day window deleted whole tasks, notes included,
+without notice: a hundred and forty-three tasks on the maintainer's machine.
 """
 from __future__ import annotations
 
@@ -45,18 +37,20 @@ def enforce_history_retention(
     source_days: int,
     list_jobs: Callable[..., list[dict]],
     update_result: Callable[..., Any],
-    load_job: Callable[..., dict[str, Any] | None] | None = None,
+    load_job: Callable[..., dict[str, Any] | None],
     **_retired: Any,
 ) -> dict[str, Any]:
-    """Expire FluentFlow's copies of uploads; never touch a task's results.
+    """Give back what quiet tasks no longer need; never touch their results.
 
-    Keyword arguments from the retired whole-task rule (``keep_count``,
-    ``artifact_days``, ``delete_jobs``) are accepted and ignored.
+    ``update_result(task_id, fields, client_id=...)`` writes the fields onto
+    the task as it is then. Keyword arguments from retired rules
+    (``keep_count``, ``artifact_days``, ``delete_jobs``) are accepted and ignored.
     """
     if not client_id:
-        return {"pruned_count": 0, "task_ids": [], "expired_source_count": 0}
+        return {"pruned_count": 0, "task_ids": [], "expired_source_count": 0, "freed_bytes": 0}
     now = datetime.now(timezone.utc)
     expired = 0
+    freed = 0
     for job in list_jobs(client_id=client_id):
         task_id = str(job.get("task_id") or "")
         if not task_id or job.get("status") not in _FINISHED:
@@ -64,48 +58,75 @@ def enforce_history_retention(
         # A second copy of the same download goes whatever the window: the
         # task's own copy, the one kept, is checked to be there first.
         _drop_link_download_kept_twice(task_id, job.get("metadata"))
-        # Each task carries its own expiry, set when it finished; the window
-        # only decides whether expiring happens at all.
         if source_days <= 0:
             continue
-        result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        expires = parse_job_time(result.get("source_retention_expires_at"))
-        if not (result.get("source_file_available") and expires and expires <= now):
+        changed = parse_job_time(job.get("updated_at"))
+        if changed is None or (now - changed).total_seconds() < source_days * 86400:
+            continue
+        if job.get("space_checked") == job.get("updated_at"):
             continue
         owner = job.get("client_id")
-        full = _full_result(task_id, owner, result, load_job)
-        if full is None:
+        full = load_job(task_id, client_id=owner)
+        if not full or not isinstance(full.get("result"), dict):
             continue
-        if _downloaded_from_link(job.get("metadata")) and cut_file_on_disk(task_id, full) is None:
-            continue
+        fields = _clean_task(task_id, full)
+        fields["space_cleanup"] = {**fields.get("space_cleanup", {}), "checked_updated_at": job.get("updated_at")}
+        update_result(task_id, fields, client_id=owner)
+        if fields.get("source_retention_status") == "expired":
+            expired += 1
+        freed += int(fields["space_cleanup"].get("freed_bytes") or 0)
+    return {"pruned_count": 0, "task_ids": [], "expired_source_count": expired, "freed_bytes": freed}
+
+
+def _clean_task(task_id: str, job: dict[str, Any]) -> dict[str, Any]:
+    """Remove what this task no longer needs; the fields to record on it."""
+    from backend.core import space_cleanup
+
+    result = job["result"]
+    cut = cut_file_on_disk(task_id, result)
+    if cut is None:
+        return {}
+    removed: list[str] = []
+    freed = 0
+    fields: dict[str, Any] = {}
+
+    folder_original = space_cleanup.link_folder_original(task_id, job)
+    own = find_source_file(task_id)
+    if own is not None:
+        files, size = space_cleanup.remove_files([own])
+        removed += files
+        freed += size
         cleanup = cleanup_task_source_files(task_id, job.get("metadata"))
-        update_result(task_id, {
-            **full,
+        removed += cleanup.get("source_retention_removed_paths") or []
+        fields.update({
             "source_file_available": False,
             "source_file_storage": None,
             "source_retention_status": "expired",
             "source_retention_cleaned_at": cleanup.get("source_retention_cleaned_at"),
-        }, client_id=owner, touch_updated_at=False)
-        expired += 1
-    return {"pruned_count": 0, "task_ids": [], "expired_source_count": expired}
+        })
+    if folder_original is not None:
+        size = folder_original.stat().st_size
+        if space_cleanup.remove_link_folder_original(folder_original):
+            removed.append(str(folder_original))
+            freed += size
 
+    audio = space_cleanup.playback_audio_files(task_id, result, cut)
+    files, size = space_cleanup.remove_files(list(audio.values()))
+    removed += files
+    freed += size
+    if audio:
+        fields["drop_artifacts"] = list(audio)
+        fields["playback_audio_available"] = False
 
-def _full_result(
-    task_id: str,
-    client_id: str | None,
-    result: dict[str, Any],
-    load_job: Callable[..., dict[str, Any] | None] | None,
-) -> dict[str, Any] | None:
-    """The stored result to merge into. A retention summary is never written
-    back as if it were the result: that would replace the transcript and note
-    with a few bookkeeping fields."""
-    if not result.get("_retention_summary"):
-        return result
-    if load_job is None:
-        return None
-    job = load_job(task_id, client_id=client_id) or {}
-    full = job.get("result")
-    return full if isinstance(full, dict) else None
+    frames = space_cleanup.unused_frames(task_id, result)
+    files, size = space_cleanup.remove_files(frames)
+    removed += files
+    freed += size
+    if files:
+        fields["drop_frame_files"] = [Path(f).name for f in files]
+
+    fields["space_cleanup"] = {"removed": removed, "freed_bytes": freed} if removed else {}
+    return fields
 
 
 def _drop_link_download_kept_twice(task_id: str, metadata: Any) -> bool:
@@ -132,8 +153,3 @@ def _drop_link_download_kept_twice(task_id: str, metadata: Any) -> bool:
     if removed and meta_path:
         remove_tree(Path(meta_path).expanduser())
     return removed
-
-
-def _downloaded_from_link(metadata: Any) -> bool:
-    video_source = metadata.get("video_source") if isinstance(metadata, dict) else None
-    return isinstance(video_source, dict) and bool(video_source.get("file_path"))

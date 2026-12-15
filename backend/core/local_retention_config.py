@@ -6,12 +6,11 @@ import os
 
 
 def source_retention_days() -> int:
-    """Days FluentFlow keeps its own copy of a recording; 0, the default, is forever.
+    """Days a finished task stays unchanged before its recording before the
+    cut, the uncut playback audio and its unused screenshots go; 0 keeps them.
 
-    The owner's rule since 2026-10-13: the original is never deleted on its own.
-    The de-breathed cut is not a perfect stand-in for it, and getting a deleted
-    original back (finding the file again, downloading the link again) is the
-    expensive part. A positive value is an explicit opt-in to cleanup.
+    The owner's rule since 2026-12-15 (decision 6.135): 7 by default, so a cut
+    can still be checked against the original for a week (``history_retention``).
     A test copy never cleans up: the copies it would delete are the owner's
     real ones (``test_copy``).
     """
@@ -20,6 +19,6 @@ def source_retention_days() -> int:
     if test_copy.enabled():
         return 0
     try:
-        return max(int(os.environ.get("FLUENTFLOW_SOURCE_RETENTION_DAYS", "0")), 0)
+        return max(int(os.environ.get("FLUENTFLOW_SOURCE_RETENTION_DAYS", "7")), 0)
     except ValueError:
-        return 0
+        return 7

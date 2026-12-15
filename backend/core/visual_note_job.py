@@ -340,7 +340,7 @@ def _missing_recording_reason(task_id: str, why: str) -> str:
     recorded = str(origin.get("original_path") or "").strip()
     if recorded:
         return f"{why}，但它已经不在 {recorded} 了。把文件放回这个位置，再写笔记。"
-    return f"{why}，但本机已经找不到这个任务的录音了（可能被挪走或删掉了）。在首页重新提交这个文件，再写笔记。"
+    return f"{why}，但本机已经找不到这个任务的录音了（可能被挪走、删掉，或处理完一周没动后被 FluentFlow 清理了）。在首页重新提交这个文件，再写笔记。"
 
 
 def _cut_media_reason(task_id: str, result: dict[str, Any]) -> str:
