@@ -433,13 +433,7 @@ Windows 上用一条命令装进 `FluentFlow` 文件夹的，`-All` 删完后这
 这是本地版的独立开发仓库，功能、构建、测试、启动器和文档都在这里维护。与 FluentFlow Hosted
 的边界和跨仓库移植规则见 `docs/05-仓库边界.md`。
 
-```bash
-npm run lint:frontend
-npm run build:frontend
-npm run test:frontend
-.venv/bin/python -m pytest tests/ -q
-.venv/bin/python -m ruff check backend/ scripts/
-```
+装好开发依赖后，在 macOS 或 Linux 上用 `npm run check:changed` 校验本次改动。已有本机任务库时，用 `npm run dev:worktree` 在独立端口启动假模型和任务副本，退出时清理。新 worktree 的依赖、对比基线和发版检查见 [维护手册](docs/04-维护手册.md)。
 
 `npm run build:frontend` 生成本地版由 `backend.local_main` 提供的 `frontend/dist-local`。
 版本号只写在 `VERSION` 文件里，`package.json` 的 `version` 必须和它一致，CI 会比对。

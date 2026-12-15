@@ -115,9 +115,12 @@ def test_every_powershell_script_parses():
     """CI cannot run these scripts. On a machine that can, PowerShell's own
     parser catches what reading them does not, such as a quote that ends a
     string early."""
-    # Every .ps1 git tracks, wherever it sits, so a new script is parsed too.
+    # Include new scripts before staging, just like check:changed. Keep ignored installs out.
     repo = ROOT.parents[1]
-    listed = subprocess.run(["git", "ls-files", "-z", "*.ps1"], cwd=repo, capture_output=True, text=True, check=True)
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ":(icase)*.ps1"],
+        cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True,
+    )
     scripts = [repo / name for name in listed.stdout.split("\0") if name]
     assert repo / "install.ps1" in scripts and len(scripts) > 1, scripts
     check = (
