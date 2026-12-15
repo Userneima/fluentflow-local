@@ -4,6 +4,8 @@
 
 This repository is the independent source repository for FluentFlow Local: a local-first video/audio transcription and note workspace. Its HTTP application is `backend/local_main.py`; it must not acquire hosted accounts, quotas, deployment configuration, or cloud-only administration.
 
+A core product principle (王愉超, 2026-12-15): the user's agent sets everything up, and a user can use a feature the moment they have it. A feature that only works after the user creates a key, edits a file or finds a setting does not meet this; say so before delivering it, and put what is missing in `docs/01-待办.md`.
+
 Before any implementation or handoff, read `docs/05-仓库边界.md` and
 confirm that the task belongs to Local. Historical export terminology is not a
 current workflow. If the task is for Hosted, switch to the independent
