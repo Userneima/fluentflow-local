@@ -10,7 +10,10 @@ opt-in rules apply.
 
 from __future__ import annotations
 
+import json
 import logging
+import subprocess
+import tempfile
 import threading
 from typing import Callable
 
@@ -144,4 +147,107 @@ def subscription_first(fallback: Chat | None, *, runner: Callable | None = None)
     return chat, name
 
 
-__all__ = ["Chat", "claude_chat", "subscription_chat", "subscription_first"]
+# ``(system, user, on_text, stopped) -> answer``: ``on_text`` gets each new
+# piece of the answer as it is written; setting ``stopped`` ends the request
+# and the answer so far is returned.
+Stream = Callable[[str, str, Callable[[str], None], threading.Event], str]
+
+
+def subscription_stream(model: str) -> Stream | None:
+    """Claude through the subscription, written out as it answers, only when
+    this machine opted into it (``subscription_chat``) and is logged in."""
+    if preferred_channel() != CHANNEL_SUBSCRIPTION or not resolve_channel(None).available:
+        return None
+
+    def stream(system: str, user: str, on_text: Callable[[str], None], stopped: threading.Event) -> str:
+        command = _subscription_command(model, system) + ["--include-partial-messages"]
+        with model_usage.call(model_usage.ANTHROPIC, model, model_usage.SUBSCRIPTION) as call:
+            if call.fake:
+                command = fake_model.command_line_stand_in(fake_model.reply(system, user))
+            return _read_cli_answer(command, user, on_text, stopped, call)
+
+    return stream
+
+
+def _read_cli_answer(
+    command: list[str], user: str, on_text: Callable[[str], None], stopped: threading.Event, call: model_usage.Call,
+) -> str:
+    model_usage.stop_if_asked()
+    pieces: list[str] = []
+    payload: dict | None = None
+    # An empty working directory, as for a note (``claude_code_note._cli_pass``).
+    with tempfile.TemporaryDirectory(prefix="fluentflow-claude-ask-") as scratch:
+        try:
+            process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", cwd=scratch, env=claude_code_note._subprocess_env(),
+            )
+        except OSError as exc:
+            raise claude_vision.ClaudeVisionError(f"启动本机 Claude 失败：{exc}") from exc
+        # Stopped with the service like a note's command line.
+        with claude_code_note._RUNNING_LOCK:
+            claude_code_note._RUNNING.add(process)
+        finished = threading.Event()
+
+        def stop_when_asked() -> None:
+            while not finished.wait(0.2):
+                if stopped.is_set():
+                    process.terminate()
+                    return
+
+        threading.Thread(target=stop_when_asked, daemon=True).start()
+        try:
+            assert process.stdin is not None and process.stdout is not None
+            try:
+                process.stdin.write(user)
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+            for line in process.stdout:
+                event = _event(line)
+                inner = event.get("event") if event.get("type") == "stream_event" else None
+                if isinstance(inner, dict):
+                    delta = inner.get("delta") if isinstance(inner.get("delta"), dict) else {}
+                    if inner.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                        piece = str(delta.get("text") or "")
+                        if piece:
+                            pieces.append(piece)
+                            on_text(piece)
+                if event.get("type") == "result":
+                    payload = event
+            process.wait(timeout=30)
+            errors = process.stderr.read() if process.stderr is not None else ""
+        finally:
+            finished.set()
+            if process.poll() is None:
+                process.kill()
+            with claude_code_note._RUNNING_LOCK:
+                claude_code_note._RUNNING.discard(process)
+    if stopped.is_set():
+        return "".join(pieces)
+    if payload is not None:
+        call.command_line(payload)
+    if payload is None or payload.get("is_error") or process.returncode != 0:
+        detail = claude_code_note._payload_text(payload) if payload else ""
+        raise claude_code_note._friendly_failure(detail or errors or "本机 Claude 没有回答")
+    if not pieces:
+        # A command line that answers only at the end (the test stand-in).
+        whole = claude_code_note._payload_text(payload)
+        if whole:
+            on_text(whole)
+        return whole
+    return "".join(pieces)
+
+
+def _event(line: str) -> dict:
+    line = line.strip()
+    if not line.startswith("{"):
+        return {}
+    try:
+        event = json.loads(line)
+    except json.JSONDecodeError:
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+__all__ = ["Chat", "Stream", "claude_chat", "subscription_chat", "subscription_first", "subscription_stream"]

@@ -432,13 +432,44 @@ const createApi = () => {
         if(!r.ok) throw apiError(data, r.status);
         return data;
     };
-    // 边看边问: one question about the recording, the earlier turns sent along.
-    const askAboutRecording = async (taskId, {question, at, note, history}) => {
+    // 边看边问: one question about the recording. The answer comes back as it
+    // is written: onText gets each piece; the kept turn is returned. Aborting
+    // `signal` stops the answer.
+    const askAboutRecording = async (taskId, {question, at, note, passage}, {onText, signal}={}) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({question, at, note, history}),
+            body: JSON.stringify({question, at, note, passage}),
+            signal,
         });
+        if(!r.ok) throw apiError(await r.json().catch(()=>({})), r.status);
+        const reader = r.body.getReader();
+        const decoder = new TextDecoder();
+        let buffered = '';
+        for (;;) {
+            const {value, done} = await reader.read();
+            buffered += decoder.decode(value || new Uint8Array(), {stream: !done});
+            const lines = buffered.split('\n');
+            buffered = done ? '' : lines.pop();
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                const event = JSON.parse(line);
+                if (event.type === 'text') onText?.(event.text);
+                else if (event.type === 'done') return event.turn;
+                else if (event.type === 'error') throw new Error(event.message);
+                else if (event.type === 'stopped') return null;
+            }
+            if (done) throw new Error('回答中途断了，再问一次试试。');
+        }
+    };
+    const listAskTurns = async (taskId) => {
+        const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`);
+        const data = await r.json().catch(()=>({}));
+        if(!r.ok) throw apiError(data, r.status);
+        return data.turns || [];
+    };
+    const forgetAskTurns = async (taskId) => {
+        const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`, {method: "DELETE"});
         const data = await r.json().catch(()=>({}));
         if(!r.ok) throw apiError(data, r.status);
         return data;
@@ -810,7 +841,7 @@ const createApi = () => {
         return r.ok && data?.providers ? data.providers : {};
     };
     const checkHealth = async () => { try{ const r = await apiFetch(`${API_BASE}/health`); return r.ok ? await r.json() : false;}catch(_){return false;} };
-    return {processVideoSSE, enqueueProcessFiles, linkWriter, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, askAboutRecording, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
+    return {processVideoSSE, enqueueProcessFiles, linkWriter, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, askAboutRecording, listAskTurns, forgetAskTurns, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
 };
 
 export const useSettings = () => {

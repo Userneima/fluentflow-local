@@ -52,10 +52,36 @@ export const questionCallout = ({question, at, answer}) => {
     return [`> [!question] ${title}${when}`, ...body].join('\n');
 };
 
-// The note with the box added at the end of the section that holds `at`
-// (the one note following marks at that time), or at
-// the end of the note when no section's time holds it.
-export const withQuestion = (markdown, {rows = [], at, question, answer}) => {
+// Whether a time an answer cites can be played: inside the recording, and
+// where something was said (within a few seconds of a transcript line). A
+// time the model made up is shown as text, not as a button to play.
+const NEAR_LINE_SECONDS = 5;
+export const playableTime = (seconds, segments = [], duration = 0) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return false;
+    if (duration > 0 && seconds > duration + 1) return false;
+    return segments.some((segment) => {
+        const start = Number(segment?.start);
+        const end = Number(segment?.end);
+        if (!Number.isFinite(start)) return false;
+        return Math.abs(start - seconds) <= NEAR_LINE_SECONDS || (Number.isFinite(end) && seconds >= start && seconds <= end);
+    });
+};
+
+// The line after the paragraph that holds `passage`, when the note has it
+// word for word (a passage selected in the note); -1 otherwise.
+const afterPassage = (text, lines, passage) => {
+    const wanted = String(passage || '').trim();
+    const found = wanted ? text.indexOf(wanted) : -1;
+    if (found < 0) return -1;
+    let line = text.slice(0, found + wanted.length).split('\n').length - 1;
+    while (line + 1 < lines.length && lines[line + 1].trim() && !/^#{1,6}\s/.test(lines[line + 1])) line += 1;
+    return line + 1;
+};
+
+// The note with the box added after the paragraph asked about (a passage
+// selected in the note), else at the end of the section that holds `at` (the
+// one note following marks at that time), else at the end of the note.
+export const withQuestion = (markdown, {rows = [], at, question, answer, passage = ''}) => {
     const text = String(markdown || '');
     const lines = text.split('\n');
     const sections = noteSections(text);
@@ -70,7 +96,9 @@ export const withQuestion = (markdown, {rows = [], at, question, answer}) => {
         found.forEach((section) => { if (rowHolds(matched.get(section.index), at)) target = section; });
     }
     let end = lines.length;
-    if (target) {
+    const afterSelected = afterPassage(text, lines, passage);
+    if (afterSelected >= 0) end = afterSelected;
+    else if (target) {
         const next = sections.find((section) => section.index > target.index);
         if (next) end = next.line - 1;
     }

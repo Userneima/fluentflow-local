@@ -411,5 +411,28 @@ describe('«看原话» beside a selection', () => {
         select(second.container, '稳定。');
         expect(second.container.querySelector('.cm-follow-find').hidden).toBe(true);
     });
+
+    it('offers 问这段 beside it, handing the words to the ask box', () => {
+        const onAskPassage = vi.fn();
+        const {container, follow} = renderNote({onAskPassage, canAsk: true});
+        select(container, '稳定。');
+        const ask = container.querySelector('.cm-follow-ask');
+        expect(ask.hidden).toBe(false);
+        expect(ask.textContent).toBe('问这段');
+        act(() => { fireEvent.click(ask); });
+        expect(onAskPassage).toHaveBeenCalledWith('稳定。');
+        expect(follow.onFindOriginal).not.toHaveBeenCalled();
+    });
+
+    it('offers 问这段 alone when there is no recording to search, and neither when asking is off', () => {
+        const only = renderNote({canFind: false, canAsk: true, onAskPassage: vi.fn()});
+        select(only.container, '稳定。');
+        expect(only.container.querySelector('.cm-follow-find').hidden).toBe(true);
+        expect(only.container.querySelector('.cm-follow-ask').hidden).toBe(false);
+
+        const none = renderNote();
+        select(none.container, '稳定。');
+        expect(none.container.querySelector('.cm-follow-ask').hidden).toBe(true);
+    });
 });
 });

@@ -10,7 +10,8 @@
 // editor-cut-review.js, rewriting the note editor-note-regenerate.js, waiting
 // for a note, a carried-on task or a Feishu export editor-note-polling.js,
 // transcribing again editor-retranscribe.js, the floating 边看边问 box
-// editor-ask-panel.jsx. The hooks are called below in the
+// editor-ask-panel.jsx and its 「问这段」 over the transcript
+// editor-ask-bubble.jsx. The hooks are called below in the
 // order their effects must run; keep that order when adding one.
 import {useState, useRef, useMemo} from 'react';
 import {Link} from 'react-router-dom';
@@ -57,6 +58,8 @@ import EditorHeader, {useTaskPin, useTaskStudied, useTaskChatUse} from './editor
 import TranscriptPane from './editor-transcript-pane.jsx';
 import NotePane from './editor-note-pane.jsx';
 import AskPanel from './editor-ask-panel.jsx';
+import AskBubble from './editor-ask-bubble.jsx';
+import {playableTime} from '../lib/noteQuestion.js';
 
 // The editor page: a result's transcript beside its note, with playback.
 // Each part keeps its state and logic in its own file (editor-*.js(x) beside
@@ -262,6 +265,13 @@ const Editor = () => {
         resultJobOptions,
     });
 
+    // 「问这段」 from the note or the transcript opens 边看边问 with the passage.
+    const [askRequest, setAskRequest] = useState(null);
+    const canAsk = !!result?.task_id && segments.length > 0;
+    const askAbout = (text) => setAskRequest({text, nonce: Date.now()});
+    const noteFollowWithAsk = noteFollow.editorProps
+        ? {...noteFollow, editorProps: {...noteFollow.editorProps, onAskPassage: askAbout, canAsk}}
+        : noteFollow;
     const [editRecordsOpen, setEditRecordsOpen] = useState(false);
     // Both review scenes keep their own note width, so switching between
     // watching the video and listening does not need another drag.
@@ -430,7 +440,7 @@ const Editor = () => {
                                 paneStyles={paneStyles}
                                 result={result}
                                 noteDraft={noteDraft}
-                                noteFollow={noteFollow}
+                                noteFollow={noteFollowWithAsk}
                                 mediaPlaying={mediaPlaying}
                                 hydrationFailed={transcriptDraft.hydrationFailed}
                                 noteBeingWritten={noteBeingWritten}
@@ -449,7 +459,9 @@ const Editor = () => {
                 <AskPanel
                     lang={lang}
                     taskId={result?.task_id || ''}
-                    canAsk={!!result?.task_id && segments.length > 0}
+                    canAsk={canAsk}
+                    canPlay={(seconds) => playableTime(seconds, segments, durSec)}
+                    askRequest={askRequest}
                     clock={mediaUrl ? () => playback.playbackClock.get() : null}
                     seek={(seconds) => {
                         // A cited time is a request to hear it, paused or not.
@@ -462,6 +474,7 @@ const Editor = () => {
                     saveNote={noteDraft.handleSummaryChange}
                     noteSaveStatus={noteDraft.summarySaveStatus}
                 />
+                <AskBubble lang={lang} canAsk={canAsk} onAsk={askAbout}/>
             </div>
         );
 };

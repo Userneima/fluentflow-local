@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+
+// 边看边问 (decisions 6.133, 6.134), from the requirements: kept questions come
+// back when the box opens; an answer shows as it is written and can be
+// stopped, and a stopped one is not kept; clearing takes two clicks; a passage
+// from 问这段 goes with the question and decides where the answer goes in the
+// note; a cited time plays only where something was said.
+
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import AskPanel from './editor-ask-panel.jsx';
+
+const api = {askAboutRecording: vi.fn(), listAskTurns: vi.fn(), forgetAskTurns: vi.fn()};
+vi.mock('../app/shared.jsx', () => ({useApi: () => api}));
+
+const NOTE = '# 笔记\n\n## 一、发版\n\n每两周发一次版。\n\n## 二、计划\n\n按季度排。\n';
+const KEPT = {id: 1, question: '为什么两周？', at: 30, passage: '', answer: '因为 [00:31] 讲到节奏，[09:59] 也提过。', model: 'claude/sonnet（订阅）'};
+
+const baseProps = (saveNote) => ({
+    lang: 'zh',
+    taskId: 't1',
+    canAsk: true,
+    clock: () => 42,
+    seek: vi.fn(),
+    canPlay: (seconds) => seconds < 120,
+    noteMarkdown: NOTE,
+    noteRows: [],
+    canSaveToNote: true,
+    saveNote,
+    noteSaveStatus: 'saved',
+    askRequest: null,
+});
+
+const renderPanel = (props = {}) => {
+    const saveNote = vi.fn();
+    const view = render(<AskPanel {...baseProps(saveNote)} {...props}/>);
+    return {...view, saveNote};
+};
+
+const open = async () => {
+    fireEvent.click(screen.getByTestId('ask-open'));
+    await waitFor(() => expect(api.listAskTurns).toHaveBeenCalled());
+};
+
+const ask = (text) => {
+    fireEvent.change(screen.getByTestId('ask-input'), {target: {value: text}});
+    fireEvent.click(screen.getByTestId('ask-send'));
+};
+
+afterEach(cleanup);
+
+beforeEach(() => {
+    localStorage.clear();
+    api.askAboutRecording.mockReset();
+    api.listAskTurns.mockReset().mockResolvedValue([]);
+    api.forgetAskTurns.mockReset().mockResolvedValue(1);
+});
+
+describe('边看边问 box', () => {
+    it('shows the questions kept for this recording when it opens, with only playable times as buttons', async () => {
+        api.listAskTurns.mockResolvedValue([KEPT]);
+        renderPanel();
+        await open();
+        expect(await screen.findByText('为什么两周？')).toBeTruthy();
+        expect(api.listAskTurns).toHaveBeenCalledWith('t1');
+        expect(screen.getByRole('button', {name: '00:31'})).toBeTruthy();
+        expect(screen.queryByRole('button', {name: '09:59'})).toBeNull();
+        expect(screen.getByText('09:59').tagName).toBe('SPAN');
+    });
+
+    it('shows the answer as it is written, then keeps it', async () => {
+        let finish;
+        api.askAboutRecording.mockImplementation((taskId, body, {onText}) => new Promise((resolve) => {
+            onText('先说');
+            finish = () => { onText('结论。'); resolve({id: 2, ...body, answer: '先说结论。'}); };
+        }));
+        renderPanel();
+        await open();
+        ask('这里讲什么？');
+        expect(api.askAboutRecording.mock.calls[0][1]).toMatchObject({question: '这里讲什么？', at: 42, note: NOTE, passage: ''});
+        expect(await screen.findByText('先说')).toBeTruthy();
+        expect(screen.getByTestId('ask-stop')).toBeTruthy();
+        await act(async () => { finish(); });
+        expect(screen.getByText('先说结论。')).toBeTruthy();
+        expect(screen.getByTestId('ask-turn')).toBeTruthy();
+        expect(screen.getByTestId('ask-send')).toBeTruthy();
+    });
+
+    it('stops an answer on request; the part written stays on the page, marked not kept, and cannot go into the note', async () => {
+        api.askAboutRecording.mockImplementation((taskId, body, {onText, signal}) => new Promise((resolve, reject) => {
+            onText('写到一半');
+            signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }));
+        renderPanel();
+        await open();
+        ask('问一个');
+        await screen.findByText('写到一半');
+        await act(async () => { fireEvent.click(screen.getByTestId('ask-stop')); });
+        expect(screen.getByText(/已停止，这条没有保存/)).toBeTruthy();
+        expect(screen.queryByTestId('ask-save')).toBeNull();
+        expect(screen.queryByTestId('ask-error')).toBeNull();
+    });
+
+    it('gives the question back with the reason when asking fails', async () => {
+        api.askAboutRecording.mockRejectedValue(new Error('这个 Claude 账号的用量到上限了'));
+        renderPanel();
+        await open();
+        ask('问一个');
+        expect((await screen.findByTestId('ask-error')).textContent).toBe('这个 Claude 账号的用量到上限了');
+        expect(screen.getByTestId('ask-input').value).toBe('问一个');
+    });
+
+    it('clears the kept questions only on a second click', async () => {
+        api.listAskTurns.mockResolvedValue([KEPT]);
+        renderPanel();
+        await open();
+        await screen.findByText('为什么两周？');
+        fireEvent.click(screen.getByTestId('ask-clear'));
+        expect(api.forgetAskTurns).not.toHaveBeenCalled();
+        expect(screen.getByTestId('ask-clear').textContent).toBe('再点一次清空');
+        await act(async () => { fireEvent.click(screen.getByTestId('ask-clear')); });
+        expect(api.forgetAskTurns).toHaveBeenCalledWith('t1');
+        expect(screen.queryByText('为什么两周？')).toBeNull();
+    });
+
+    it('opens with a passage handed over by 问这段, asks with it, and saves the answer after that paragraph', async () => {
+        api.askAboutRecording.mockImplementation(async (taskId, body) => ({id: 3, ...body, answer: '就是固定节奏。'}));
+        const {rerender, saveNote} = renderPanel();
+        rerender(<AskPanel {...baseProps(saveNote)} askRequest={{text: '每两周发一次版。', nonce: 1}}/>);
+        await waitFor(() => expect(screen.getByTestId('ask-panel')).toBeTruthy());
+        expect(screen.getAllByText('每两周发一次版。').length).toBe(1);
+        ask('什么意思？');
+        expect(api.askAboutRecording.mock.calls[0][1].passage).toBe('每两周发一次版。');
+        await screen.findByText('就是固定节奏。');
+        fireEvent.click(screen.getByTestId('ask-save'));
+        const saved = saveNote.mock.calls[0][0];
+        expect(saved.indexOf('> [!question]')).toBeGreaterThan(saved.indexOf('每两周发一次版。'));
+        expect(saved.indexOf('> [!question]')).toBeLessThan(saved.indexOf('## 二、计划'));
+    });
+
+    it('can drop the passage before asking', async () => {
+        renderPanel({askRequest: {text: '按季度排。', nonce: 1}});
+        await waitFor(() => expect(screen.getByTestId('ask-passage-remove')).toBeTruthy());
+        fireEvent.click(screen.getByTestId('ask-passage-remove'));
+        expect(screen.queryByText('按季度排。')).toBeNull();
+    });
+});

@@ -298,6 +298,8 @@ const NoteEditor = ({readOnly = false, lang = 'zh', markdown: source = '', onCha
                 onSeek: (seconds, rowId) => followRef.current?.onSeek?.(seconds, rowId),
                 onFindOriginal: (text, spans) => followRef.current?.onFindOriginal?.(text, spans),
                 canFind: () => !!followRef.current?.canFind,
+                onAsk: (text) => followRef.current?.onAskPassage?.(text),
+                canAsk: () => !!followRef.current?.canAsk,
             })] : []),
             previewCompartmentRef.current.of(viewModeRef.current === 'source' ? [] : livePreview()),
         ];

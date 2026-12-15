@@ -90,6 +90,17 @@ CREATE TABLE IF NOT EXISTS model_answers (
     answer TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_model_answers_task ON model_answers(task_id, step, request_key, id);
+CREATE TABLE IF NOT EXISTS note_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    at_seconds REAL,
+    passage TEXT,
+    answer TEXT NOT NULL,
+    model TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_note_questions_task ON note_questions(task_id, id);
 """
 
 
@@ -1645,6 +1656,48 @@ def repair_truncated_display_titles(db_path: Path | str = DEFAULT_DB_PATH) -> in
     return changed
 
 
+def insert_note_question(
+    task_id: str, *, question: str, at: float | None, passage: str, answer: str, model: str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    """One question asked while watching and its answer (``note_question``)."""
+    ensure_job_db(db_path)
+    created = _now_iso()
+    with sqlite_connection(Path(db_path)) as conn:
+        cursor = conn.execute(
+            "INSERT INTO note_questions (created_at, task_id, question, at_seconds, passage, answer, model)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (created, task_id, question, at, passage or None, answer, model or None),
+        )
+        new_id = int(cursor.lastrowid or 0)
+    return {"id": new_id, "created_at": created, "question": question, "at": at,
+            "passage": passage or "", "answer": answer, "model": model or ""}
+
+
+def list_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+    """The questions asked about this recording, oldest first."""
+    ensure_job_db(db_path)
+    with sqlite_connection(Path(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT id, created_at, question, at_seconds, passage, answer, model FROM note_questions"
+            " WHERE task_id = ? ORDER BY id",
+            (task_id,),
+        ).fetchall()
+    return [
+        {"id": int(row[0]), "created_at": str(row[1]), "question": str(row[2]),
+         "at": float(row[3]) if row[3] is not None else None, "passage": str(row[4] or ""),
+         "answer": str(row[5]), "model": str(row[6] or "")}
+        for row in rows
+    ]
+
+
+def delete_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> int:
+    ensure_job_db(db_path)
+    with sqlite_connection(Path(db_path)) as conn:
+        cursor = conn.execute("DELETE FROM note_questions WHERE task_id = ?", (task_id,))
+        return int(cursor.rowcount or 0)
+
+
 def delete_jobs(
     task_ids: list[str] | tuple[str, ...],
     db_path: Path | str = DEFAULT_DB_PATH,
@@ -1667,6 +1720,7 @@ def delete_jobs(
             step_placeholders = ",".join("?" for _ in allowed_ids)
             conn.execute(f"DELETE FROM job_steps WHERE task_id IN ({step_placeholders})", allowed_ids)
             conn.execute(f"DELETE FROM model_answers WHERE task_id IN ({step_placeholders})", allowed_ids)
+            conn.execute(f"DELETE FROM note_questions WHERE task_id IN ({step_placeholders})", allowed_ids)
         cursor = conn.execute(f"DELETE FROM jobs WHERE {where}", params)
         return int(cursor.rowcount or 0)
 

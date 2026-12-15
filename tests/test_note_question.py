@@ -1,109 +1,217 @@
-"""边看边问: what the model is given, what comes back, and the route."""
+"""边看边问: what the model is given, who answers, how the answer comes back
+and is kept, and the route."""
 
 from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import uuid
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.routers.local_note_question as route
-from backend.core import model_usage, note_question
+from backend.core import claude_code_note, claude_text, job_store, model_usage, note_question
 
 SEGMENTS = [
     {"start": 0.0, "end": 40.0, "text": "开场介绍今天讲向量检索"},
     {"start": 300.0, "end": 340.0, "text": "召回率是找回来的相关文档占全部相关文档的比例"},
     {"start": 700.0, "end": 740.0, "text": "最后讲重排模型"},
 ]
-JOB = {"task_id": "t1", "result": {"display_segments": SEGMENTS}}
 
 
-class Recorder:
-    """Answers like a model and keeps what it was asked and under which part."""
+def _job() -> dict:
+    return {"task_id": f"ask-{uuid.uuid4().hex[:8]}", "result": {"display_segments": SEGMENTS}}
 
-    def __init__(self, answer: str = "召回率是找回来的占全部相关的比例 [05:00]。") -> None:
-        self.answer = answer
+
+class Model:
+    """Answers in pieces like a streamed model; keeps what it was asked and
+    under which task and item it was counted."""
+
+    def __init__(self, pieces=("召回率是", "找回来的占全部相关的比例 [05:00]。")) -> None:
+        self.pieces = list(pieces)
         self.asked: list[tuple[str, str, str | None, str | None]] = []
 
-    def __call__(self, system: str, user: str) -> str:
+    def __call__(self, system, user, on_text, stopped):
         where = model_usage.current()
         self.asked.append((system, user, where.task_id, where.item))
-        return self.answer
+        for piece in self.pieces:
+            on_text(piece)
+        return "".join(self.pieces)
 
 
-def test_the_question_is_answered_from_the_transcript_near_the_moment_asked():
-    model = Recorder()
-    out = note_question.ask(JOB, question="这里的召回率怎么算？", at=310, note="## 召回\n笔记正文", chat=(model, "deepseek/x"))
-
-    assert out == {"answer": model.answer, "model": "deepseek/x"}
-    assert len(model.asked) == 1
-    system, user, task_id, item = model.asked[0]
-    # The whole transcript, timed as the page writes times, and the note.
-    assert "[00:00] 开场介绍" in system and "[05:00] 召回率" in system and "[11:40] 最后讲重排" in system
-    assert "笔记正文" in system
-    # The moment and only the talk around it in the question.
-    assert "[05:10]" in user
-    assert "召回率是找回来的" in user and "开场介绍" not in user and "重排" not in user
-    assert user.endswith("他的问题：这里的召回率怎么算？")
-    # Counted as the task's 边看边问.
-    assert (task_id, item) == ("t1", "边看边问")
+def _ask(job, model, question="这里的召回率怎么算？", **kwargs):
+    asked = note_question.prepare(job, question=question, answerer=(model, "m"), **kwargs)
+    shown: list[str] = []
+    turn = note_question.answer(asked, shown.append, threading.Event())
+    return asked, turn, shown
 
 
-def test_a_follow_up_carries_the_earlier_turns_and_the_same_opening():
-    model = Recorder()
-    note_question.ask(JOB, question="召回率是什么", at=300, chat=(model, "m"))
-    note_question.ask(
-        JOB, question="那精确率呢", at=320, chat=(model, "m"),
-        history=[{"question": "召回率是什么", "answer": "找回来的比例"}, {"question": "", "answer": "x"}, "junk"],
+def test_the_model_gets_the_transcript_note_moment_and_selected_passage():
+    job = _job()
+    asked = note_question.prepare(
+        job, question="这里的召回率怎么算？", at=310, note="## 召回\n笔记正文", passage="分子分母",
+        answerer=(Model(), "m"),
     )
-    (first_system, _, _, _), (second_system, second_user, _, _) = model.asked
+    # The whole transcript, timed as the page writes times, and the note.
+    assert "[00:00] 开场介绍" in asked.system and "[05:00] 召回率" in asked.system and "[11:40] 最后讲重排" in asked.system
+    assert "笔记正文" in asked.system
+    # A question the recording does not cover is told so.
+    assert "视频里没讲到这个" in asked.system
+    # The moment and only the talk around it, the passage, then the question.
+    assert "[05:10]" in asked.user
+    assert "召回率是找回来的" in asked.user and "开场介绍" not in asked.user and "重排" not in asked.user
+    assert "他选了这一段来问：\n分子分母" in asked.user
+    assert asked.user.endswith("他的问题：这里的召回率怎么算？")
+
+
+def test_the_answer_is_shown_as_it_is_written_kept_and_counted_under_the_task():
+    job = _job()
+    model = Model()
+    _, turn, shown = _ask(job, model, at=310, passage="分子分母")
+    assert shown == model.pieces
+    assert turn["answer"] == "召回率是找回来的占全部相关的比例 [05:00]。"
+    assert (turn["question"], turn["at"], turn["passage"], turn["model"]) == ("这里的召回率怎么算？", 310.0, "分子分母", "m")
+    assert note_question.history(job["task_id"]) == [turn]
+    assert model.asked[0][2:] == (job["task_id"], "边看边问")
+
+
+def test_a_follow_up_carries_the_kept_turns_and_the_same_opening():
+    job = _job()
+    model = Model()
+    first, _, _ = _ask(job, model, question="召回率是什么")
+    second, _, _ = _ask(job, model, question="那精确率呢")
     # Same opening, so the provider's cache serves it on the follow-up.
-    assert first_system == second_system
-    assert "问：召回率是什么\n答：找回来的比例" in second_user
-    assert second_user.count("问：") == 1
+    assert first.system == second.system
+    assert "问：召回率是什么\n答：召回率是找回来的占全部相关的比例 [05:00]。" in second.user
+    assert second.user.count("问：") == 1
 
 
 def test_only_the_last_turns_are_sent():
-    model = Recorder()
-    history = [{"question": f"问题{i}", "answer": f"回答{i}"} for i in range(10)]
-    note_question.ask(JOB, question="再问", chat=(model, "m"), history=history)
-    user = model.asked[0][1]
-    assert "问题3" not in user and "问题4" in user and "问题9" in user
+    job = _job()
+    for i in range(10):
+        job_store.insert_note_question(job["task_id"], question=f"问题{i}", at=None, passage="", answer=f"回答{i}", model="m")
+    asked = note_question.prepare(job, question="再问", answerer=(Model(), "m"))
+    assert "问题3" not in asked.user and "问题4" in asked.user and "问题9" in asked.user
 
 
-@pytest.mark.parametrize(("job", "question", "said"), [
-    (JOB, "   ", "空"),
-    (JOB, "长" * (note_question.MAX_QUESTION + 1), "太长"),
-    ({"task_id": "t2", "result": {}}, "问", "还没有转录稿"),
+def test_a_stopped_answer_is_not_kept():
+    job = _job()
+    stopped = threading.Event()
+
+    def stops(system, user, on_text, flag):
+        on_text("一半")
+        flag.set()
+        return "一半"
+
+    asked = note_question.prepare(job, question="问", answerer=(stops, "m"))
+    assert note_question.answer(asked, lambda piece: None, stopped) is None
+    assert note_question.history(job["task_id"]) == []
+
+
+@pytest.mark.parametrize(("result", "question", "said"), [
+    ({"display_segments": SEGMENTS}, "   ", "空"),
+    ({"display_segments": SEGMENTS}, "长" * (note_question.MAX_QUESTION + 1), "太长"),
+    ({}, "问", "还没有转录稿"),
 ])
-def test_a_question_that_cannot_be_asked_is_refused_without_calling_the_model(job, question, said):
-    model = Recorder()
+def test_a_question_that_cannot_be_asked_is_refused_before_choosing_a_model(monkeypatch, result, question, said):
+    monkeypatch.setattr(note_question, "_answerer", lambda: pytest.fail("no model is chosen for it"))
     with pytest.raises(note_question.NoteQuestionError, match=said):
-        note_question.ask(job, question=question, chat=(model, "m"))
-    assert model.asked == []
+        note_question.prepare({"task_id": "t", "result": result}, question=question)
 
 
-def test_no_key_says_where_to_add_one(monkeypatch):
-    monkeypatch.setattr(note_question, "_default_chat", lambda: None)
-    with pytest.raises(note_question.NoteQuestionError, match="设置"):
-        note_question.ask(JOB, question="问")
-
-
-def test_a_failed_call_is_said_in_words():
-    def broken(system, user):
+def test_a_failed_call_is_said_in_words_and_a_spent_allowance_says_no_billed_model_took_over():
+    def broken(system, user, on_text, stopped):
         raise RuntimeError("connection reset")
 
+    asked = note_question.prepare(_job(), question="问", answerer=(broken, "m"))
     with pytest.raises(note_question.NoteQuestionError, match="模型没有回答"):
-        note_question.ask(JOB, question="问", chat=(broken, "m"))
+        note_question.answer(asked, lambda piece: None, threading.Event())
+
+    def limited(system, user, on_text, stopped):
+        raise claude_code_note._friendly_failure("Claude AI usage limit reached")
+
+    asked = note_question.prepare(_job(), question="问", answerer=(limited, "m"))
+    with pytest.raises(note_question.NoteQuestionError, match="没有换用按次计费的模型"):
+        note_question.answer(asked, lambda piece: None, threading.Event())
 
 
-def test_the_fake_model_answers_it(monkeypatch):
+def test_the_subscription_answers_when_chosen_and_is_not_swapped_for_a_key_when_it_cannot(monkeypatch):
+    from backend.core import ai_summarizer, visual_note_channel
+
+    monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: (lambda *a: "key"))
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: (lambda *a: "sub"))
+    stream, name = note_question._answerer()
+    assert stream("s", "u", None, None) == "sub" and name == "claude/sonnet（订阅）"
+
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: None)
+    monkeypatch.setattr(visual_note_channel, "preferred_channel", lambda: visual_note_channel.CHANNEL_SUBSCRIPTION)
+    monkeypatch.setattr(claude_code_note, "unavailable_reason", lambda: "这台机器上的 Claude 还没有登录")
+    with pytest.raises(note_question.NoteQuestionError, match="还没有登录"):
+        note_question._answerer()
+
+
+def test_without_the_subscription_the_text_model_answers_or_the_settings_are_named(monkeypatch):
+    from backend.core import ai_summarizer, visual_note_channel
+
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: None)
+    monkeypatch.setattr(visual_note_channel, "preferred_channel", lambda: None)
+    monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: (lambda *a: "key"))
+    assert note_question._answerer()[0]("s", "u", None, None) == "key"
+    monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: None)
+    with pytest.raises(note_question.NoteQuestionError, match="设置"):
+        note_question._answerer()
+
+
+def test_the_fake_text_model_answers_it_in_pieces(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_FAKE_MODEL", "1")
-    monkeypatch.setattr(model_usage.job_store, "insert_model_call", lambda **row: None)
     from backend.core import ai_summarizer
 
-    chat = ai_summarizer.text_model_chat(provider="deepseek", api_key="sk-test")
-    out = note_question.ask(JOB, question="问", chat=(chat, "deepseek/x"))
-    assert "假模型" in out["answer"]
+    stream = ai_summarizer.text_model_stream(provider="deepseek", api_key="sk-test")
+    _, turn, shown = _ask(_job(), stream)
+    assert "假模型" in turn["answer"] and "".join(shown) == turn["answer"]
+
+
+def _command_line(script: str) -> list[str]:
+    return [sys.executable, "-I", "-c", script]
+
+
+def test_the_command_line_answer_is_read_piece_by_piece():
+    events = [
+        {"type": "system"},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "第一段"}}},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "想"}}},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "第二段"}}},
+        {"type": "result", "is_error": False, "result": "第一段第二段", "usage": {"input_tokens": 3, "output_tokens": 4}},
+    ]
+    script = "import sys\nsys.stdin.read()\n" + "".join(f"print({json.dumps(json.dumps(e, ensure_ascii=False))})\n" for e in events)
+    shown: list[str] = []
+    with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
+        answer = claude_text._read_cli_answer(_command_line(script), "问", shown.append, threading.Event(), call)
+    assert shown == ["第一段", "第二段"] and answer == "第一段第二段"
+
+
+def test_stopping_ends_the_command_line_and_returns_what_was_written():
+    delta = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "开头"}}}
+    script = (
+        "import sys, time\nsys.stdin.read()\n"
+        f"print({json.dumps(json.dumps(delta, ensure_ascii=False))}, flush=True)\ntime.sleep(30)\n"
+    )
+    stopped = threading.Event()
+    shown: list[str] = []
+
+    def on_text(piece):
+        shown.append(piece)
+        stopped.set()
+
+    began = time.monotonic()
+    with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
+        answer = claude_text._read_cli_answer(_command_line(script), "问", on_text, stopped, call)
+    assert answer == "开头" and time.monotonic() - began < 10
+    assert not claude_code_note._RUNNING
 
 
 def test_clock_matches_the_page():
@@ -111,28 +219,53 @@ def test_clock_matches_the_page():
     assert note_question.clock(3725) == "1:02:05"
 
 
-def _client(monkeypatch, job, answer=None, error=None):
-    def fake_ask(found, **kwargs):
+def _client(monkeypatch, job, answerer=None, error=None):
+    def prepare(found, **kwargs):
         if error:
             raise note_question.NoteQuestionError(error)
-        return {"answer": answer, "model": "m", "got": kwargs}
+        return note_question.Asked(
+            task_id=found["task_id"], question=kwargs["question"], at=kwargs["at"], passage=kwargs["passage"],
+            system="s", user="u", stream=answerer, model="m",
+        )
 
     monkeypatch.setattr(route, "get_job", lambda task_id, client_id=None: job)
-    monkeypatch.setattr(route.note_question, "ask", fake_ask)
+    monkeypatch.setattr(route.note_question, "prepare", prepare)
     app = FastAPI()
     app.include_router(route.router)
     return TestClient(app)
 
 
-def test_route_passes_the_question_and_answers(monkeypatch):
-    client = _client(monkeypatch, JOB, answer="答")
-    response = client.post("/jobs/t1/ask", json={"question": "q", "at": 12.5, "note": "n", "history": []})
+def _lines(response) -> list[dict]:
+    return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+
+
+def test_route_streams_the_answer_keeps_it_and_lists_and_forgets_it(monkeypatch):
+    job = _job()
+    client = _client(monkeypatch, job, answerer=Model(pieces=("答", "案")))
+    response = client.post(f"/jobs/{job['task_id']}/ask", json={"question": "q", "at": 12.5, "passage": "p"})
     assert response.status_code == 200
-    assert response.json()["answer"] == "答"
-    assert response.json()["got"] == {"question": "q", "at": 12.5, "note": "n", "history": []}
+    events = _lines(response)
+    assert [e["type"] for e in events] == ["text", "text", "done"]
+    assert "".join(e["text"] for e in events[:2]) == "答案"
+    assert (events[2]["turn"]["question"], events[2]["turn"]["at"], events[2]["turn"]["passage"]) == ("q", 12.5, "p")
+
+    assert client.get(f"/jobs/{job['task_id']}/ask").json()["turns"] == [events[2]["turn"]]
+    assert client.delete(f"/jobs/{job['task_id']}/ask").json() == {"deleted": 1}
+    assert client.get(f"/jobs/{job['task_id']}/ask").json()["turns"] == []
+
+
+def test_route_says_a_failure_mid_answer(monkeypatch):
+    def broken(system, user, on_text, stopped):
+        on_text("半")
+        raise RuntimeError("connection reset")
+
+    job = _job()
+    events = _lines(_client(monkeypatch, job, answerer=broken).post(f"/jobs/{job['task_id']}/ask", json={"question": "q"}))
+    assert [e["type"] for e in events] == ["text", "error"] and "模型没有回答" in events[1]["message"]
 
 
 def test_route_unknown_task_and_refusal(monkeypatch):
     assert _client(monkeypatch, None).post("/jobs/x/ask", json={"question": "q"}).status_code == 404
-    refused = _client(monkeypatch, JOB, error="没有能回答的模型").post("/jobs/t1/ask", json={"question": "q"})
+    assert _client(monkeypatch, None).get("/jobs/x/ask").status_code == 404
+    refused = _client(monkeypatch, _job(), error="没有能回答的模型").post("/jobs/t1/ask", json={"question": "q"})
     assert refused.status_code == 409 and "没有能回答的模型" in refused.json()["detail"]

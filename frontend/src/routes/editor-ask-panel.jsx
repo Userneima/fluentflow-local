@@ -1,11 +1,14 @@
 // 边看边问 on the editor page: a button in the window's bottom-right corner
 // opens a floating box over the page, moved by its title bar and resized from
 // any edge or corner; where it was and how big stay for the next visit. A
-// question takes the time the video is at; the answer's times play the video;
-// 「存进笔记」 puts the question and answer into the note as a question box in
-// the section playing (lib/noteQuestion.js) and the note saves as after any
-// edit. The conversation lasts as long as the page. The service side is
-// backend/core/note_question.py.
+// question takes the time the video is at, and a passage selected in the note
+// or the transcript when asked from 「问这段」 (`askRequest`). The answer is
+// shown as it is written and can be stopped; its times play the video when
+// they are where something was said. Answered questions are kept with the
+// recording and shown again when it is opened. 「存进笔记」 puts a question and
+// answer into the note as a question box after the paragraph asked about or
+// in the section playing (lib/noteQuestion.js); the note saves as after any
+// edit. The service side is backend/core/note_question.py.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import SvgIcon from '../components/SvgIcon.jsx';
 import {useApi} from '../app/shared.jsx';
@@ -75,47 +78,102 @@ const EDGES = [
     ['sw', 'bottom-0 left-0 size-3 cursor-nesw-resize'],
 ];
 
-const Answer = ({text, onSeek, lang}) => (
-    <div className="space-y-1.5 text-[14px] leading-relaxed text-[#111111] dark:text-white/[0.92]">
-        {answerBlocks(text).map((block, index) => (
-            <p key={index} className={block.item ? 'relative pl-4' : ''}>
-                {block.item && <span aria-hidden="true" className="absolute left-1 text-[#8a8a8a]">•</span>}
-                {block.parts.map((part, at) => (
-                    part.seconds !== undefined ? (
-                        <button
-                            key={at}
-                            type="button"
-                            onClick={() => onSeek(part.seconds)}
-                            title={lang === 'zh' ? '播放这里' : 'Play from here'}
-                            className={`mx-0.5 ${timestampButton(false)}`}
-                        >
-                            {part.label}
-                        </button>
-                    ) : part.bold !== undefined ? <strong key={at}>{part.bold}</strong> : <span key={at}>{part.text}</span>
-                ))}
-            </p>
-        ))}
+const OUTSIDE = '视频外补充';
+
+const Answer = ({text, onSeek, canPlay, lang}) => {
+    let outside = false;
+    return (
+        <div className="space-y-1.5 text-[14px] leading-relaxed text-[#111111] dark:text-white/[0.92]">
+            {answerBlocks(text).map((block, index) => {
+                // What the recording does not say, set apart from what it does.
+                if (!block.item && String(block.parts[0]?.text || block.parts[0]?.bold || '').startsWith(OUTSIDE)) outside = true;
+                const apart = outside ? 'rounded-[8px] bg-[#f2f1f1] px-2 py-1 text-[#444] dark:bg-white/[0.06] dark:text-white/75' : '';
+                return (
+                    <p key={index} className={`${block.item ? 'relative pl-4' : ''} ${apart}`}>
+                        {block.item && <span aria-hidden="true" className="absolute left-1 text-[#8a8a8a]">•</span>}
+                        {block.parts.map((part, at) => (
+                            part.seconds !== undefined ? (
+                                canPlay(part.seconds) ? (
+                                    <button
+                                        key={at}
+                                        type="button"
+                                        onClick={() => onSeek(part.seconds)}
+                                        title={lang === 'zh' ? '播放这里' : 'Play from here'}
+                                        className={`mx-0.5 ${timestampButton(false)}`}
+                                    >
+                                        {part.label}
+                                    </button>
+                                ) : (
+                                    <span key={at} title={lang === 'zh' ? '录像里这个时间没有对应的话，没法播放' : 'Nothing was said at this time'} className="mx-0.5 text-[#8a8a8a] line-through">{part.label}</span>
+                                )
+                            ) : part.bold !== undefined ? <strong key={at}>{part.bold}</strong> : <span key={at}>{part.text}</span>
+                        ))}
+                    </p>
+                );
+            })}
+        </div>
+    );
+};
+
+const Passage = ({text, onRemove, lang}) => (
+    <div className="flex items-start gap-2 rounded-[10px] border-l-2 border-[#8a8a8a] bg-[#f7f6f6] px-2.5 py-1.5 text-[13px] text-[#444] dark:bg-white/[0.05] dark:text-white/70">
+        <span className="line-clamp-3 flex-1 whitespace-pre-wrap">{text}</span>
+        {onRemove && (
+            <button type="button" data-testid="ask-passage-remove" onClick={onRemove} aria-label={lang === 'zh' ? '不问这段' : 'Remove'} className={iconButton('quiet', 'sm')}>
+                <SvgIcon name="close" className="text-xs"/>
+            </button>
+        )}
     </div>
 );
 
-const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, canSaveToNote, saveNote, noteSaveStatus}) => {
-    const {askAboutRecording} = useApi();
+const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, noteRows, canSaveToNote, saveNote, noteSaveStatus, askRequest}) => {
+    const {askAboutRecording, listAskTurns, forgetAskTurns} = useApi();
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState(readGeometry);
     const [turns, setTurns] = useState([]);
     const [draft, setDraft] = useState('');
-    const [pending, setPending] = useState(false);
+    const [passage, setPassage] = useState('');
+    // The question being answered: its words grow as they arrive.
+    const [answering, setAnswering] = useState(null);
     const [error, setError] = useState('');
+    const [savedKeys, setSavedKeys] = useState(() => new Set());
+    const [confirmClear, setConfirmClear] = useState(false);
     const listRef = useRef(null);
     const inputRef = useRef(null);
     const geometryRef = useRef(geometry);
     geometryRef.current = geometry;
     const taskRef = useRef(taskId);
     taskRef.current = taskId;
+    const abortRef = useRef(null);
+    const loadedRef = useRef('');
 
-    // A new recording starts a new conversation; an answer still on its way
-    // for the old one is dropped when it comes.
-    useEffect(() => { setTurns([]); setError(''); setDraft(''); setPending(false); }, [taskId]);
+    // A new recording: the answer on its way for the old one is stopped, and
+    // its own questions are read when the box opens.
+    useEffect(() => {
+        abortRef.current?.abort();
+        abortRef.current = null;
+        loadedRef.current = '';
+        setTurns([]); setError(''); setDraft(''); setPassage(''); setAnswering(null); setSavedKeys(new Set());
+    }, [taskId]);
+
+    useEffect(() => {
+        if (!open || !taskId || loadedRef.current === taskId) return;
+        loadedRef.current = taskId;
+        const asked = taskId;
+        listAskTurns(taskId)
+            .then((kept) => { if (taskRef.current === asked) setTurns((current) => [...kept, ...current.filter((turn) => !turn.id)]); })
+            .catch(() => { /* the box still works; earlier questions just are not shown */ });
+    }, [open, taskId, listAskTurns]);
+
+    // 「问这段」 from the note or the transcript.
+    useEffect(() => {
+        if (!askRequest?.text) return;
+        setOpen(true);
+        setPassage(askRequest.text);
+        window.setTimeout(() => inputRef.current?.focus(), 0);
+    }, [askRequest]);
+
+    useEffect(() => () => abortRef.current?.abort(), []);
 
     useEffect(() => {
         const onResize = () => setGeometry((current) => clampGeometry(current));
@@ -130,7 +188,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
     useEffect(() => {
         const list = listRef.current;
         if (list) list.scrollTop = list.scrollHeight;
-    }, [turns, pending]);
+    }, [turns, answering]);
 
     // Moving and resizing: the pointer is followed on the window so a fast
     // drag does not lose the box.
@@ -156,37 +214,68 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
 
     const send = async () => {
         const question = draft.trim();
-        if (!question || pending || !taskId) return;
+        if (!question || answering || !taskId) return;
         const now = clock?.();
         const at = Number.isFinite(now) ? now : null;
-        setPending(true);
+        const asked = {question, at, passage, answer: ''};
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setAnswering(asked);
         setError('');
         setDraft('');
+        setPassage('');
         const askedFor = taskId;
+        let written = '';
         try {
-            const data = await askAboutRecording(taskId, {
-                question,
-                at,
-                note: noteMarkdown || '',
-                history: turns.map(({question: q, answer}) => ({question: q, answer})),
+            const turn = await askAboutRecording(taskId, {question, at, note: noteMarkdown || '', passage}, {
+                signal: controller.signal,
+                onText: (piece) => {
+                    written += piece;
+                    if (taskRef.current === askedFor) setAnswering({...asked, answer: written});
+                },
             });
             if (taskRef.current !== askedFor) return;
-            setTurns((previous) => [...previous, {question, at, answer: data.answer || '', saved: false}]);
+            setTurns((previous) => [...previous, turn || {...asked, answer: written, stopped: true}]);
         } catch (err) {
             if (taskRef.current !== askedFor) return;
-            // Given back only when nothing new was typed meanwhile.
-            setDraft((current) => (current.trim() ? current : question));
-            setError(err?.message || (lang === 'zh' ? '没有问成，再试一次。' : 'The question did not go through. Try again.'));
+            if (controller.signal.aborted) {
+                // Stopped by the reader: what was written stays on the page, not kept.
+                if (written) setTurns((previous) => [...previous, {...asked, answer: written, stopped: true}]);
+            } else {
+                // Given back only when nothing new was typed meanwhile.
+                setDraft((current) => (current.trim() ? current : question));
+                setPassage((current) => current || asked.passage);
+                setError(err?.message || (lang === 'zh' ? '没有问成，再试一次。' : 'The question did not go through. Try again.'));
+            }
         } finally {
-            if (taskRef.current === askedFor) setPending(false);
+            if (taskRef.current === askedFor) setAnswering(null);
+            if (abortRef.current === controller) abortRef.current = null;
         }
     };
 
-    const saveTurn = (index) => {
-        const turn = turns[index];
-        if (!turn) return;
-        saveNote(withQuestion(noteMarkdown, {rows: noteRows, at: turn.at ?? undefined, question: turn.question, answer: turn.answer}));
-        setTurns((previous) => previous.map((item, i) => (i === index ? {...item, saved: true} : item)));
+    const stopAnswer = () => abortRef.current?.abort();
+
+    const clearTurns = async () => {
+        if (!confirmClear) {
+            setConfirmClear(true);
+            window.setTimeout(() => setConfirmClear(false), 3000);
+            return;
+        }
+        setConfirmClear(false);
+        try {
+            await forgetAskTurns(taskId);
+            setTurns([]);
+            setSavedKeys(new Set());
+        } catch (err) {
+            setError(err?.message || (lang === 'zh' ? '没有清空，再试一次。' : 'Not cleared. Try again.'));
+        }
+    };
+
+    const turnKey = (turn, index) => turn.id ?? `page-${index}`;
+
+    const saveTurn = (turn, index) => {
+        saveNote(withQuestion(noteMarkdown, {rows: noteRows, at: turn.at ?? undefined, question: turn.question, answer: turn.answer, passage: turn.passage}));
+        setSavedKeys((previous) => new Set(previous).add(turnKey(turn, index)));
     };
 
     if (!canAsk) return null;
@@ -197,6 +286,61 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
                 <SvgIcon name="ask" className="text-[17px]"/>
                 {lang === 'zh' ? '边看边问' : 'Ask'}
             </button>
+        </div>
+    );
+
+    const saveButton = (turn, index) => {
+        // Put in only while the note still holds it (a save refused for a
+        // newer note reloads that one, and it can be put in again); called
+        // saved only once the note's own save says so.
+        const inNote = savedKeys.has(turnKey(turn, index)) && String(noteMarkdown || '').includes(questionCallout({question: turn.question, at: turn.at ?? undefined, answer: turn.answer}).split('\n')[0]);
+        const label = !inNote
+            ? (lang === 'zh' ? '存进笔记' : 'Save to note')
+            : noteSaveStatus === 'saved'
+                ? (lang === 'zh' ? '已存进笔记' : 'In the note')
+                : noteSaveStatus === 'failed'
+                    ? (lang === 'zh' ? '笔记没存上' : 'Note not saved')
+                    : (lang === 'zh' ? '正在存…' : 'Saving…');
+        return (
+            <button
+                type="button"
+                data-testid="ask-save"
+                onClick={() => saveTurn(turn, index)}
+                disabled={inNote}
+                title={inNote && noteSaveStatus === 'failed' ? (lang === 'zh' ? '已放进笔记，但笔记保存失败，看笔记上方的保存状态' : 'Put in the note, but the note did not save; see the note’s save status') : undefined}
+                className={button('secondary', 'sm')}
+            >
+                <SvgIcon name={inNote && noteSaveStatus === 'saved' ? 'check' : 'edit_note'} className="text-[14px]"/>
+                {label}
+            </button>
+        );
+    };
+
+    const renderTurn = (turn, index, live = false) => (
+        <div key={live ? 'answering' : turnKey(turn, index)} data-testid={live ? 'ask-answering' : 'ask-turn'} className="space-y-2">
+            <div className="space-y-1.5 rounded-[12px] bg-[#f2f1f1] px-3 py-2 text-[14px] font-semibold dark:bg-white/[0.07]">
+                {turn.passage && <Passage text={turn.passage} lang={lang}/>}
+                <div>
+                    {turn.at !== null && turn.at !== undefined && (
+                        <button type="button" onClick={() => seek(turn.at)} className={`mr-2 ${timestampButton(false)}`}>
+                            {fmtTime(turn.at)}
+                        </button>
+                    )}
+                    {turn.question}
+                </div>
+            </div>
+            {turn.answer
+                ? <Answer text={turn.answer} onSeek={seek} canPlay={canPlay} lang={lang}/>
+                : live && (
+                    <p className="flex items-center gap-2 text-[13px] text-[#666] dark:text-white/60">
+                        <SvgIcon name="sync" className="h-4 w-4 animate-spin"/>
+                        {lang === 'zh' ? '正在回答…' : 'Answering…'}
+                    </p>
+                )}
+            {turn.stopped && (
+                <p className="text-[12px] text-[#8a8a8a]">{lang === 'zh' ? '已停止，这条没有保存，离开这一页就没了。' : 'Stopped; not kept after you leave this page.'}</p>
+            )}
+            {!live && !turn.stopped && canSaveToNote && saveButton(turn, index)}
         </div>
     );
 
@@ -213,96 +357,75 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
             >
                 <SvgIcon name="ask" className="text-[#111111] dark:text-white"/>
                 <h2 className="mr-auto font-headline text-[15px] font-extrabold">{lang === 'zh' ? '边看边问' : 'Ask'}</h2>
+                {turns.some((turn) => turn.id) && (
+                    <button
+                        type="button"
+                        data-testid="ask-clear"
+                        onClick={clearTurns}
+                        disabled={!!answering}
+                        title={lang === 'zh' ? '删掉这条录像问过的所有问题（已存进笔记的不受影响）' : 'Delete every question asked about this recording (what is in the note stays)'}
+                        className={button(confirmClear ? 'danger' : 'quiet', 'sm')}
+                    >
+                        {confirmClear ? (lang === 'zh' ? '再点一次清空' : 'Click again to clear') : (lang === 'zh' ? '清空' : 'Clear')}
+                    </button>
+                )}
                 <button
                     type="button"
                     data-testid="ask-close"
                     onClick={() => setOpen(false)}
                     aria-label={lang === 'zh' ? '收起' : 'Close'}
-                    title={lang === 'zh' ? '收起（对话保留到离开这一页）' : 'Close (kept until you leave this page)'}
+                    title={lang === 'zh' ? '收起（问过的会保存，下次打开还在）' : 'Close (questions are kept)'}
                     className={iconButton('quiet', 'sm')}
                 >
                     <SvgIcon name="close" className="text-sm"/>
                 </button>
             </header>
             <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
-                {!turns.length && !pending && (
+                {!turns.length && !answering && (
                     <p className="text-[13px] leading-relaxed text-[#666] dark:text-white/60">
                         {lang === 'zh'
-                            ? '问的时候会带上视频现在播到的位置，按这条视频的原话回答。'
-                            : 'Each question takes the point the video is at, and is answered from what this recording says.'}
+                            ? '问的时候会带上视频现在播到的位置，按这条视频的原话回答。也可以在笔记或转录里选中一段，点「问这段」。'
+                            : 'Each question takes the point the video is at, and is answered from what this recording says. You can also select a passage in the note or transcript and click Ask about this.'}
                     </p>
                 )}
-                {turns.map((turn, index) => (
-                    <div key={index} data-testid="ask-turn" className="space-y-2">
-                        <div className="rounded-[12px] bg-[#f2f1f1] px-3 py-2 text-[14px] font-semibold dark:bg-white/[0.07]">
-                            {turn.at !== null && (
-                                <button type="button" onClick={() => seek(turn.at)} className={`mr-2 ${timestampButton(false)}`}>
-                                    {fmtTime(turn.at)}
-                                </button>
-                            )}
-                            {turn.question}
-                        </div>
-                        <Answer text={turn.answer} onSeek={seek} lang={lang}/>
-                        {canSaveToNote && (() => {
-                            // Put in only while the note still holds it (a save
-                            // refused for a newer note reloads that one, and
-                            // it can be put in again); called saved only once
-                            // the note's own save says so.
-                            const inNote = turn.saved && String(noteMarkdown || '').includes(questionCallout({question: turn.question, at: turn.at ?? undefined, answer: turn.answer}).split('\n')[0]);
-                            const label = !inNote
-                                ? (lang === 'zh' ? '存进笔记' : 'Save to note')
-                                : noteSaveStatus === 'saved'
-                                    ? (lang === 'zh' ? '已存进笔记' : 'In the note')
-                                    : noteSaveStatus === 'failed'
-                                        ? (lang === 'zh' ? '笔记没存上' : 'Note not saved')
-                                        : (lang === 'zh' ? '正在存…' : 'Saving…');
-                            return (
-                            <button
-                                type="button"
-                                data-testid="ask-save"
-                                onClick={() => saveTurn(index)}
-                                disabled={inNote}
-                                title={inNote && noteSaveStatus === 'failed' ? (lang === 'zh' ? '已放进笔记，但笔记保存失败，看笔记上方的保存状态' : 'Put in the note, but the note did not save; see the note’s save status') : undefined}
-                                className={button('secondary', 'sm')}
-                            >
-                                <SvgIcon name={inNote && noteSaveStatus === 'saved' ? 'check' : 'edit_note'} className="text-[14px]"/>
-                                {label}
-                            </button>
-                            );
-                        })()}
-                    </div>
-                ))}
-                {pending && (
-                    <p className="flex items-center gap-2 text-[13px] text-[#666] dark:text-white/60">
-                        <SvgIcon name="sync" className="h-4 w-4 animate-spin"/>
-                        {lang === 'zh' ? '正在回答…' : 'Answering…'}
-                    </p>
-                )}
+                {turns.map((turn, index) => renderTurn(turn, index))}
+                {answering && renderTurn(answering, -1, true)}
             </div>
             {error && (
                 <p data-testid="ask-error" className="mx-4 mb-2 rounded-[12px] border border-[#fda29b] bg-[#fef3f2] px-3 py-2 text-[13px] font-semibold text-[#b42318] dark:border-[#f04438]/40 dark:bg-[#f04438]/[0.12] dark:text-[#f97066]">
                     {error}
                 </p>
             )}
-            <div className="flex shrink-0 items-end gap-2 border-t border-[#e4e0e0] px-3 py-3 dark:border-white/[0.12]">
-                <textarea
-                    ref={inputRef}
-                    data-testid="ask-input"
-                    rows={2}
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                            event.preventDefault();
-                            send();
-                        }
-                    }}
-                    placeholder={lang === 'zh' ? '这里讲的 X 是什么意思？（回车发送）' : 'What does X mean here? (Enter to send)'}
-                    className="min-h-[40px] flex-1 resize-none rounded-[10px] border border-[#dedada] bg-[#ffffff] px-3 py-2 text-[14px] text-[#111111] outline-none focus:border-[#111111] dark:border-white/[0.14] dark:bg-white/[0.06] dark:text-white dark:focus:border-white/60"
-                />
-                <button type="button" data-testid="ask-send" onClick={send} disabled={!draft.trim() || pending} className={button('primary', 'lg')}>
-                    {lang === 'zh' ? '问' : 'Ask'}
-                </button>
+            <div className="shrink-0 space-y-2 border-t border-[#e4e0e0] px-3 py-3 dark:border-white/[0.12]">
+                {passage && <Passage text={passage} onRemove={() => setPassage('')} lang={lang}/>}
+                <div className="flex items-end gap-2">
+                    <textarea
+                        ref={inputRef}
+                        data-testid="ask-input"
+                        rows={2}
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                                event.preventDefault();
+                                send();
+                            }
+                        }}
+                        placeholder={passage
+                            ? (lang === 'zh' ? '关于这段想问什么？（回车发送）' : 'What about this passage? (Enter to send)')
+                            : (lang === 'zh' ? '这里讲的 X 是什么意思？（回车发送）' : 'What does X mean here? (Enter to send)')}
+                        className="min-h-[40px] flex-1 resize-none rounded-[10px] border border-[#dedada] bg-[#ffffff] px-3 py-2 text-[14px] text-[#111111] outline-none focus:border-[#111111] dark:border-white/[0.14] dark:bg-white/[0.06] dark:text-white dark:focus:border-white/60"
+                    />
+                    {answering ? (
+                        <button type="button" data-testid="ask-stop" onClick={stopAnswer} className={button('secondary', 'lg')}>
+                            {lang === 'zh' ? '停止' : 'Stop'}
+                        </button>
+                    ) : (
+                        <button type="button" data-testid="ask-send" onClick={send} disabled={!draft.trim()} className={button('primary', 'lg')}>
+                            {lang === 'zh' ? '问' : 'Ask'}
+                        </button>
+                    )}
+                </div>
             </div>
             {EDGES.map(([edge, place]) => (
                 <div key={edge} aria-hidden="true" onPointerDown={(event) => startDrag(event, edge)} className={`absolute ${place}`}/>

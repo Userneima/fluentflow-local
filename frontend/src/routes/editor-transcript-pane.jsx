@@ -111,7 +111,7 @@ const TranscriptPane = ({
         </button>
     );
     return (
-        <section style={paneStyles.left} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${surfaceCard}`}>
+        <section data-ask-from="transcript" style={paneStyles.left} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${surfaceCard}`}>
             <div className="border-b border-[#e4e0e0] px-4 py-3 dark:border-white/[0.12]">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="min-w-0 shrink-0">

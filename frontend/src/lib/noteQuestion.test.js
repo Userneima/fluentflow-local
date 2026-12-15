@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {answerBlocks, questionCallout, withQuestion} from './noteQuestion.js';
+import {answerBlocks, playableTime, questionCallout, withQuestion} from './noteQuestion.js';
 import {bodyHash} from './noteFollow.js';
 
 const NOTE = [
@@ -91,5 +91,29 @@ describe('withQuestion', () => {
         const rows = [...ROWS.slice(0, 2), {...ROWS[2], others: [[200, 260]]}];
         const out = withQuestion(NOTE, {rows, at: 250, question: 'q', answer: 'a'});
         expect(out.indexOf('> [!question] q')).toBeLessThan(out.indexOf('## 二、重排'));
+    });
+
+    it('goes right after the paragraph a passage selected in the note is from, before the rest of its section', () => {
+        const note = ['## 一、召回', '第一段讲定义，', '接着讲用途。', '', '第二段讲公式。', '', '## 二、重排', '重排模型。', ''].join('\n');
+        const out = withQuestion(note, {rows: ROWS, at: 400, question: 'q', answer: 'a', passage: '讲定义'});
+        expect(out).toBe(['## 一、召回', '第一段讲定义，', '接着讲用途。', '', '> [!question] q [06:40]', '> a', '', '第二段讲公式。', '', '## 二、重排', '重排模型。', ''].join('\n'));
+    });
+
+    it('goes by the time when the passage is not in the note (selected in the transcript)', () => {
+        expect(withQuestion(NOTE, {rows: ROWS, at: 250, question: 'q', answer: 'a', passage: '转录里的一句'}))
+            .toBe(withQuestion(NOTE, {rows: ROWS, at: 250, question: 'q', answer: 'a'}));
+    });
+});
+
+describe('playableTime', () => {
+    const segments = [{start: 10, end: 20}, {start: 300, end: 330}];
+    it('plays a cited time that is inside the recording and near something said', () => {
+        expect(playableTime(12, segments, 600)).toBe(true);
+        expect(playableTime(296, segments, 600)).toBe(true);
+    });
+    it('does not play a time past the recording or where nothing was said', () => {
+        expect(playableTime(700, [...segments, {start: 700, end: 710}], 600)).toBe(false);
+        expect(playableTime(150, segments, 600)).toBe(false);
+        expect(playableTime(Number.NaN, segments, 600)).toBe(false);
     });
 });

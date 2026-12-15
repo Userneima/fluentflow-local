@@ -123,6 +123,15 @@ export const followTheme = EditorView.theme({
         whiteSpace: 'nowrap',
     },
     '.cm-follow-find:hover': {borderColor: 'rgba(59, 130, 246, 0.5)', color: '#3B82F6'},
+    // 「问这段」 beside it: the selection becomes the passage of a question.
+    '.cm-follow-ask': {
+        position: 'fixed', zIndex: '30', height: '26px', padding: '0 10px', borderRadius: '8px',
+        border: '1px solid var(--c-outline-variant)', backgroundColor: 'var(--c-surface-container-lowest)',
+        color: 'var(--c-on-surface)', boxShadow: '0 10px 24px -16px rgba(17,17,17,0.55)',
+        fontFamily: 'inherit', fontSize: '12px', fontWeight: '700', lineHeight: '24px', cursor: 'pointer',
+        whiteSpace: 'nowrap',
+    },
+    '.cm-follow-ask:hover': {borderColor: 'rgba(59, 130, 246, 0.5)', color: '#3B82F6'},
 });
 
 // The stretches of the recording the section around `pos` came from: its row's
@@ -143,7 +152,8 @@ export const sectionSpansAt = (state, pos) => {
 
 // 「看原话」 beside the selection: the page locates the words and plays from
 // there. Only while the reader has a selection in the note and a recording is
-// on the page; it never edits the note.
+// on the page; it never edits the note. 「问这段」 to its right hands the
+// selection to the ask box (context.onAsk) when the page can ask.
 const findBubble = (context) => ViewPlugin.fromClass(class {
     constructor(view) {
         this.view = view;
@@ -166,8 +176,21 @@ const findBubble = (context) => ViewPlugin.fromClass(class {
             event.stopPropagation();
             this.find();
         });
+        this.ask = document.createElement('button');
+        this.ask.type = 'button';
+        this.ask.className = 'cm-follow-ask';
+        this.ask.hidden = true;
+        this.ask.textContent = context.lang === 'zh' ? '问这段' : 'Ask about this';
+        this.ask.title = context.lang === 'zh' ? '带着这段去「边看边问」提问' : 'Ask a question about this passage';
+        this.ask.addEventListener('mousedown', (event) => event.preventDefault());
+        this.ask.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.askAbout();
+        });
         this.reposition = () => this.place();
         view.dom.appendChild(this.button);
+        view.dom.appendChild(this.ask);
         view.scrollDOM.addEventListener('scroll', this.reposition, {passive: true});
         window.addEventListener('scroll', this.reposition, true);
         window.addEventListener('resize', this.reposition);
@@ -183,7 +206,9 @@ const findBubble = (context) => ViewPlugin.fromClass(class {
         const view = this.view;
         const selection = view.state.selection.main;
         if (selection.empty) { this.dismissed = false; return this.hide(); }
-        if (this.dismissed || !view.hasFocus || !context.canFind?.()) return this.hide();
+        const canFind = !!context.canFind?.();
+        const canAsk = !!context.canAsk?.();
+        if (this.dismissed || !view.hasFocus || (!canFind && !canAsk)) return this.hide();
         // Above where the selection starts: the lines under the button are the
         // ones the reader just marked, and the text above them has been read.
         let coords = null;
@@ -198,17 +223,35 @@ const findBubble = (context) => ViewPlugin.fromClass(class {
             }
             return;
         }
-        this.button.hidden = false;
-        const width = this.button.offsetWidth || 70;
-        const height = this.button.offsetHeight || 26;
-        const left = Math.max(8, Math.min(coords.left, window.innerWidth - width - 8));
+        this.button.hidden = !canFind;
+        this.ask.hidden = !canAsk;
+        const findWidth = canFind ? (this.button.offsetWidth || 70) : 0;
+        const askWidth = canAsk ? (this.ask.offsetWidth || 60) : 0;
+        const gap = canFind && canAsk ? 6 : 0;
+        const height = this.button.offsetHeight || this.ask.offsetHeight || 26;
+        const left = Math.max(8, Math.min(coords.left, window.innerWidth - findWidth - gap - askWidth - 8));
         const above = coords.top - height - 10;
+        const top = `${above >= 8 ? above : coords.bottom + 8}px`;
         this.button.style.left = `${left}px`;
-        this.button.style.top = `${above >= 8 ? above : coords.bottom + 8}px`;
+        this.button.style.top = top;
+        this.ask.style.left = `${left + findWidth + gap}px`;
+        this.ask.style.top = top;
     }
 
     hide() {
         this.button.hidden = true;
+        this.ask.hidden = true;
+    }
+
+    askAbout() {
+        const view = this.view;
+        const selection = view.state.selection.main;
+        if (selection.empty) return;
+        const text = view.state.sliceDoc(selection.from, selection.to).trim();
+        if (!text) return;
+        this.dismissed = true;
+        this.hide();
+        context.onAsk?.(text);
     }
 
     find() {
@@ -228,6 +271,7 @@ const findBubble = (context) => ViewPlugin.fromClass(class {
         window.removeEventListener('scroll', this.reposition, true);
         window.removeEventListener('resize', this.reposition);
         this.button.remove();
+        this.ask.remove();
     }
 });
 

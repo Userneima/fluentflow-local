@@ -266,6 +266,37 @@ def text_model_chat(
     return _text_checker(client, _normalize_model(provider_name, model))
 
 
+def text_model_stream(
+    *, provider: str | None = None, api_key: str | None = None, model: str | None = None, **_unused: Any,
+) -> Callable[..., str] | None:
+    """``text_model_chat`` written out as it answers: ``(system, user,
+    on_text, stopped) -> answer``, ``on_text`` getting each new piece (the
+    shape of ``claude_text.Stream``). ``None`` when no key is set."""
+    load_dotenv()
+    try:
+        provider_name = _normalize_provider(provider)
+        client = _get_client(provider=provider_name, api_key=api_key)
+    except Exception:  # noqa: BLE001 - no usable key is an answer, not an error
+        return None
+    name = _normalize_model(provider_name, model)
+
+    def stream(system: str, user: str, on_text: Callable[[str], None], stopped: Any) -> str:
+        shown = [0]
+
+        def grew(text: str) -> None:
+            # shortcut: a stop only stops showing the answer; the request runs to its end and is billed, until the provider's stream can be closed from here
+            if stopped.is_set():
+                return
+            piece = text[shown[0]:]
+            shown[0] = len(text)
+            if piece:
+                on_text(piece)
+
+        return _chat(client, name, system, user, temperature=0.3, on_text=grew)
+
+    return stream
+
+
 def text_model_name(*, provider: str | None = None, model: str | None = None, **_unused: Any) -> str:
     """``provider/model`` of the configured text model, as ``text_model_chat``
     resolves it. Accepts ``local_ai_kwargs()`` as is."""
