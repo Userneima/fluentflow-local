@@ -9,7 +9,8 @@
 // file plays editor-media.js, the address editor-address.js, the cut report
 // editor-cut-review.js, rewriting the note editor-note-regenerate.js, waiting
 // for a note, a carried-on task or a Feishu export editor-note-polling.js,
-// transcribing again editor-retranscribe.js. The hooks are called below in the
+// transcribing again editor-retranscribe.js, the floating 边看边问 box
+// editor-ask-panel.jsx. The hooks are called below in the
 // order their effects must run; keep that order when adding one.
 import {useState, useRef, useMemo} from 'react';
 import {Link} from 'react-router-dom';
@@ -55,6 +56,7 @@ import {useRetranscribe} from './editor-retranscribe.js';
 import EditorHeader, {useTaskPin, useTaskStudied, useTaskChatUse} from './editor-header.jsx';
 import TranscriptPane from './editor-transcript-pane.jsx';
 import NotePane from './editor-note-pane.jsx';
+import AskPanel from './editor-ask-panel.jsx';
 
 // The editor page: a result's transcript beside its note, with playback.
 // Each part keeps its state and logic in its own file (editor-*.js(x) beside
@@ -157,7 +159,7 @@ const Editor = () => {
         showToast,
         lang,
     });
-    const {seekToSegment, noteFollow, mediaPlaying, activeReviewMode} = playback;
+    const {seekToSegment, seekMediaTo, noteFollow, mediaPlaying, activeReviewMode} = playback;
 
     useContentSaves({
         result,
@@ -444,6 +446,17 @@ const Editor = () => {
                         </div>
                     </div>
                 </main>
+                <AskPanel
+                    lang={lang}
+                    taskId={result?.task_id || ''}
+                    canAsk={!!result?.task_id && segments.length > 0}
+                    clock={mediaUrl ? () => playback.playbackClock.get() : null}
+                    seek={(seconds) => seekMediaTo(seconds)}
+                    noteMarkdown={summaryMarkdownForEditor}
+                    noteRows={noteFollow.editorProps?.rows || []}
+                    canSaveToNote={hasEditableSummary && noteReady && !noteBeingWritten}
+                    saveNote={noteDraft.handleSummaryChange}
+                />
             </div>
         );
 };

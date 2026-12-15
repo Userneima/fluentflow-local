@@ -215,6 +215,8 @@ def reply(system: str, user: str) -> str:
         return _section_times(user)
     if part == "复习笔记":
         return REVIEW_NOTE
+    if part == "边看边问":
+        return "假模型的回答（测试用），内容是固定的 [00:00]。\n\n视频外补充：假模型不读问题。"
     if part == "挑截图":
         return _json({"requests": [], "selections": []})
     if part in ("写正文", "按候选规则试写"):

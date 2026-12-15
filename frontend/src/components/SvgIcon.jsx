@@ -64,6 +64,7 @@ import {
     Undo2,
     X,
     FolderOpen,
+    MessageCircleQuestionMark,
 } from 'lucide-react';
 
 const lucideIcons = {
@@ -110,6 +111,7 @@ const lucideIcons = {
     refresh: RefreshCw,
     cancel: CircleOff,
     close: X,
+    ask: MessageCircleQuestionMark,
     'check-circle': CheckCircle2,
     check_circle: CheckCircle2,
     check: CheckCircle2,
