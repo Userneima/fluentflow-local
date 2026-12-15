@@ -74,6 +74,7 @@ def _task(task_id: str, *, quiet_days: float, cut: bool = True, status: str = "c
         (artifact_dir / "debreath").mkdir(exist_ok=True)
         (artifact_dir / name).write_bytes(b"cut")
         result["debreath"] = {"status": "completed", "rendered": True, "render_verified": True, "media_filename": name}
+        result["transcript_media"] = "debreath_media"
         artifacts["debreath_media"] = {"filename": name}
     job_store.upsert_job(
         task_id=task_id, status=status, client_id=CLIENT, stage="done", progress=100,
@@ -134,6 +135,33 @@ def test_a_task_without_a_cut_keeps_everything():
     assert find_source_file("ret-uncut") is not None, "nothing else plays this recording"
     assert (task["artifact_dir"] / "lecture_audio.mp3").is_file()
     assert len(list(task["frames"].iterdir())) == 4
+
+
+def test_a_task_cut_by_hand_after_transcribing_keeps_the_original_it_plays():
+    """Its transcript is on the original's clock, so the editor plays the original."""
+    task = _task("ret-hand-cut", quiet_days=30)
+    job = job_store.get_job("ret-hand-cut")
+    result = {**job["result"], "transcript_media": "source"}
+    job_store.upsert_job(task_id="ret-hand-cut", status="completed", client_id=CLIENT, result=result)
+    _age("ret-hand-cut", 30)
+
+    ts._enforce_local_history_retention(CLIENT)
+
+    assert find_source_file("ret-hand-cut") is not None
+    assert (task["artifact_dir"] / "lecture_audio.mp3").is_file()
+
+
+def test_a_task_changed_while_the_pass_runs_is_left_alone():
+    _task("ret-changed", quiet_days=30)
+
+    def load_after_a_rerun(task_id, client_id=None):
+        job = job_store.get_job(task_id, client_id=client_id)
+        return {**job, "status": "running"}
+
+    ts.enforce_history_retention(CLIENT, source_days=7, list_jobs=job_store.list_jobs_for_retention,
+                                 update_result=ts._record_space_cleanup, load_job=load_after_a_rerun)
+
+    assert find_source_file("ret-changed") is not None
 
 
 def test_an_audio_task_keeps_its_playback_audio():

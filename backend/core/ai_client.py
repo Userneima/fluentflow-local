@@ -204,6 +204,11 @@ def _send(client: OpenAI, provider: str, model: str, *, on_text: Callable[[str],
     return response
 
 
+class StopStreaming(Exception):
+    """Raised by an ``on_text`` to end a streamed answer now: the stream is
+    closed, so the provider stops generating and billing the rest."""
+
+
 def _read_stream(stream: Any, model: str, on_text: Callable[[str], None]) -> Any:
     """A streamed answer read to its end, as one response with the usage the
     last chunk carries."""
@@ -220,6 +225,11 @@ def _read_stream(stream: Any, model: str, on_text: Callable[[str], None]) -> Any
                 pieces.append(piece)
                 try:
                     on_text("".join(pieces))
+                except StopStreaming:
+                    close = getattr(stream, "close", None)
+                    if callable(close):
+                        close()
+                    raise
                 except Exception:  # noqa: BLE001 - showing progress never stops the note
                     logger.debug("progress callback failed", exc_info=True)
             if getattr(choice, "finish_reason", None):

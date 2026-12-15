@@ -54,6 +54,7 @@ from backend.core.ai_client import (
     _get_client,
     _chat,
     _vision_chat,
+    StopStreaming,
     can_use_multimodal,
 )
 
@@ -284,9 +285,8 @@ def text_model_stream(
         shown = [0]
 
         def grew(text: str) -> None:
-            # shortcut: a stop only stops showing the answer; the request runs to its end and is billed, until the provider's stream can be closed from here
             if stopped.is_set():
-                return
+                raise StopStreaming()
             piece = text[shown[0]:]
             shown[0] = len(text)
             if piece:

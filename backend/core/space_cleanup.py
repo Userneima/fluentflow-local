@@ -37,6 +37,13 @@ def _size(path: Path) -> int:
         return 0
 
 
+def plays_cut(result: dict[str, Any]) -> bool:
+    """Whether the editor plays the cut for this task, the same test as the
+    page's ``editor-helpers.playbackMediaChoice``: a transcript made from the
+    original (cut by hand afterwards) plays the original, which must stay."""
+    return "debreath_media" in (str(result.get("transcript_media") or ""), str(result.get("playback_media_kind") or ""))
+
+
 def link_folder_original(task_id: str, job: dict[str, Any]) -> Path | None:
     """The original a link download left in its output folder, when it is
     provably FluentFlow's download: the same file (one inode) as the task's

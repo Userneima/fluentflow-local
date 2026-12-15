@@ -318,3 +318,37 @@ def test_route_unknown_task_and_refusal(monkeypatch):
     assert _client(monkeypatch, None).get("/jobs/x/ask").status_code == 404
     refused = _client(monkeypatch, _job(), error="没有能回答的模型").post("/jobs/t1/ask", json={"question": "q"})
     assert refused.status_code == 409 and "没有能回答的模型" in refused.json()["detail"]
+
+
+def test_a_stop_closes_a_paid_models_stream_instead_of_reading_it_to_the_end():
+    """Requirement (push review, 2026-12-15): after 停止 the provider stops
+    generating, so the rest of the answer is not billed."""
+    import threading
+    from types import SimpleNamespace
+
+    from backend.core import ai_client
+    from backend.core.ai_summarizer import StopStreaming
+
+    stopped = threading.Event()
+    read = []
+
+    class Stream:
+        closed = False
+
+        def __iter__(self):
+            for n in range(100):
+                read.append(n)
+                if n == 2:
+                    stopped.set()
+                yield SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content="字"), finish_reason=None)])
+
+        def close(self):
+            Stream.closed = True
+
+    def grew(_text):
+        if stopped.is_set():
+            raise StopStreaming()
+
+    with pytest.raises(StopStreaming):
+        ai_client._read_stream(Stream(), "m", grew)
+    assert Stream.closed and len(read) == 3

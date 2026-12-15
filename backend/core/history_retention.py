@@ -11,7 +11,8 @@ cut, used screenshots and the user's edits stay; recordings read in place
 from the user's own folders are never touched (``space_cleanup``).
 
 A task without a cut keeps everything: its recording is the only thing that
-plays. Each task is looked at once per quiet spell: the pass records the
+plays. So does a task the editor plays from the original (a transcript made
+before a cut by hand is on the original's clock, ``space_cleanup.plays_cut``). Each task is looked at once per quiet spell: the pass records the
 ``updated_at`` it judged, and looks again only after the task changed.
 
 Before 2026-10-07, a thirty-day window deleted whole tasks, notes included,
@@ -67,7 +68,10 @@ def enforce_history_retention(
             continue
         owner = job.get("client_id")
         full = load_job(task_id, client_id=owner)
-        if not full or not isinstance(full.get("result"), dict):
+        # Judged again on the task as it is now: one changed or re-run while
+        # the pass worked through the ones before it is no longer quiet.
+        if (not full or not isinstance(full.get("result"), dict)
+                or full.get("status") not in _FINISHED or full.get("updated_at") != job.get("updated_at")):
             continue
         fields = _clean_task(task_id, full)
         fields["space_cleanup"] = {**fields.get("space_cleanup", {}), "checked_updated_at": job.get("updated_at")}
@@ -84,7 +88,7 @@ def _clean_task(task_id: str, job: dict[str, Any]) -> dict[str, Any]:
 
     result = job["result"]
     cut = cut_file_on_disk(task_id, result)
-    if cut is None:
+    if cut is None or not space_cleanup.plays_cut(result):
         return {}
     removed: list[str] = []
     freed = 0
