@@ -2,8 +2,9 @@
 few-minute clip went through everything a three-hour lesson does). In the
 user's terms:
 
-- A recording of 15 minutes or less is not cut: nothing waits for the agent to
-  judge a cut, FluentFlow does not cut it, the cut step reads skipped.
+- A recording of 30 minutes or less is not cut: nothing waits for the agent to
+  judge a cut, FluentFlow does not cut it, the cut step reads skipped
+  (2026-12-15; it was 15 minutes before).
 - A longer one is cut as before.
 - A submission that asked for a cut (cut=true) is cut however short, and so is
   its retry.
@@ -40,19 +41,19 @@ def _transcribed(task_id, seconds, metadata=None):
                          result={"task_id": task_id, "audio_duration_seconds": seconds})
 
 
-@pytest.mark.parametrize("seconds", [180, 900])
+@pytest.mark.parametrize("seconds", [180, 900, 1200, 1800])
 def test_a_short_recording_is_not_cut_and_never_waits_for_the_agent(monkeypatch, task_id, seconds):
     _transcribed(task_id, seconds)
     assert short_recording.skip_cut_if_short(task_id, seconds)
     called = _run(monkeypatch, task_id, note=False)
     assert called == {"cut": 0, "agent": 0}
     assert _steps(task_id)["cut"]["status"] == "skipped"
-    assert job_store.get_job(task_id)["metadata"]["short_recording"] is True
+    assert job_store.get_job(task_id)["metadata"]["too_short_to_cut"] is True
 
 
 def test_a_longer_recording_is_cut_as_before(monkeypatch, task_id):
-    _transcribed(task_id, 901, {"cut_judge": "fluentflow"})
-    assert not short_recording.skip_cut_if_short(task_id, 901)
+    _transcribed(task_id, 1801, {"cut_judge": "fluentflow"})
+    assert not short_recording.skip_cut_if_short(task_id, 1801)
     called = _run(monkeypatch, task_id, note=False)
     assert called["cut"] == 1
     assert "cut" not in job_store.get_job(task_id)["metadata"]
@@ -91,8 +92,10 @@ def test_every_note_writer_is_told_a_short_recording_is_short(task_id):
     assert "## 短录像" in note_skills.default_skill().rules
 
 
-def test_a_long_recordings_rules_say_nothing_of_it(task_id):
-    _transcribed(task_id, 3600)
+@pytest.mark.parametrize("seconds", [1200, 3600])
+def test_a_long_recordings_rules_say_nothing_of_it(task_id, seconds):
+    # 20 minutes is not cut (30 or less) but is written the long way (over 15).
+    _transcribed(task_id, seconds)
     assert "短录像」一节写" not in correction_notes.rules_for(task_id, "规则")
     assert "短录像」一节写" not in note_prompt.for_text_model(task_id)
 

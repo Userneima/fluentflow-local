@@ -28,9 +28,9 @@ over you. Do not first wait for another model to fail.
 Submission defaults are `intelligence="agent"`, `cut_judge="agent"`, `skip_summary=true`.
 When the user only wants the transcript, submit with `cut=false`: nothing is cut and you
 are not asked to judge a cut.
-A short recording (15 minutes or less, `minutes` in `wait_task` and `get_task`) is not cut
-either: nothing waits for your judgement, and its note follows the note skill's 「短录像」 section.
-Pass `cut=true` only when the user wants a short one cut all the same.
+A recording of 30 minutes or less (`minutes` in `wait_task` and `get_task`) is not cut
+either: nothing waits for your judgement. A short one (15 minutes or less) also gets its note
+by the note skill's 「短录像」 section. Pass `cut=true` only when the user wants one cut all the same.
 When the user only wants this read here, in the conversation — a short clip they will not
 revisit and whose cut they will not check — pass `chat_use=true` on the submission. The task
 then sits in the records page's 「对话里用的」 group instead of the list, and the places its cut
