@@ -156,6 +156,10 @@ Say this, in the user's language:
   here or in any later conversation, or drop it into the app's page.
 - You write the notes yourself, so no API key is needed. Entering a model key in the
   app's settings is optional; it is a fallback when you cannot complete the work or the user delegates it, and supports submissions made on the page.
+- Questions asked on the editor page while watching (边看边问) need no key either: with
+  no model on the machine they wait for you, and the page offers a sentence to hand you;
+  answer them with `answer_recording_questions`. If the user would rather have them
+  answered on the page directly, help them enter a key as below, never through the chat.
 
 The MCP tools load when a conversation starts, so this conversation (the one that ran
 the install) cannot call them yet; do not ask the user to restart or open a new

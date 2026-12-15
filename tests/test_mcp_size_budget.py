@@ -141,6 +141,7 @@ READS = [
     ("list_transcript_corrections", {"source": "glossary"}),
     ("list_transcript_corrections", {"source": "subtitles"}),
     ("get_cut_report", {}),
+    ("answer_recording_questions", {}),
 ]
 
 

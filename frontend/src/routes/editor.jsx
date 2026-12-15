@@ -458,6 +458,7 @@ const Editor = () => {
                 </main>
                 <AskPanel
                     lang={lang}
+                    runtimeConfig={runtimeConfig}
                     taskId={result?.task_id || ''}
                     canAsk={canAsk}
                     canPlay={(seconds) => playableTime(seconds, segments, durSec)}

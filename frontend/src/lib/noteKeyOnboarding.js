@@ -89,11 +89,17 @@ export const NOTE_KEY_INTRO = '转录在本机完成、不花钱。笔记可以�
 // What the card hands over for the agent route: connect this FluentFlow once,
 // then give it recordings. ``connection`` is the service's own paths
 // (runtime-config); without them the agent is pointed at the Agent 接入 page.
-export const agentSetupPrompt = (connection = {}) => {
+const connectSentence = (connection = {}) => {
     const server = mcpServerCommand(connection);
-    const connect = server
+    return server
         ? `把本机的 FluentFlow 接入成 MCP 服务，名字叫 fluentflow，命令是 ${server.command}，参数是 ${server.script}，不用填令牌。`
         : '把本机的 FluentFlow 接入成 MCP 服务（FluentFlow 的「菜单 → Agent 接入」里有命令）。';
+};
+export const agentSetupPrompt = (connection = {}) => {
+    const connect = connectSentence(connection);
     return `${connect}接好后，我给你视频链接或本机的录像，你用 FluentFlow 提交、等它转录完，再用 get_agent_note_material 取材料、按里面的要求写笔记、用 save_agent_note 存回去。`;
 };
+// What 边看边问 hands over when no model on this machine answers: the
+// user's own agent answers the waiting questions with its subscription.
+export const askAgentPrompt = (connection = {}) => `${connectSentence(connection)}已经接好就跳过这步。然后用 answer_recording_questions 回答我在 FluentFlow 边看边问里等着的问题。`;
 export const NOTE_KEY_DONE = '好了，处理完的录像会自动写笔记。';

@@ -1649,8 +1649,7 @@ def insert_note_question(
         if not cursor.rowcount:
             return None
         new_id = int(cursor.lastrowid or 0)
-    return {"id": new_id, "created_at": created, "question": question, "at": at,
-            "passage": passage or "", "answer": answer, "model": model or ""}
+    return _note_question_row((new_id, created, question, at, passage, answer, model))
 
 
 def list_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
@@ -1662,12 +1661,47 @@ def list_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) 
             " WHERE task_id = ? ORDER BY id",
             (task_id,),
         ).fetchall()
-    return [
-        {"id": int(row[0]), "created_at": str(row[1]), "question": str(row[2]),
-         "at": float(row[3]) if row[3] is not None else None, "passage": str(row[4] or ""),
-         "answer": str(row[5]), "model": str(row[6] or "")}
-        for row in rows
-    ]
+    return [_note_question_row(row) for row in rows]
+
+
+def _note_question_row(row: Any) -> dict[str, Any]:
+    # An empty answer is a question waiting for the user's own agent.
+    return {"id": int(row[0]), "created_at": str(row[1]), "question": str(row[2]),
+            "at": float(row[3]) if row[3] is not None else None, "passage": str(row[4] or ""),
+            "answer": str(row[5]), "model": str(row[6] or ""), "pending": not str(row[5])}
+
+
+def pending_note_questions(task_id: str | None = None, *, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+    """Questions waiting for the user's own agent, oldest first, each with its task."""
+    ensure_job_db(db_path)
+    where, args = ("AND task_id = ?", (task_id,)) if task_id else ("", ())
+    with sqlite_connection(Path(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT id, created_at, question, at_seconds, passage, answer, model, task_id FROM note_questions"
+            f" WHERE answer = '' {where} ORDER BY id",
+            args,
+        ).fetchall()
+    return [{**_note_question_row(row), "task_id": str(row[7])} for row in rows]
+
+
+def answer_note_question(
+    task_id: str, question_id: int, *, answer: str, model: str, db_path: Path | str = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """The agent's answer to a waiting question; ``None`` when there is no such
+    question waiting (answered already, cleared, or another recording's)."""
+    ensure_job_db(db_path)
+    with sqlite_connection(Path(db_path)) as conn:
+        cursor = conn.execute(
+            "UPDATE note_questions SET answer = ?, model = ? WHERE id = ? AND task_id = ? AND answer = ''",
+            (answer, model or None, int(question_id), task_id),
+        )
+        if not cursor.rowcount:
+            return None
+        row = conn.execute(
+            "SELECT id, created_at, question, at_seconds, passage, answer, model FROM note_questions WHERE id = ?",
+            (int(question_id),),
+        ).fetchone()
+    return _note_question_row(row)
 
 
 def delete_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> int:

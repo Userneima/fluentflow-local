@@ -36,7 +36,7 @@ def _line(event: dict[str, Any]) -> bytes:
 @router.get("/jobs/{task_id}/ask")
 def questions_asked(request: Request, task_id: str) -> dict[str, Any]:
     _job(request, task_id)
-    return {"turns": note_question.history(task_id)}
+    return {"turns": note_question.history(task_id), "answered_by": note_question.answered_by()}
 
 
 @router.delete("/jobs/{task_id}/ask")
@@ -57,6 +57,18 @@ async def ask_about_recording(request: Request, task_id: str, payload: dict[str,
         )
     except note_question.NoteQuestionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if asked.stream is None:
+        # No model here: the question waits for the user's own agent.
+        try:
+            turn = await run_in_threadpool(note_question.wait_for_agent, asked)
+        except note_question.NoteQuestionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        async def waiting() -> AsyncIterator[bytes]:
+            yield _line({"type": "waiting", "turn": turn})
+
+        return StreamingResponse(waiting(), media_type="application/x-ndjson")
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()

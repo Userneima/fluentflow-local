@@ -156,7 +156,7 @@ def test_the_subscription_answers_when_chosen_and_is_not_swapped_for_a_key_when_
         note_question._answerer()
 
 
-def test_without_the_subscription_the_text_model_answers_or_the_settings_are_named(monkeypatch):
+def test_without_the_subscription_the_text_model_answers_or_the_users_agent_does(monkeypatch):
     from backend.core import ai_summarizer, visual_note_channel
 
     monkeypatch.setattr(claude_text, "subscription_stream", lambda model: None)
@@ -164,8 +164,9 @@ def test_without_the_subscription_the_text_model_answers_or_the_settings_are_nam
     monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: (lambda *a: "key"))
     assert note_question._answerer()[0]("s", "u", None, None) == "key"
     monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: None)
-    with pytest.raises(note_question.NoteQuestionError, match="设置"):
-        note_question._answerer()
+    # No key is required (2026-12-15): the user's own agent answers.
+    assert note_question._answerer() == (None, note_question.AGENT)
+    assert note_question.answered_by() == "agent"
 
 
 def test_the_fake_text_model_answers_it_in_pieces(monkeypatch):
@@ -352,3 +353,75 @@ def test_a_stop_closes_a_paid_models_stream_instead_of_reading_it_to_the_end():
     with pytest.raises(StopStreaming):
         ai_client._read_stream(Stream(), "m", grew)
     assert Stream.closed and len(read) == 3
+
+
+def _agent_job() -> dict:
+    from backend.core.local_request_scope import LOCAL_OWNER_ID
+
+    task_id = f"ask-{uuid.uuid4().hex[:8]}"
+    result = {"display_segments": SEGMENTS, "display_title": "向量检索"}
+    job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID, result=result)
+    return {"task_id": task_id, "result": result}
+
+
+def test_with_no_model_here_a_question_waits_for_the_users_agent_which_answers_it_once():
+    """Requirement (王愉超, 2026-12-15): no key is needed; the user's own agent
+    answers with its subscription, from the same material and rules."""
+    job = _agent_job()
+    _ask(job, Model(pieces=("先前的回答 [05:00]。",)), question="先前问的")
+    asked = note_question.prepare(job, question="这里的召回率怎么算？", at=310, passage="召回率",
+                                  answerer=(None, note_question.AGENT))
+    waiting = note_question.wait_for_agent(asked)
+    assert waiting["pending"] and waiting["answer"] == ""
+
+    [item] = note_question.pending(job["task_id"])
+    assert (item["question_id"], item["question"], item["at"], item["passage"], item["title"]) == (
+        waiting["id"], "这里的召回率怎么算？", "05:10", "召回率", "向量检索")
+    assert "召回率是找回来的" in item["around"] and "最后讲重排" not in item["around"]
+    assert item["asked_before"] == [{"question": "先前问的", "answer": "先前的回答 [05:00]。"}]
+
+    with pytest.raises(note_question.NoteQuestionError, match="空"):
+        note_question.save_agent_answer(job["task_id"], waiting["id"], "  ")
+    turn = note_question.save_agent_answer(job["task_id"], waiting["id"], "比例 [05:00]。", "claude-opus")
+    assert (turn["answer"], turn["model"], turn["pending"]) == ("比例 [05:00]。", "claude-opus", False)
+    assert note_question.pending(job["task_id"]) == []
+    with pytest.raises(note_question.NoteQuestionError, match="不在等回答"):
+        note_question.save_agent_answer(job["task_id"], waiting["id"], "再答一次")
+    with pytest.raises(note_question.NoteQuestionError, match="不在等回答"):
+        note_question.save_agent_answer("another-task", waiting["id"], "别的录像")
+
+
+def test_route_hands_a_question_to_the_agent_when_no_model_answers(monkeypatch):
+    job = _job()
+    client = _client(monkeypatch, job, answerer=None)
+    monkeypatch.setattr(route.note_question, "answered_by", lambda: "agent")
+    events = _lines(client.post(f"/jobs/{job['task_id']}/ask", json={"question": "q", "at": 3}))
+    assert [e["type"] for e in events] == ["waiting"] and events[0]["turn"]["pending"]
+    listed = client.get(f"/jobs/{job['task_id']}/ask").json()
+    assert listed["answered_by"] == "agent" and listed["turns"][0]["pending"]
+
+
+def test_the_agent_lists_and_answers_waiting_questions_over_its_own_route(monkeypatch):
+    import backend.routers.local_agent as local_agent
+    from backend.core.local_request_scope import LOCAL_OWNER_ID
+
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "ask-token")
+    headers = {"x-fluentflow-access-token": "ask-token", "x-fluentflow-client-id": LOCAL_OWNER_ID}
+    app = FastAPI()
+    app.include_router(local_agent.router)
+    client = TestClient(app)
+    job = _agent_job()
+    waiting = note_question.wait_for_agent(
+        note_question.prepare(job, question="q", answerer=(None, note_question.AGENT)))
+
+    listed = client.get(f"/agent/v1/ask-questions?task_id={job['task_id']}", headers=headers).json()
+    assert [q["question_id"] for q in listed["questions"]] == [waiting["id"]]
+    assert "视频外补充" in listed["rules"] and "转录稿" in listed["rules"]
+    every = client.get("/agent/v1/ask-questions", headers=headers).json()["questions"]
+    assert waiting["id"] in [q["question_id"] for q in every]
+
+    path = f"/agent/v1/tasks/{job['task_id']}/ask-questions/{waiting['id']}/answer"
+    assert client.post(path, headers=headers, json={"answer": "a", "model": "m"}).json()["turn"]["answer"] == "a"
+    again = client.post(path, headers=headers, json={"answer": "b"})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "not_waiting"
+    assert client.get(f"/agent/v1/ask-questions?task_id={job['task_id']}", headers=headers).json()["questions"] == []

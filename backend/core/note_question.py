@@ -45,6 +45,8 @@ MAX_PASSAGE = 4000
 # an hour's transcript, Sonnet 3 (2026-12-15), and a question asked while
 # watching is waited on.
 SUBSCRIPTION_MODEL = "sonnet"
+# Recorded as the model of a question left for the user's own agent.
+AGENT = "agent"
 # The talk just before the moment asked about is what "这里" means; a little
 # after it too, since the reader often pauses a beat late.
 BEFORE_SECONDS = 120
@@ -132,7 +134,8 @@ class Asked:
     passage: str
     system: str
     user: str
-    stream: Stream
+    stream: Stream | None
+    """``None``: no model on this machine, the user's own agent answers."""
     model: str
 
 
@@ -151,13 +154,26 @@ def _answerer() -> tuple[Stream, str]:
     settings = local_ai_kwargs()
     streamed = ai_summarizer.text_model_stream(**settings)
     if streamed is None:
-        raise NoteQuestionError("没有能回答的模型：去设置里给文本模型填一个 Key。")
+        # No key is needed: the question waits for the user's own agent,
+        # which answers with its subscription (answer_recording_questions).
+        return None, AGENT
     return streamed, ai_summarizer.text_model_name(**settings)
+
+
+def answered_by() -> str:
+    """Who answers on this machine now: subscription, key, or agent."""
+    try:
+        stream, name = _answerer()
+    except NoteQuestionError:
+        return "subscription"
+    if stream is None:
+        return "agent"
+    return "subscription" if "订阅" in name else "key"
 
 
 def prepare(
     job: dict[str, Any], *, question: Any, at: Any = None, note: Any = "", passage: Any = "",
-    answerer: tuple[Stream, str] | None = None,
+    answerer: tuple[Stream | None, str] | None = None,
 ) -> Asked:
     """Check a question about ``job``'s recording, asked at ``at`` seconds into
     what the page plays (the transcript's own times), and put together what
@@ -225,3 +241,49 @@ def history(task_id: str) -> list[dict[str, Any]]:
 
 def clear(task_id: str) -> int:
     return job_store.delete_note_questions(task_id)
+
+
+def wait_for_agent(asked: Asked) -> dict[str, Any]:
+    """Keep a question for the user's own agent to answer; the page shows it
+    as waiting until the answer is saved (``save_agent_answer``)."""
+    turn = job_store.insert_note_question(
+        asked.task_id, question=asked.question, at=asked.at, passage=asked.passage, answer="", model=AGENT,
+    )
+    if turn is None:
+        raise NoteQuestionError("这条录像已经删掉了。")
+    return {**turn, "pending": True}
+
+
+def pending(task_id: str | None = None) -> list[dict[str, Any]]:
+    """The questions waiting for the agent, each with what it needs to answer
+    as FluentFlow's own model would: the rules, the words around the moment,
+    the passage and the questions asked before. The whole transcript is read
+    with read_transcript."""
+    waiting = []
+    for item in job_store.pending_note_questions(task_id):
+        job = job_store.get_job(item["task_id"]) or {}
+        segments = canonical_display_segments(job.get("result") or {})
+        lines = _lines(segments)
+        before = [turn for turn in job_store.list_note_questions(item["task_id"]) if not turn["pending"] and turn["id"] < item["id"]]
+        waiting.append({
+            "task_id": item["task_id"], "question_id": item["id"], "question": item["question"],
+            "at": clock(item["at"]) if item["at"] is not None else None, "passage": item["passage"],
+            "around": _around(lines, item["at"]) if item["at"] is not None else "",
+            "asked_before": [{"question": q, "answer": a} for q, a in _turns(before)],
+            "title": str(((job.get("result") or {}).get("display_title")) or job.get("source_filename") or ""),
+        })
+    return waiting
+
+
+def save_agent_answer(task_id: str, question_id: Any, answer: Any, model: Any = "") -> dict[str, Any]:
+    text = str(answer or "").strip()
+    if not text:
+        raise NoteQuestionError("回答是空的。")
+    try:
+        number = int(question_id)
+    except (TypeError, ValueError) as exc:
+        raise NoteQuestionError("question_id 不对。") from exc
+    turn = job_store.answer_note_question(task_id, number, answer=text, model=str(model or "agent").strip()[:80])
+    if turn is None:
+        raise NoteQuestionError("这个问题不在等回答：已经答过、被清空了，或不是这条录像的。")
+    return turn

@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from backend.core.job_store import save_result_changes
+from backend.core.job_store import get_job, save_result_changes
 from backend.core import transcript_files
 from backend.core.local_config import resolve_secret
 from backend.core import correction_notes, glossary_correction, model_usage, subtitle_correction, task_activity, task_steps
@@ -235,3 +235,30 @@ def revert_glossary_corrections(
         result = common._attach_result_artifacts(task_id, result, parts=("transcript",))
     save_result_changes(task_id, before, result, client_id=client_id)
     return {"ok": True, "task_id": task_id, "reverted": reverted, "not_found": missing}
+
+
+@router.get("/ask-questions")
+def ask_questions_waiting(request: Request, task_id: Optional[str] = None) -> dict[str, Any]:
+    """Questions asked on the editor page (边看边问) waiting for this agent."""
+    from backend.core import note_question
+
+    if task_id:
+        _job_for_request(request, task_id)
+    client_id = common._local_client_scope(request)
+    waiting = [
+        item for item in note_question.pending(task_id)
+        if task_id or get_job(item["task_id"], client_id=client_id)
+    ]
+    return {"questions": waiting, "rules": note_question.SYSTEM.split("\n\n", 1)[-1]}
+
+
+@router.post("/tasks/{task_id}/ask-questions/{question_id}/answer")
+def answer_ask_question(request: Request, task_id: str, question_id: int, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from backend.core import note_question
+
+    _job_for_request(request, task_id)
+    try:
+        turn = note_question.save_agent_answer(task_id, question_id, payload.get("answer"), payload.get("model"))
+    except note_question.NoteQuestionError as exc:
+        raise HTTPException(status_code=409, detail={"code": "not_waiting", "message": str(exc)}) from exc
+    return {"turn": turn}

@@ -8,12 +8,16 @@
 // recording and shown again when it is opened. 「存进笔记」 puts a question and
 // answer into the note as a question box after the paragraph asked about or
 // in the section playing (lib/noteQuestion.js); the note saves as after any
-// edit. The service side is backend/core/note_question.py.
+// edit. With no model on this machine a question waits for the user's own
+// agent (answer_recording_questions); the box offers the words to hand it and
+// picks the answer up every few seconds. The service side is
+// backend/core/note_question.py.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import SvgIcon from '../components/SvgIcon.jsx';
 import {useApi} from '../app/shared.jsx';
 import {fmtTime} from '../lib/format.js';
 import {answerBlocks, questionCallout, withQuestion} from '../lib/noteQuestion.js';
+import {askAgentPrompt} from '../lib/noteKeyOnboarding.js';
 import {button, floatingLayer, iconButton, timestampButton} from '../lib/ui.js';
 
 const GEOMETRY_KEY = 'fluentflow_ask_panel';
@@ -79,6 +83,15 @@ const EDGES = [
 ];
 
 const OUTSIDE = '视频外补充';
+// How often a box with a question waiting for the agent looks for its answer.
+const AGENT_POLL_MS = 3000;
+
+// The kept turns, then what only this page has (stopped answers): a turn the
+// list already has is taken from the list, answered or not.
+const merged = (kept, current) => {
+    const ids = new Set(kept.map((turn) => turn.id));
+    return [...kept, ...current.filter((turn) => !turn.id || !ids.has(turn.id))];
+};
 
 const Answer = ({text, onSeek, canPlay, lang}) => {
     let outside = false;
@@ -126,7 +139,7 @@ const Passage = ({text, onRemove, lang}) => (
     </div>
 );
 
-const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, noteRows, canSaveToNote, saveNote, noteSaveStatus, askRequest}) => {
+const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, noteMarkdown, noteRows, canSaveToNote, saveNote, noteSaveStatus, askRequest}) => {
     const {askAboutRecording, listAskTurns, forgetAskTurns} = useApi();
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState(readGeometry);
@@ -142,6 +155,9 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
     const [error, setError] = useState('');
     const [savedKeys, setSavedKeys] = useState(() => new Set());
     const [confirmClear, setConfirmClear] = useState(false);
+    // Who answers here: subscription, key, or agent (the user's own).
+    const [answeredBy, setAnsweredBy] = useState('');
+    const [copied, setCopied] = useState(false);
     const listRef = useRef(null);
     const inputRef = useRef(null);
     const geometryRef = useRef(geometry);
@@ -167,15 +183,36 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
         listAskTurns(taskId)
             // Merged by id: an answer finished while the list was on its way
             // stays, whether or not the list already had it.
-            .then((kept) => {
+            .then(({turns: kept, answeredBy: by}) => {
                 if (taskRef.current !== asked) return;
-                setTurns((current) => {
-                    const ids = new Set(kept.map((turn) => turn.id));
-                    return [...kept, ...current.filter((turn) => !turn.id || !ids.has(turn.id))];
-                });
+                setTurns((current) => merged(kept, current));
+                setAnsweredBy(by);
             })
             .catch(() => { /* the box still works; earlier questions just are not shown */ });
     }, [open, taskId, listAskTurns]);
+
+    // A question waiting for the agent: its answer is picked up when saved.
+    const waiting = turns.some((turn) => turn.pending);
+    useEffect(() => {
+        if (!open || !taskId || !waiting) return undefined;
+        const asked = taskId;
+        const timer = window.setInterval(() => {
+            listAskTurns(asked)
+                .then(({turns: kept}) => { if (taskRef.current === asked) setTurns((current) => merged(kept, current)); })
+                .catch(() => { /* tried again on the next tick */ });
+        }, AGENT_POLL_MS);
+        return () => window.clearInterval(timer);
+    }, [open, taskId, waiting, listAskTurns]);
+
+    const copyForAgent = async () => {
+        try {
+            await navigator.clipboard.writeText(askAgentPrompt(runtimeConfig || {}));
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2000);
+        } catch (_) {
+            setError(lang === 'zh' ? '没能复制，换个浏览器窗口再试。' : 'Could not copy. Try again.');
+        }
+    };
 
     // 「问这段」 from the note or the transcript.
     useEffect(() => {
@@ -343,6 +380,18 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
                     {turn.question}
                 </div>
             </div>
+            {turn.pending && (
+                <div data-testid="ask-waiting" className="space-y-2 text-[13px] leading-relaxed text-[#666] dark:text-white/60">
+                    <p className="flex items-center gap-2">
+                        <SvgIcon name="sync" className="h-4 w-4 animate-spin"/>
+                        {lang === 'zh' ? '等你的 agent 回答。把下面这句话交给它，它用自己的订阅回答，答完会出现在这里。' : 'Waiting for your agent. Hand it the words below; its answer appears here.'}
+                    </p>
+                    <button type="button" data-testid="ask-copy-agent" onClick={copyForAgent} className={button('secondary', 'sm')}>
+                        {copied && <SvgIcon name="check" className="text-[14px]"/>}
+                        {copied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制给 agent' : 'Copy for your agent')}
+                    </button>
+                </div>
+            )}
             {turn.answer
                 ? <Answer text={turn.answer} onSeek={seek} canPlay={canPlay} lang={lang}/>
                 : live && (
@@ -354,7 +403,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
             {turn.stopped && (
                 <p className="text-[12px] text-[#8a8a8a]">{lang === 'zh' ? '已停止，这条没有保存，离开这一页就没了。' : 'Stopped; not kept after you leave this page.'}</p>
             )}
-            {!live && !turn.stopped && canSaveToNote && saveButton(turn, index)}
+            {!live && !turn.stopped && !turn.pending && canSaveToNote && saveButton(turn, index)}
         </div>
     );
 
@@ -398,8 +447,8 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
                 {!turns.length && !answering && (
                     <p className="text-[13px] leading-relaxed text-[#666] dark:text-white/60">
                         {lang === 'zh'
-                            ? '问的时候会带上视频现在播到的位置，按这条视频的原话回答。也可以在笔记或转录里选中一段，点「问这段」。'
-                            : 'Each question takes the point the video is at, and is answered from what this recording says. You can also select a passage in the note or transcript and click Ask about this.'}
+                            ? `问的时候会带上视频现在播到的位置，${answeredBy === 'agent' ? '由你自己的 agent 用它的订阅' : ''}按这条视频的原话回答。也可以在笔记或转录里选中一段，点「问这段」。`
+                            : `Each question takes the point the video is at, and is answered${answeredBy === 'agent' ? ' by your own agent' : ''} from what this recording says. You can also select a passage in the note or transcript and click Ask about this.`}
                     </p>
                 )}
                 {turns.map((turn, index) => renderTurn(turn, index))}

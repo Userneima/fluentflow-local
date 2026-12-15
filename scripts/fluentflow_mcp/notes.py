@@ -418,3 +418,43 @@ def replace_note_text(
     return core._agent_request(
         "POST", f"/agent/v1/tasks/{task_id}/note/replace", api_base=api_base, client_id=client_id, payload=payload,
     )
+
+
+@tool(
+    description=("Answer the questions the user asked on the editor page while watching (边看边问) when this "
+        "machine has no model to answer them: they wait for you, the user's own agent, and you answer with "
+        "your own model. Call without answer to list the waiting ones (task_id narrows to one recording): "
+        "each has question, at (where the video was playing), passage (text the user selected, may be empty), "
+        "around (the transcript two minutes before to half a minute after at), asked_before (this "
+        "recording's earlier questions and answers) and title; rules is how to answer, the same rules "
+        "FluentFlow's own model follows. Read more of the transcript with read_transcript when around is "
+        "not enough. Then call again with task_id, question_id, answer (Chinese markdown, times as [12:34] "
+        "copied from the transcript) and model; the page shows it within seconds. code not_waiting: "
+        "already answered or cleared, skip it. When the user says they asked something in FluentFlow, "
+        "or the page told them to hand it to you, this is the tool."),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "task_id": {"type": "string"},
+            "question_id": {"type": "integer"},
+            "answer": {"type": "string", "description": "Your answer; leave out to list the waiting questions."},
+            "model": {"type": "string", "description": "Which model wrote the answer."},
+        },
+    },
+)
+def answer_recording_questions(
+    task_id: str | None = None, question_id: int | None = None, answer: str | None = None, model: str = "",
+    api_base: str | None = None, client_id: str | None = None,
+) -> dict[str, Any]:
+    if answer:
+        if not task_id or question_id is None:
+            return {"ok": False, "code": "missing_question",
+                    "error": "Give task_id and question_id from the list with the answer."}
+        return core._agent_request(
+            "POST", f"/agent/v1/tasks/{task_id}/ask-questions/{int(question_id)}/answer",
+            api_base=api_base, client_id=client_id, payload={"answer": answer, "model": model},
+        )
+    from urllib.parse import urlencode
+
+    query = "?" + urlencode({"task_id": task_id}) if task_id else ""
+    return core._agent_request("GET", "/agent/v1/ask-questions" + query, api_base=api_base, client_id=client_id)

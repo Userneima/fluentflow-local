@@ -458,6 +458,8 @@ const createApi = () => {
                 else if (event.type === 'done') return event.turn;
                 else if (event.type === 'error') throw new Error(event.message);
                 else if (event.type === 'stopped') return null;
+                // No model on this machine: kept for the user's own agent.
+                else if (event.type === 'waiting') return event.turn;
             }
             if (done) throw new Error('回答中途断了，再问一次试试。');
         }
@@ -466,7 +468,7 @@ const createApi = () => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`);
         const data = await r.json().catch(()=>({}));
         if(!r.ok) throw apiError(data, r.status);
-        return data.turns || [];
+        return {turns: data.turns || [], answeredBy: data.answered_by || ''};
     };
     const forgetAskTurns = async (taskId) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`, {method: "DELETE"});

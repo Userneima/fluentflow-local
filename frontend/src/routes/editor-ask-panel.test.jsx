@@ -52,13 +52,13 @@ afterEach(cleanup);
 beforeEach(() => {
     localStorage.clear();
     api.askAboutRecording.mockReset();
-    api.listAskTurns.mockReset().mockResolvedValue([]);
+    api.listAskTurns.mockReset().mockResolvedValue({turns: [], answeredBy: 'subscription'});
     api.forgetAskTurns.mockReset().mockResolvedValue(1);
 });
 
 describe('边看边问 box', () => {
     it('shows the questions kept for this recording when it opens, with only playable times as buttons', async () => {
-        api.listAskTurns.mockResolvedValue([KEPT]);
+        api.listAskTurns.mockResolvedValue({turns: [KEPT], answeredBy: 'subscription'});
         renderPanel();
         await open();
         expect(await screen.findByText('为什么两周？')).toBeTruthy();
@@ -111,7 +111,7 @@ describe('边看边问 box', () => {
     });
 
     it('clears the kept questions only on a second click', async () => {
-        api.listAskTurns.mockResolvedValue([KEPT]);
+        api.listAskTurns.mockResolvedValue({turns: [KEPT], answeredBy: 'subscription'});
         renderPanel();
         await open();
         await screen.findByText('为什么两周？');
@@ -147,7 +147,7 @@ describe('边看边问 box', () => {
         ask('新问题');
         await screen.findByText('新的回答。');
         // The list was read before the new answer was kept.
-        await act(async () => { deliver([KEPT]); });
+        await act(async () => { deliver({turns: [KEPT], answeredBy: 'subscription'}); });
         expect(screen.getByText('新的回答。')).toBeTruthy();
         expect(screen.getByText('为什么两周？')).toBeTruthy();
         expect(screen.getAllByTestId('ask-turn').length).toBe(2);
@@ -158,5 +158,32 @@ describe('边看边问 box', () => {
         await waitFor(() => expect(screen.getByTestId('ask-passage-remove')).toBeTruthy());
         fireEvent.click(screen.getByTestId('ask-passage-remove'));
         expect(screen.queryByText('按季度排。')).toBeNull();
+    });
+
+    it('with no model here, keeps a question for the user\'s agent, offers the words to hand it, and shows its answer when saved', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            const writeText = vi.fn().mockResolvedValue(undefined);
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true});
+            api.listAskTurns.mockResolvedValue({turns: [], answeredBy: 'agent'});
+            renderPanel();
+            await open();
+            expect(screen.getByText(/由你自己的 agent 用它的订阅/)).toBeTruthy();
+            const waitingTurn = {id: 5, question: '这里讲什么？', at: 42, passage: '', answer: '', model: 'agent', pending: true};
+            api.askAboutRecording.mockResolvedValue(waitingTurn);
+            ask('这里讲什么？');
+            expect(await screen.findByTestId('ask-waiting')).toBeTruthy();
+            expect(screen.queryByTestId('ask-save')).toBeNull();
+            fireEvent.click(screen.getByTestId('ask-copy-agent'));
+            await waitFor(() => expect(writeText).toHaveBeenCalled());
+            expect(writeText.mock.calls[0][0]).toContain('answer_recording_questions');
+            api.listAskTurns.mockResolvedValue({turns: [{...waitingTurn, answer: '讲发版节奏 [00:31]。', model: 'claude-opus', pending: false}], answeredBy: 'agent'});
+            await act(async () => { vi.advanceTimersByTime(3100); });
+            expect(await screen.findByText(/讲发版节奏/)).toBeTruthy();
+            expect(screen.queryByTestId('ask-waiting')).toBeNull();
+            expect(screen.getByTestId('ask-save')).toBeTruthy();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

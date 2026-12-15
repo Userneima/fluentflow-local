@@ -61,6 +61,8 @@ marks them `agent_required`, calls no model for them, and `wait_task` says so on
 is done (see `references/transcript.md`). Do not claim they ran before you saved
 them, and do not start a background model to fill them in.
 
+Questions the user asks on the editor page while watching (边看边问) wait for you when no model on the machine answers them: when the user says they asked something there, or hands you the page's sentence, call `answer_recording_questions`, answer each as its `rules` say, from its `around` and `passage` (read more with `read_transcript` when needed), and save each answer with the same tool. Do not tell them to enter a key for it.
+
 When the user asks how FluentFlow is set up (who writes the notes, who decides the cuts, whether something needs fixing), call `get_status`: it returns, step by step, how a task you submit will be handled and anything the user has to fix first, the same list the Settings page shows. Relay it in a sentence or two.
 
 If the tools fail because nothing answers at `127.0.0.1:8000`, ask the user to open "FluentFlow Local" from the Desktop (or start it yourself the same way), then retry.
