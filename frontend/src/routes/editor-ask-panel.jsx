@@ -98,7 +98,7 @@ const Answer = ({text, onSeek, lang}) => (
     </div>
 );
 
-const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, canSaveToNote, saveNote}) => {
+const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, canSaveToNote, saveNote, noteSaveStatus}) => {
     const {askAboutRecording} = useApi();
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState(readGeometry);
@@ -110,9 +110,12 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
     const inputRef = useRef(null);
     const geometryRef = useRef(geometry);
     geometryRef.current = geometry;
+    const taskRef = useRef(taskId);
+    taskRef.current = taskId;
 
-    // A new recording starts a new conversation.
-    useEffect(() => { setTurns([]); setError(''); setDraft(''); }, [taskId]);
+    // A new recording starts a new conversation; an answer still on its way
+    // for the old one is dropped when it comes.
+    useEffect(() => { setTurns([]); setError(''); setDraft(''); setPending(false); }, [taskId]);
 
     useEffect(() => {
         const onResize = () => setGeometry((current) => clampGeometry(current));
@@ -159,6 +162,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
         setPending(true);
         setError('');
         setDraft('');
+        const askedFor = taskId;
         try {
             const data = await askAboutRecording(taskId, {
                 question,
@@ -166,13 +170,15 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
                 note: noteMarkdown || '',
                 history: turns.map(({question: q, answer}) => ({question: q, answer})),
             });
+            if (taskRef.current !== askedFor) return;
             setTurns((previous) => [...previous, {question, at, answer: data.answer || '', saved: false}]);
         } catch (err) {
+            if (taskRef.current !== askedFor) return;
             // Given back only when nothing new was typed meanwhile.
             setDraft((current) => (current.trim() ? current : question));
             setError(err?.message || (lang === 'zh' ? '没有问成，再试一次。' : 'The question did not go through. Try again.'));
         } finally {
-            setPending(false);
+            if (taskRef.current === askedFor) setPending(false);
         }
     };
 
@@ -238,20 +244,29 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, noteMarkdown, noteRows, ca
                         </div>
                         <Answer text={turn.answer} onSeek={seek} lang={lang}/>
                         {canSaveToNote && (() => {
-                            // Saved only while the note still holds it: a save
+                            // Put in only while the note still holds it (a save
                             // refused for a newer note reloads that one, and
-                            // the box can then be put in again.
-                            const saved = turn.saved && String(noteMarkdown || '').includes(questionCallout({question: turn.question, at: turn.at ?? undefined, answer: turn.answer}).split('\n')[0]);
+                            // it can be put in again); called saved only once
+                            // the note's own save says so.
+                            const inNote = turn.saved && String(noteMarkdown || '').includes(questionCallout({question: turn.question, at: turn.at ?? undefined, answer: turn.answer}).split('\n')[0]);
+                            const label = !inNote
+                                ? (lang === 'zh' ? '存进笔记' : 'Save to note')
+                                : noteSaveStatus === 'saved'
+                                    ? (lang === 'zh' ? '已存进笔记' : 'In the note')
+                                    : noteSaveStatus === 'failed'
+                                        ? (lang === 'zh' ? '笔记没存上' : 'Note not saved')
+                                        : (lang === 'zh' ? '正在存…' : 'Saving…');
                             return (
                             <button
                                 type="button"
                                 data-testid="ask-save"
                                 onClick={() => saveTurn(index)}
-                                disabled={saved}
+                                disabled={inNote}
+                                title={inNote && noteSaveStatus === 'failed' ? (lang === 'zh' ? '已放进笔记，但笔记保存失败，看笔记上方的保存状态' : 'Put in the note, but the note did not save; see the note’s save status') : undefined}
                                 className={button('secondary', 'sm')}
                             >
-                                <SvgIcon name={saved ? 'check' : 'edit_note'} className="text-[14px]"/>
-                                {saved ? (lang === 'zh' ? '已存进笔记' : 'In the note') : (lang === 'zh' ? '存进笔记' : 'Save to note')}
+                                <SvgIcon name={inNote && noteSaveStatus === 'saved' ? 'check' : 'edit_note'} className="text-[14px]"/>
+                                {label}
                             </button>
                             );
                         })()}

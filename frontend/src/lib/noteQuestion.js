@@ -2,7 +2,7 @@
 // a question with its answer into the note as an Obsidian question box, the
 // same `> [!question]` the reader writes by hand (decision 6.19). The service
 // side is backend/core/note_question.py.
-import {matchRows, noteSections, rowHolds} from './noteFollow.js';
+import {matchRows, noteSections, rowHolds, sectionAt} from './noteFollow.js';
 import {fmtTime} from './format.js';
 
 // [12:34] or [1:02:05], as the service tells the model to cite.
@@ -53,27 +53,22 @@ export const questionCallout = ({question, at, answer}) => {
 };
 
 // The note with the box added at the end of the section that holds `at`
-// (the innermost, when a level-3 section sits inside a level-2 one), or at
+// (the one note following marks at that time), or at
 // the end of the note when no section's time holds it.
 export const withQuestion = (markdown, {rows = [], at, question, answer}) => {
     const text = String(markdown || '');
     const lines = text.split('\n');
     const sections = noteSections(text);
     const matched = matchRows(rows || [], sections);
-    // The section mainly about that moment first, as note following does; a
-    // section that only touches on it elsewhere (a closing summary) only when
-    // none is.
-    const holding = (test) => {
-        let found = null;
-        sections.forEach((section) => {
-            const row = matched.get(section.index);
-            if (row && test(row)) found = section;
-        });
-        return found;
-    };
-    const target = Number.isFinite(at)
-        ? holding((row) => at >= row.primary[0] && at < row.primary[1]) || holding((row) => rowHolds(row, at))
-        : null;
+    // The section note following marks at that moment (decided in
+    // noteFollow.sectionAt), or, when none is mainly about it, the last one
+    // that touches on it.
+    const found = sections.filter((section) => matched.has(section.index));
+    const activeId = Number.isFinite(at) ? sectionAt(at, found.map((section) => matched.get(section.index)), rows || []) : null;
+    let target = found.find((section) => matched.get(section.index).id === activeId) || null;
+    if (!target && Number.isFinite(at)) {
+        found.forEach((section) => { if (rowHolds(matched.get(section.index), at)) target = section; });
+    }
     let end = lines.length;
     if (target) {
         const next = sections.find((section) => section.index > target.index);

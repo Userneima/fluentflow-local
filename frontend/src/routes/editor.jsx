@@ -460,6 +460,7 @@ const Editor = () => {
                     noteRows={noteFollow.editorProps?.rows || []}
                     canSaveToNote={hasEditableSummary && noteReady && !noteBeingWritten}
                     saveNote={noteDraft.handleSummaryChange}
+                    noteSaveStatus={noteDraft.summarySaveStatus}
                 />
             </div>
         );

@@ -78,6 +78,15 @@ describe('withQuestion', () => {
         expect(out.replace('\n> [!question] q [01:40]\n> a\n', '')).toBe(NOTE);
     });
 
+    it('goes where note following marks the moment when a later section also spans it', () => {
+        // The later chapter's time reaches back over the subsection; note
+        // following marks the subsection, so the question goes there.
+        const rows = [ROWS[0], ROWS[1], {...ROWS[2], primary: [150, 600]}];
+        const out = withQuestion(NOTE, {rows, at: 250, question: 'q', answer: 'a'});
+        expect(out.indexOf('> [!question] q')).toBeGreaterThan(out.indexOf('分子分母。'));
+        expect(out.indexOf('> [!question] q')).toBeLessThan(out.indexOf('## 二、重排'));
+    });
+
     it('prefers the section mainly about that moment over a later one that only touches on it', () => {
         const rows = [...ROWS.slice(0, 2), {...ROWS[2], others: [[200, 260]]}];
         const out = withQuestion(NOTE, {rows, at: 250, question: 'q', answer: 'a'});
