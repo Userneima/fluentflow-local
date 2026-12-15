@@ -251,7 +251,8 @@ const findBubble = (context) => ViewPlugin.fromClass(class {
         if (!text) return;
         this.dismissed = true;
         this.hide();
-        context.onAsk?.(text);
+        // Where it was, for when the same words are in the note twice.
+        context.onAsk?.(text, selection.from);
     }
 
     find() {

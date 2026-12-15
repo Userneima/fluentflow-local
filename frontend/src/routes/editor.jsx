@@ -268,7 +268,7 @@ const Editor = () => {
     // 「问这段」 from the note or the transcript opens 边看边问 with the passage.
     const [askRequest, setAskRequest] = useState(null);
     const canAsk = !!result?.task_id && segments.length > 0;
-    const askAbout = (text) => setAskRequest({text, nonce: Date.now()});
+    const askAbout = (text, at) => setAskRequest({text, at, nonce: Date.now()});
     const noteFollowWithAsk = noteFollow.editorProps
         ? {...noteFollow, editorProps: {...noteFollow.editorProps, onAskPassage: askAbout, canAsk}}
         : noteFollow;

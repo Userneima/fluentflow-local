@@ -117,3 +117,17 @@ describe('playableTime', () => {
         expect(playableTime(Number.NaN, segments, 600)).toBe(false);
     });
 });
+
+describe('the same words in the note twice', () => {
+    const note = '## 一\n\n固定节奏。\n\n## 二\n\n固定节奏。\n\n## 三\n\n结尾。\n';
+    it('puts the answer after the copy that was selected', () => {
+        const second = note.lastIndexOf('固定节奏。');
+        const out = withQuestion(note, {question: '为什么？', answer: '因为。', passage: '固定节奏。', passageAt: second});
+        expect(out.indexOf('> [!question]')).toBeGreaterThan(out.indexOf('## 二'));
+        expect(out.indexOf('> [!question]')).toBeLessThan(out.indexOf('## 三'));
+    });
+    it('takes the first copy when where it was is not known', () => {
+        const out = withQuestion(note, {question: '为什么？', answer: '因为。', passage: '固定节奏。'});
+        expect(out.indexOf('> [!question]')).toBeLessThan(out.indexOf('## 二'));
+    });
+});

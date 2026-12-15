@@ -68,11 +68,18 @@ export const playableTime = (seconds, segments = [], duration = 0) => {
 };
 
 // The line after the paragraph that holds `passage`, when the note has it
-// word for word (a passage selected in the note); -1 otherwise.
-const afterPassage = (text, lines, passage) => {
+// word for word (a passage selected in the note); -1 otherwise. When the words
+// are in the note more than once, the copy nearest `near` (where the selection
+// was) is the one asked about.
+const afterPassage = (text, lines, passage, near) => {
     const wanted = String(passage || '').trim();
-    const found = wanted ? text.indexOf(wanted) : -1;
+    let found = wanted ? text.indexOf(wanted) : -1;
     if (found < 0) return -1;
+    if (Number.isFinite(near)) {
+        for (let next = text.indexOf(wanted, found + 1); next >= 0; next = text.indexOf(wanted, next + 1)) {
+            if (Math.abs(next - near) < Math.abs(found - near)) found = next;
+        }
+    }
     let line = text.slice(0, found + wanted.length).split('\n').length - 1;
     while (line + 1 < lines.length && lines[line + 1].trim() && !/^#{1,6}\s/.test(lines[line + 1])) line += 1;
     return line + 1;
@@ -81,7 +88,7 @@ const afterPassage = (text, lines, passage) => {
 // The note with the box added after the paragraph asked about (a passage
 // selected in the note), else at the end of the section that holds `at` (the
 // one note following marks at that time), else at the end of the note.
-export const withQuestion = (markdown, {rows = [], at, question, answer, passage = ''}) => {
+export const withQuestion = (markdown, {rows = [], at, question, answer, passage = '', passageAt}) => {
     const text = String(markdown || '');
     const lines = text.split('\n');
     const sections = noteSections(text);
@@ -96,7 +103,7 @@ export const withQuestion = (markdown, {rows = [], at, question, answer, passage
         found.forEach((section) => { if (rowHolds(matched.get(section.index), at)) target = section; });
     }
     let end = lines.length;
-    const afterSelected = afterPassage(text, lines, passage);
+    const afterSelected = afterPassage(text, lines, passage, passageAt);
     if (afterSelected >= 0) end = afterSelected;
     else if (target) {
         const next = sections.find((section) => section.index > target.index);

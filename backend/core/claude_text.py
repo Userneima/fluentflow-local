@@ -15,9 +15,10 @@ import logging
 import subprocess
 import tempfile
 import threading
+from pathlib import Path
 from typing import Callable
 
-from backend.core import claude_code_note, claude_vision, fake_model, model_answers, model_usage
+from backend.core import claude_code_note, claude_vision, fake_model, model_answers, model_usage, process_tree
 from backend.core.visual_note_channel import CHANNEL_SUBSCRIPTION, preferred_channel, resolve_channel
 
 logger = logging.getLogger(__name__)
@@ -160,17 +161,28 @@ def subscription_stream(model: str) -> Stream | None:
         return None
 
     def stream(system: str, user: str, on_text: Callable[[str], None], stopped: threading.Event) -> str:
-        command = _subscription_command(model, system) + ["--include-partial-messages"]
         with model_usage.call(model_usage.ANTHROPIC, model, model_usage.SUBSCRIPTION) as call:
-            if call.fake:
-                command = fake_model.command_line_stand_in(fake_model.reply(system, user))
+            def command(scratch: Path) -> list[str]:
+                if call.fake:
+                    return fake_model.command_line_stand_in(fake_model.reply(system, user))
+                # The whole transcript and note are in ``system``: read from a
+                # file, since a command line that long does not start on
+                # Windows (about 32,000 characters at most).
+                prompt_file = scratch / "system.md"
+                prompt_file.write_text(system, encoding="utf-8")
+                base = _subscription_command(model, "")
+                flag = base.index("--system-prompt")
+                base[flag:flag + 2] = ["--system-prompt-file", str(prompt_file)]
+                return base + ["--include-partial-messages"]
+
             return _read_cli_answer(command, user, on_text, stopped, call)
 
     return stream
 
 
 def _read_cli_answer(
-    command: list[str], user: str, on_text: Callable[[str], None], stopped: threading.Event, call: model_usage.Call,
+    command: Callable[[Path], list[str]], user: str, on_text: Callable[[str], None], stopped: threading.Event,
+    call: model_usage.Call,
 ) -> str:
     model_usage.stop_if_asked()
     pieces: list[str] = []
@@ -179,7 +191,7 @@ def _read_cli_answer(
     with tempfile.TemporaryDirectory(prefix="fluentflow-claude-ask-") as scratch:
         try:
             process = subprocess.Popen(
-                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                command(Path(scratch)), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, encoding="utf-8", errors="replace", cwd=scratch, env=claude_code_note._subprocess_env(),
             )
         except OSError as exc:
@@ -192,7 +204,9 @@ def _read_cli_answer(
         def stop_when_asked() -> None:
             while not finished.wait(0.2):
                 if stopped.is_set():
-                    process.terminate()
+                    # The whole tree: on Windows claude.cmd starts the Node
+                    # process that does the asking.
+                    process_tree.kill_tree(process)
                     return
 
         threading.Thread(target=stop_when_asked, daemon=True).start()

@@ -202,9 +202,12 @@ def answer(asked: Asked, on_text: Callable[[str], None], stopped: threading.Even
         return None
     if not text:
         raise NoteQuestionError("模型回了空白，再问一次试试。")
-    return job_store.insert_note_question(
+    turn = job_store.insert_note_question(
         asked.task_id, question=asked.question, at=asked.at, passage=asked.passage, answer=text, model=asked.model,
     )
+    if turn is None:
+        raise NoteQuestionError("这条录像在回答时被删掉了，回答没有保存。")
+    return turn
 
 
 def _failure(exc: Exception) -> str:

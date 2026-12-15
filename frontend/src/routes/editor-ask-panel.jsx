@@ -132,7 +132,11 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
     const [geometry, setGeometry] = useState(readGeometry);
     const [turns, setTurns] = useState([]);
     const [draft, setDraft] = useState('');
+    // The passage asked about, and where it was in the note when selected there.
     const [passage, setPassage] = useState('');
+    const [passageAt, setPassageAt] = useState(null);
+    const passageRef = useRef('');
+    passageRef.current = passage;
     // The question being answered: its words grow as they arrive.
     const [answering, setAnswering] = useState(null);
     const [error, setError] = useState('');
@@ -153,7 +157,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
         abortRef.current?.abort();
         abortRef.current = null;
         loadedRef.current = '';
-        setTurns([]); setError(''); setDraft(''); setPassage(''); setAnswering(null); setSavedKeys(new Set());
+        setTurns([]); setError(''); setDraft(''); setPassage(''); setPassageAt(null); setAnswering(null); setSavedKeys(new Set());
     }, [taskId]);
 
     useEffect(() => {
@@ -161,7 +165,15 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
         loadedRef.current = taskId;
         const asked = taskId;
         listAskTurns(taskId)
-            .then((kept) => { if (taskRef.current === asked) setTurns((current) => [...kept, ...current.filter((turn) => !turn.id)]); })
+            // Merged by id: an answer finished while the list was on its way
+            // stays, whether or not the list already had it.
+            .then((kept) => {
+                if (taskRef.current !== asked) return;
+                setTurns((current) => {
+                    const ids = new Set(kept.map((turn) => turn.id));
+                    return [...kept, ...current.filter((turn) => !turn.id || !ids.has(turn.id))];
+                });
+            })
             .catch(() => { /* the box still works; earlier questions just are not shown */ });
     }, [open, taskId, listAskTurns]);
 
@@ -170,6 +182,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
         if (!askRequest?.text) return;
         setOpen(true);
         setPassage(askRequest.text);
+        setPassageAt(Number.isFinite(askRequest.at) ? askRequest.at : null);
         window.setTimeout(() => inputRef.current?.focus(), 0);
     }, [askRequest]);
 
@@ -217,13 +230,14 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
         if (!question || answering || !taskId) return;
         const now = clock?.();
         const at = Number.isFinite(now) ? now : null;
-        const asked = {question, at, passage, answer: ''};
+        const asked = {question, at, passage, passageAt, answer: ''};
         const controller = new AbortController();
         abortRef.current = controller;
         setAnswering(asked);
         setError('');
         setDraft('');
         setPassage('');
+        setPassageAt(null);
         const askedFor = taskId;
         let written = '';
         try {
@@ -235,7 +249,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
                 },
             });
             if (taskRef.current !== askedFor) return;
-            setTurns((previous) => [...previous, turn || {...asked, answer: written, stopped: true}]);
+            setTurns((previous) => [...previous, turn ? {...turn, passageAt: asked.passageAt} : {...asked, answer: written, stopped: true}]);
         } catch (err) {
             if (taskRef.current !== askedFor) return;
             if (controller.signal.aborted) {
@@ -244,7 +258,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
             } else {
                 // Given back only when nothing new was typed meanwhile.
                 setDraft((current) => (current.trim() ? current : question));
-                setPassage((current) => current || asked.passage);
+                if (!passageRef.current) { setPassage(asked.passage); setPassageAt(asked.passageAt); }
                 setError(err?.message || (lang === 'zh' ? '没有问成，再试一次。' : 'The question did not go through. Try again.'));
             }
         } finally {
@@ -274,7 +288,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
     const turnKey = (turn, index) => turn.id ?? `page-${index}`;
 
     const saveTurn = (turn, index) => {
-        saveNote(withQuestion(noteMarkdown, {rows: noteRows, at: turn.at ?? undefined, question: turn.question, answer: turn.answer, passage: turn.passage}));
+        saveNote(withQuestion(noteMarkdown, {rows: noteRows, at: turn.at ?? undefined, question: turn.question, answer: turn.answer, passage: turn.passage, passageAt: turn.passageAt}));
         setSavedKeys((previous) => new Set(previous).add(turnKey(turn, index)));
     };
 
@@ -397,7 +411,7 @@ const AskPanel = ({lang, taskId, canAsk, clock, seek, canPlay, noteMarkdown, not
                 </p>
             )}
             <div className="shrink-0 space-y-2 border-t border-[#e4e0e0] px-3 py-3 dark:border-white/[0.12]">
-                {passage && <Passage text={passage} onRemove={() => setPassage('')} lang={lang}/>}
+                {passage && <Passage text={passage} onRemove={() => { setPassage(''); setPassageAt(null); }} lang={lang}/>}
                 <div className="flex items-end gap-2">
                     <textarea
                         ref={inputRef}

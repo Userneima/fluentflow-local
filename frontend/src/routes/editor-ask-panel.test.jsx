@@ -138,6 +138,21 @@ describe('边看边问 box', () => {
         expect(saved.indexOf('> [!question]')).toBeLessThan(saved.indexOf('## 二、计划'));
     });
 
+    it('keeps an answer finished while the kept questions were still on their way', async () => {
+        let deliver;
+        api.listAskTurns.mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+        api.askAboutRecording.mockImplementation(async (taskId, body) => ({id: 9, ...body, answer: '新的回答。'}));
+        renderPanel();
+        fireEvent.click(screen.getByTestId('ask-open'));
+        ask('新问题');
+        await screen.findByText('新的回答。');
+        // The list was read before the new answer was kept.
+        await act(async () => { deliver([KEPT]); });
+        expect(screen.getByText('新的回答。')).toBeTruthy();
+        expect(screen.getByText('为什么两周？')).toBeTruthy();
+        expect(screen.getAllByTestId('ask-turn').length).toBe(2);
+    });
+
     it('can drop the passage before asking', async () => {
         renderPanel({askRequest: {text: '按季度排。', nonce: 1}});
         await waitFor(() => expect(screen.getByTestId('ask-passage-remove')).toBeTruthy());

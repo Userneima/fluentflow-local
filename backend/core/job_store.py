@@ -1659,16 +1659,20 @@ def repair_truncated_display_titles(db_path: Path | str = DEFAULT_DB_PATH) -> in
 def insert_note_question(
     task_id: str, *, question: str, at: float | None, passage: str, answer: str, model: str,
     db_path: Path | str = DEFAULT_DB_PATH,
-) -> dict[str, Any]:
-    """One question asked while watching and its answer (``note_question``)."""
+) -> dict[str, Any] | None:
+    """One question asked while watching and its answer (``note_question``).
+    ``None`` when the task was deleted while the answer was being written:
+    nothing is kept for a recording that is gone."""
     ensure_job_db(db_path)
     created = _now_iso()
     with sqlite_connection(Path(db_path)) as conn:
         cursor = conn.execute(
             "INSERT INTO note_questions (created_at, task_id, question, at_seconds, passage, answer, model)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (created, task_id, question, at, passage or None, answer, model or None),
+            " SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM jobs WHERE task_id = ?)",
+            (created, task_id, question, at, passage or None, answer, model or None, task_id),
         )
+        if not cursor.rowcount:
+            return None
         new_id = int(cursor.lastrowid or 0)
     return {"id": new_id, "created_at": created, "question": question, "at": at,
             "passage": passage or "", "answer": answer, "model": model or ""}

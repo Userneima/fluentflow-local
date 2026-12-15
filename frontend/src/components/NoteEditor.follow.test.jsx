@@ -420,7 +420,7 @@ describe('«看原话» beside a selection', () => {
         expect(ask.hidden).toBe(false);
         expect(ask.textContent).toBe('问这段');
         act(() => { fireEvent.click(ask); });
-        expect(onAskPassage).toHaveBeenCalledWith('稳定。');
+        expect(onAskPassage).toHaveBeenCalledWith('稳定。', NOTE.indexOf('稳定。'));
         expect(follow.onFindOriginal).not.toHaveBeenCalled();
     });
 

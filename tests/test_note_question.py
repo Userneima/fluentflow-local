@@ -24,7 +24,9 @@ SEGMENTS = [
 
 
 def _job() -> dict:
-    return {"task_id": f"ask-{uuid.uuid4().hex[:8]}", "result": {"display_segments": SEGMENTS}}
+    task_id = f"ask-{uuid.uuid4().hex[:8]}"
+    job_store.upsert_job(task_id=task_id, status="completed")
+    return {"task_id": task_id, "result": {"display_segments": SEGMENTS}}
 
 
 class Model:
@@ -190,7 +192,7 @@ def test_the_command_line_answer_is_read_piece_by_piece():
     script = "import sys\nsys.stdin.read()\n" + "".join(f"print({json.dumps(json.dumps(e, ensure_ascii=False))})\n" for e in events)
     shown: list[str] = []
     with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
-        answer = claude_text._read_cli_answer(_command_line(script), "问", shown.append, threading.Event(), call)
+        answer = claude_text._read_cli_answer(lambda scratch: _command_line(script), "问", shown.append, threading.Event(), call)
     assert shown == ["第一段", "第二段"] and answer == "第一段第二段"
 
 
@@ -209,9 +211,56 @@ def test_stopping_ends_the_command_line_and_returns_what_was_written():
 
     began = time.monotonic()
     with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
-        answer = claude_text._read_cli_answer(_command_line(script), "问", on_text, stopped, call)
+        answer = claude_text._read_cli_answer(lambda scratch: _command_line(script), "问", on_text, stopped, call)
     assert answer == "开头" and time.monotonic() - began < 10
     assert not claude_code_note._RUNNING
+
+
+def test_an_answer_for_a_recording_deleted_meanwhile_is_not_kept():
+    job = _job()
+
+    def deleting(system, user, on_text, stopped):
+        job_store.delete_jobs([job["task_id"]])
+        return "回答"
+
+    asked = note_question.prepare(job, question="问", answerer=(deleting, "m"))
+    with pytest.raises(note_question.NoteQuestionError, match="删掉"):
+        note_question.answer(asked, lambda piece: None, threading.Event())
+    assert note_question.history(job["task_id"]) == []
+
+
+def test_the_subscription_reads_the_transcript_from_a_file_not_the_command_line(monkeypatch, tmp_path):
+    # A long recording's transcript and note do not fit a Windows command line.
+    monkeypatch.delenv("FLUENTFLOW_FAKE_MODEL", raising=False)
+    monkeypatch.setattr(claude_text, "preferred_channel", lambda: claude_text.CHANNEL_SUBSCRIPTION)
+    monkeypatch.setattr(claude_text, "resolve_channel", lambda _: type("C", (), {"available": True})())
+    monkeypatch.setattr(claude_code_note, "cli_path", lambda: "claude")
+    seen = {}
+
+    def read(command, user, on_text, stopped, call):
+        line = command(tmp_path)
+        seen["line"] = line
+        seen["file"] = (tmp_path / "system.md").read_text(encoding="utf-8")
+        return "答"
+
+    monkeypatch.setattr(claude_text, "_read_cli_answer", read)
+    system = "转录稿" * 20000
+    assert claude_text.subscription_stream("sonnet")(system, "问", lambda piece: None, threading.Event()) == "答"
+    assert seen["file"] == system
+    assert system not in seen["line"] and "--system-prompt" not in seen["line"]
+    assert seen["line"][seen["line"].index("--system-prompt-file") + 1] == str(tmp_path / "system.md")
+
+
+def test_stopping_ends_the_whole_process_tree(monkeypatch):
+    # On Windows claude.cmd starts the Node process that does the asking.
+    killed = []
+    monkeypatch.setattr(claude_text.process_tree, "kill_tree", lambda process: (killed.append(process), process.kill()))
+    script = "import sys, time\nsys.stdin.read()\ntime.sleep(30)\n"
+    stopped = threading.Event()
+    stopped.set()
+    with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
+        claude_text._read_cli_answer(lambda scratch: _command_line(script), "问", lambda piece: None, stopped, call)
+    assert len(killed) == 1
 
 
 def test_clock_matches_the_page():
