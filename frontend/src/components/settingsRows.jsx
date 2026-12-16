@@ -163,7 +163,7 @@ export const VideoCookiesRow = ({state}) => {
                         {cookieCheck.ok
                             ? (cookieCheck.bilibili_logged_in
                                 ? (lang === 'zh' ? '已读取到登录态，且已登录 B 站，可下高清。' : 'Cookies read; logged into Bilibili — HD available.')
-                                : (lang === 'zh' ? '已读取到浏览器 cookie，但未检测到 B 站登录（B 站最高约 480p）。B 站高清请先在该浏览器登录；YouTube 受限视频不受影响。' : 'Cookies read, but not logged into Bilibili (Bilibili max ~480p). Log into Bilibili for HD; YouTube restricted videos still work.'))
+                                : (lang === 'zh' ? '已读取到浏览器 cookie，但未检测到 B 站登录（B 站最高约 480p）。B 站高清请先在该浏览器登录。此检测不能确认 YouTube 是否接受登录。' : 'Cookies read, but not logged into Bilibili (Bilibili max ~480p). Log into Bilibili for HD. YouTube sign-in is not verified.'))
                             : cookieCheck.message}
                     </span>
                 )}
@@ -180,6 +180,27 @@ export const VideoCookiesRow = ({state}) => {
                         : 'The login cookies are read on this machine only and never uploaded. The choice is kept by the local service, so links submitted by AI tools use it too.'}
                 </p>
             </MoreInfo>
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="text-sm font-bold">{lang === 'zh' ? 'YouTube 要求真人验证时' : 'When YouTube asks for verification'}</span>
+                <SelectField
+                    label={lang === 'zh' ? 'YouTube 要求真人验证时' : 'When YouTube asks for verification'}
+                    value={state.youtubeAutoOpen ? 'auto' : 'manual'}
+                    disabled={state.savingVerification}
+                    size="lg"
+                    className="w-[220px]"
+                    options={[
+                        {value: 'manual', label: lang === 'zh' ? '手动打开原视频' : 'Open manually'},
+                        {value: 'auto', label: lang === 'zh' ? '自动打开原视频' : 'Open automatically'},
+                    ]}
+                    onChange={state.updateVerification}
+                />
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">
+                {state.youtubeAutoOpen
+                    ? (lang === 'zh' ? '后台任务也会打开浏览器。验证后，回到处理记录重试。' : 'Background tasks can open your browser too. After verification, retry from Records.')
+                    : (lang === 'zh' ? '在处理记录里打开原视频，验证后回来重试。' : 'Open the video from Records, complete verification, then retry.')}
+            </p>
+            {state.verificationError && <PrefSaveFailed/>}
             {videoPrefError === 'video_cookies_browser' && (
                 <p className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-300">
                     {lang === 'zh'

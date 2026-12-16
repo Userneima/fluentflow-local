@@ -266,7 +266,7 @@ const AgentTaskCardView = ({job, lang, aheadName = '', retryError = '', highligh
                                         title={sourceHref}
                                         className={`inline-flex items-center gap-1 whitespace-nowrap ${linkButton('blue', 'sm')}`}
                                     >
-                                        {zh ? '打开原链接' : 'Open the original'}
+                                        {diagnosis?.code === 'youtube_bot_check' ? (zh ? '打开原视频验证' : 'Open video to verify') : (zh ? '打开原链接' : 'Open the original')}
                                         <ExternalLink className="size-3.5" strokeWidth={2.15}/>
                                     </a>
                                 ) : null}

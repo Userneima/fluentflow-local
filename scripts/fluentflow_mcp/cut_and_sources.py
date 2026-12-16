@@ -84,7 +84,7 @@ def hand_cut_to_fluentflow(
         "usable (whether the login was read) and sentence (one line to pass on: whether it can be used, "
         "and that Bilibili is ~480p without its login), plus cookie_count and bilibili_logged_in when "
         "it could be read, or code and message when it could not (permission_denied, browser_not_found, "
-        "read_failed). Use it when a link download failed on a login or Bilibili limit, or the user asks "
+        "read_failed, no_cookies). This does not verify YouTube sign-in. Use it when a link download failed on a login or Bilibili limit, or the user asks "
         "whether downloads use their browser login. Which browser downloads use is the setting "
         "video_cookies_browser (get_settings/update_settings)."),
     input_schema={

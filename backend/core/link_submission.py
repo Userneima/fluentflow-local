@@ -31,7 +31,7 @@ from fastapi import HTTPException
 
 from backend.core.event_context import event_metadata
 from backend.core.event_logger import log_event
-from backend.core import task_steps, task_stop
+from backend.core import task_steps, task_stop, youtube_verification
 from backend.core.job_store import (
     get_job, list_jobs, progress_message_metadata, reopen_job, update_job_metadata, upsert_job,
 )
@@ -111,8 +111,8 @@ _PROGRESS_PUBLISH_INTERVAL_SECONDS = 2.0
 _PROGRESS_PUBLISH_PERCENT_STEP = 5.0
 
 
-def _friendly_error(error: Any) -> str:
-    return str(diagnose_error(error).get("detail") or "").strip() or str(error)
+def _friendly_error(error: Any, diagnosis: dict[str, Any] | None = None) -> str:
+    return str((diagnosis or diagnose_error(error)).get("detail") or "").strip() or str(error)
 
 
 def _video_cookies_browser(options: dict[str, Any]) -> str | None:
@@ -410,7 +410,8 @@ async def _record_fetch_failure(
 ) -> None:
     """End the task as failed at ``stage``: the fetch step, the event log, the
     task record and the hub all get the same friendly reason."""
-    friendly_error = _friendly_error(error)
+    diagnosis = diagnose_error(error)
+    friendly_error = _friendly_error(error, diagnosis)
     await task_steps.finish_off_loop(job.task_id, task_steps.FETCH, task_steps.FAILED, friendly_error)
     log_event(
         task_id=job.task_id,
@@ -438,6 +439,10 @@ async def _record_fetch_failure(
     await JOB_EVENTS.publish(
         job.task_id, {"stage": "error", "progress": 100, "error": friendly_error}
     )
+    if diagnosis.get("code") == "youtube_bot_check" and not job.gate.cancellation_event.is_set():
+        await asyncio.to_thread(
+            youtube_verification.offer, extract_first_url(job.input_text) or "", _video_cookies_browser(job.options),
+        )
 
 
 def _record_downloaded(job: _LinkTask, saved: SavedVideoSource) -> _Downloaded:

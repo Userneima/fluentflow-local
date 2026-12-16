@@ -381,5 +381,7 @@ The MCP tools disappear from your next conversation.
   says so): ask the user to install "App Installer" from the Microsoft Store.
 - **Videos that need a login** (some Bilibili and YouTube links): the user chooses a
   browser in the app's settings whose login FluentFlow may reuse.
+  YouTube verification opens manually from Records unless the user opts into
+  automatic opening under Getting material. Only the user can complete it.
 
 When the user explicitly skips a failed task, call `dismiss_problem(task_id)` to close the problem without retrying or deleting the task. Use `dismissed=false` to reopen it.

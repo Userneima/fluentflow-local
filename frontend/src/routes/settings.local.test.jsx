@@ -496,6 +496,15 @@ describe('local settings page', () => {
 
     // Links an AI tool submits are downloaded by the service, which only knows
     // what it was told: the choice has to reach it, not just this browser.
+    it('only shows automatic YouTube verification after the service saves the choice', async () => {
+        render(<Settings/>);
+        open('intake');
+        fireEvent.click(screen.getByText('手动打开原视频').closest('button'));
+        fireEvent.click(screen.getByRole('option', {name: '自动打开原视频'}));
+        expect(await screen.findByText(/后台任务也会打开浏览器/)).toBeTruthy();
+        expect(savePreferences).toHaveBeenCalledWith({youtube_auto_open: true});
+    });
+
     it('saves the browser-login choice to the service', async () => {
         render(<Settings/>);
         open('intake');

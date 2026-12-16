@@ -48,6 +48,9 @@ export const useSettingsPageState = () => {
     const [cookieCheck, setCookieCheck] = useState(null);
     const [cookieChecking, setCookieChecking] = useState(false);
     // Which service-kept choice failed to save, if any (its preference name).
+    const [youtubeAutoOpen, setYoutubeAutoOpen] = useState(false);
+    const [savingVerification, setSavingVerification] = useState(false);
+    const [verificationError, setVerificationError] = useState(false);
     const [videoPrefError, setVideoPrefError] = useState('');
     // How much of the processor a cut may take; kept only by the service.
     const [cpuUsage, setCpuUsage] = useState('balanced');
@@ -101,6 +104,7 @@ export const useSettingsPageState = () => {
                 if (['light', 'balanced', 'full'].includes(stored)) setCpuUsage(stored);
             }).catch(() => {});
             getPreferences().then((prefs) => {
+                if (active && !touchedVideoPrefsRef.current.verification) setYoutubeAutoOpen(prefs?.youtube_auto_open === true);
                 if (!active || touchedPresetRef.current) return;
                 const stored = String(prefs?.processing_preset || '');
                 if (['quality', 'size'].includes(stored)) setProcessingPreset(stored);
@@ -129,6 +133,22 @@ export const useSettingsPageState = () => {
         }
         return () => { active = false; };
     }, []);
+
+    const updateVerification = async (mode) => {
+        touchedVideoPrefsRef.current.verification = true;
+        setSavingVerification(true);
+        setVerificationError(false);
+        try {
+            const enabled = mode === 'auto';
+            const saved = await savePreferences({youtube_auto_open: enabled});
+            if (saved?.youtube_auto_open !== enabled) throw new Error('Preference not saved');
+            setYoutubeAutoOpen(enabled);
+        } catch {
+            setVerificationError(true);
+        } finally {
+            setSavingVerification(false);
+        }
+    };
 
     // Saved in the service as well as here, so a link an AI tool submits reads
     // the same browser's login.
@@ -375,6 +395,7 @@ export const useSettingsPageState = () => {
         setCookieCheck,
         cookieChecking,
         runCookieCheck,
+        youtubeAutoOpen, savingVerification, verificationError, updateVerification,
         updateVideoCookiesBrowser,
         videoPrefError,
         // Text model and its key.

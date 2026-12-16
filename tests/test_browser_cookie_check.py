@@ -63,3 +63,12 @@ def test_readable_browser_is_checked(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "yt_dlp.cookies", fake)
     result = video_source.check_browser_cookies("edge", home=tmp_path)
     assert result == {"ok": True, "cookie_count": 1, "bilibili_logged_in": True}
+
+
+def test_empty_cookie_store_does_not_report_a_usable_login(monkeypatch, tmp_path):
+    _edge_folder(tmp_path).mkdir(parents=True)
+    fake = types.ModuleType("yt_dlp.cookies")
+    fake.extract_cookies_from_browser = lambda browser: []
+    monkeypatch.setitem(sys.modules, "yt_dlp.cookies", fake)
+    result = video_source.check_browser_cookies("edge", home=tmp_path)
+    assert not result["ok"] and result["code"] == "no_cookies"

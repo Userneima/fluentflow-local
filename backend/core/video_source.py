@@ -1035,10 +1035,11 @@ def yt_dlp_format_for(url: str) -> str:
     return CAPPED_FORMAT if (is_bilibili_url(url) or is_youtube_url(url)) else DOUYIN_FORMAT
 
 
-def _site_args(url: str) -> list[str]:
+def _site_args(url: str, *, with_login: bool = False) -> list[str]:
     """Per-site arguments every yt-dlp call for ``url`` needs."""
     if is_youtube_url(url):
-        return ["--extractor-args", "youtube:player_client=android"]
+        # yt-dlp skips Android entirely for authenticated requests. Let it pick a compatible client.
+        return [] if with_login else ["--extractor-args", "youtube:player_client=android"]
     if is_bilibili_url(url):
         # Without these Bilibili answers HTTP 412.
         return [
@@ -1191,7 +1192,7 @@ def run_yt_dlp(
             # The same format the download will pick, so the size estimate
             # is the size of the file we are about to fetch.
             args.extend(["-f", CAPPED_FORMAT])
-        return [*args, *cookie_args, *_site_args(url), url]
+        return [*args, *cookie_args, *_site_args(url, with_login=bool(cookie_args)), url]
 
     result = _run_yt_dlp_step(
         build,
@@ -1475,6 +1476,8 @@ def _cookie_store_unreadable(detail: str | None) -> bool:
     """yt-dlp could not open the browser's cookie store at all, as opposed to
     reading it and being refused by the site."""
     text = (detail or "").lower()
+    if "find-generic-password failed" in text or "cannot decrypt v10 cookies: no key found" in text:
+        return True
     if "cookie" not in text:
         return False
     return any(marker in text for marker in (
@@ -1539,8 +1542,7 @@ def _bilibili_failure_message(reason: str, *, login_browser: str, cookie_use: Co
 
 _YOUTUBE_MESSAGES = {
     "bot_check": (
-        "YouTube 要求验证「不是机器人」，拒绝了这台电脑对这个链接的请求。"
-        "可以在设置里选择已登录 YouTube 的浏览器后重试，或改用本机上的视频文件。"
+        "YouTube 需要验证「不是机器人」。请在下载所用的浏览器里打开原视频，完成验证后回来重试。"
     ),
     "age_restricted": (
         "这个 YouTube 链接有年龄限制，需要已登录、满 18 岁的账号才能获取。"
@@ -1614,7 +1616,15 @@ def resolve_video(
             _bilibili_failure_message(reason, login_browser=login_browser, cookie_use=cookie_use),
             trace,
         )
-    raise VideoSourceResolutionError(_YOUTUBE_MESSAGES.get(reason, GENERIC_UNRESOLVED_MESSAGE), trace)
+    raise VideoSourceResolutionError(_youtube_failure(reason, cookie_use), trace)
+
+
+def _youtube_failure(reason: str, use: CookieUse | None) -> str:
+    if reason == "cookie_store_unreadable" or (
+        use and use.unreadable and reason in {"bot_check", "age_restricted", "login_required"}
+    ):
+        return "读不到浏览器登录态，无法用它下载 YouTube 视频。请在设置里检测登录态，或换用已登录 YouTube 的浏览器再重试。"
+    return _YOUTUBE_MESSAGES.get(reason, GENERIC_UNRESOLVED_MESSAGE)
 
 
 def _resolve_douyin(
@@ -1893,6 +1903,8 @@ def check_browser_cookies(browser: str, *, home: Path | None = None) -> dict[str
             "message": f"读不到 {name} 的登录态：{exc}。完全退出 {name} 后再检测一次；如果弹出钥匙串窗口，点「始终允许」。",
         }
     cookies = list(jar)
+    if not cookies:
+        return {"ok": False, "code": "no_cookies", "message": f"没读到 {name} 的登录信息。请检查浏览器登录和系统授权，或换一个浏览器。"}
     bilibili_login = any(
         getattr(c, "name", "") == "SESSDATA" and "bilibili" in (getattr(c, "domain", "") or "")
         for c in cookies
@@ -1909,7 +1921,7 @@ def cookie_check_answer(result: dict[str, Any]) -> str:
         return "能用：读到了这个浏览器的登录状态，也登录了 B 站，B 站能下高清。"
     return (
         "能用：读到了这个浏览器的 cookie，但没检测到 B 站登录，B 站最高约 480p；"
-        "B 站高清请先在这个浏览器里登录，YouTube 受限视频不受影响。"
+        "B 站高清请先在这个浏览器里登录。此检测不能确认 YouTube 是否接受登录。"
     )
 
 
@@ -2101,7 +2113,7 @@ def download_source_captions(
                     "srt",
                     "-o",
                     output_template,
-                    *_caption_extractor_args(resolved_provider),
+                    *_site_args(url, with_login=bool(cookie_args)),
                     *cookie_args,
                     url,
                 ]
@@ -2131,23 +2143,6 @@ def download_source_captions(
         total_bytes=size_bytes,
     ))
     return size_bytes
-
-
-def _caption_extractor_args(provider: str) -> list[str]:
-    if provider == "youtube":
-        return ["--extractor-args", "youtube:player_client=android"]
-    if provider == "bilibili":
-        # Same anti-crawl headers the metadata probe uses; without them Bilibili
-        # answers HTTP 412.
-        return [
-            "--add-header",
-            "Referer:https://www.bilibili.com/",
-            "--add-header",
-            "Origin:https://www.bilibili.com",
-            "--add-header",
-            f"User-Agent:{BILIBILI_USER_AGENT}",
-        ]
-    return []
 
 
 _PROGRESS_PREFIX = "[fluentflow-progress]"
@@ -2311,7 +2306,7 @@ def download_yt_dlp_media(
             "-o",
             output_template,
             *cookie_args,
-            *_site_args(url),
+            *_site_args(url, with_login=bool(cookie_args)),
         ]
         if on_progress is not None:
             args.extend(["--newline", "--progress", "--progress-template", _PROGRESS_TEMPLATE])
@@ -2347,6 +2342,10 @@ def download_yt_dlp_media(
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
             logger.warning("yt-dlp download of %s failed (exit %s): %s", url, result.returncode, detail[-400:])
+            if is_youtube_url(url):
+                reason = video_source_failure_reason(output)
+                if reason in {"bot_check", "cookie_store_unreadable", "login_required"}:
+                    raise RuntimeError(_youtube_failure(reason, cookie_use))
             raise RuntimeError(detail or f"yt-dlp 下载失败，退出码 {result.returncode}")
         too_large = _MAX_FILESIZE_RE.search(output)
         candidates = sorted(

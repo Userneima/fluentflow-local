@@ -490,6 +490,14 @@ def diagnose_error(
             "The browser login chosen in Settings could not be read (its cookie store could not be opened or decrypted), so it could not be used for this download.",
             'In Settings → "Video link login", pick another browser and press "Check login", or choose Off, then retry.',
         )
+    if "YouTube 需要验证「不是机器人」" in raw:
+        return _diagnosis(
+            "youtube_bot_check", "YouTube 需要验证", raw,
+            "请本人在下载所用的浏览器里完成验证，再重试。",
+            "YouTube verification required",
+            "Open the original video in the browser used for downloads, complete the verification, then retry here.",
+            "Complete verification in your browser, then retry.",
+        )
     if "YouTube" in raw and ("登录" in raw or "机器人" in raw or "年龄" in raw):
         return _youtube_sign_in_words(raw)
     if "已拒绝" in raw and ("不是这台电脑" in raw or "不是本机页面" in raw or "仅接受本机请求" in raw):

@@ -653,3 +653,47 @@ def test_a_youtube_link_is_downloaded_as_video_by_default(monkeypatch):
     assert video_source.captions_first_provider("https://youtu.be/abc") is None
     monkeypatch.setenv(video_source.CAPTIONS_FIRST_ENV, "1")
     assert video_source.captions_first_provider("https://youtu.be/abc") == "youtube"
+
+
+@pytest.mark.parametrize("warning,code", [
+    ("WARNING: cannot decrypt v10 cookies: no key found", "video_cookies_unreadable"),
+    ("WARNING: find-generic-password failed", "video_cookies_unreadable"),
+    ("", "youtube_bot_check"),
+])
+def test_youtube_login_and_verification_are_distinct(monkeypatch, warning, code):
+    # A long help link used to push the decryption warning out of the saved tail.
+    failure = warning + "\nERROR: Sign in to confirm you're not a bot. --cookies " + "x" * 500
+    runner = FakeYtDlp(fail_with=failure)
+    monkeypatch.setattr(vs, "_run_process", runner)
+    with pytest.raises(vs.VideoSourceResolutionError) as caught:
+        vs.resolve_video(YOUTUBE, cookies_from_browser="edge")
+    assert diagnose_error(caught.value)["code"] == code
+    assert "--cookies-from-browser" in runner.calls[0]
+    assert "youtube:player_client=android" not in runner.calls[0]
+
+
+def test_verification_only_opens_canonical_youtube_when_enabled(monkeypatch):
+    from backend.core import youtube_verification as verify
+    opened = []
+    monkeypatch.setattr(verify, "_open_video", lambda url, browser: opened.append((url, browser)))
+    url = "https://youtu.be/jNQXAC9IVRw?si=discard"
+    monkeypatch.setattr(verify, "get_preference", lambda name: None)
+    verify.offer(url, "edge")
+    assert not opened
+    monkeypatch.setattr(verify, "get_preference", lambda name: True)
+    for bad in ["https://notyoutube.com/watch?v=jNQXAC9IVRw", "https://youtube.com/redirect?q=bad",
+                "https://youtu.be@bad.example/jNQXAC9IVRw", "https://youtu.be/invalid"]:
+        verify.offer(bad, "edge")
+    verify.offer(url, "edge")
+    assert opened == [(YOUTUBE, "edge")]
+
+
+@pytest.mark.parametrize("unreadable", [True, False])
+def test_youtube_bot_check_during_download(monkeypatch, tmp_path, unreadable):
+    runner = FakeYtDlp(fail_with="ERROR: [youtube] Sign in to confirm you're not a bot")
+    monkeypatch.setattr(vs, "_run_process", runner)
+    with pytest.raises(RuntimeError) as caught:
+        vs.download_yt_dlp_media(YOUTUBE, tmp_path / "v.mp4", cookies_from_browser="edge",
+                                 cookie_use=vs.CookieUse(unreadable=unreadable))
+    expected = "video_cookies_unreadable" if unreadable else "youtube_bot_check"
+    assert diagnose_error(caught.value)["code"] == expected

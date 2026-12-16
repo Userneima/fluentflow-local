@@ -96,6 +96,11 @@ download a link), `list_link_jobs` (the link downloads still going),
 `stop_service` (only with nothing running; after it, call no FluentFlow tool —
 that starts the service again).
 
+For a YouTube bot check, let the user verify in the browser chosen for downloads,
+then retry the same task when they confirm. Records links to the video. If
+`youtube_auto_open` is enabled the service also tries opening it. An unreadable
+browser login needs a login check or another browser first.
+
 ## What not to do
 
 - Do not change the product's default rules; `apply_note_rule` writes the user's own copy.
