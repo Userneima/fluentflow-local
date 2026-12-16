@@ -1542,7 +1542,7 @@ def _bilibili_failure_message(reason: str, *, login_browser: str, cookie_use: Co
 
 _YOUTUBE_MESSAGES = {
     "bot_check": (
-        "YouTube 需要验证「不是机器人」。请在下载所用的浏览器里打开原视频，完成验证后回来重试。"
+        "YouTube 需要验证「不是机器人」。请在浏览器里打开原视频并完成验证。重试前，确认设置里的「视频链接下载登录态」已选中这个浏览器。"
     ),
     "age_restricted": (
         "这个 YouTube 链接有年龄限制，需要已登录、满 18 岁的账号才能获取。"

@@ -493,10 +493,10 @@ def diagnose_error(
     if "YouTube 需要验证「不是机器人」" in raw:
         return _diagnosis(
             "youtube_bot_check", "YouTube 需要验证", raw,
-            "请本人在下载所用的浏览器里完成验证，再重试。",
+            "完成验证后，在设置的「视频链接下载登录态」里选中同一个浏览器，再重试。",
             "YouTube verification required",
-            "Open the original video in the browser used for downloads, complete the verification, then retry here.",
-            "Complete verification in your browser, then retry.",
+            "Open the original video in your browser and complete verification.",
+            "Select that browser under Settings → Video link login before retrying.",
         )
     if "YouTube" in raw and ("登录" in raw or "机器人" in raw or "年龄" in raw):
         return _youtube_sign_in_words(raw)
