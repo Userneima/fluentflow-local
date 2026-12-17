@@ -25,3 +25,9 @@ npm run check:changed -- --base 4c6eba4e
 - 副本服务按规矩拒绝改副本里的旧任务（`test_copy`），所以导出在同一套副本环境里直接调 `obsidian_export.export` 和 `notion_export.package`。任务 9671e7a7（7 张截图）写进临时库：7 张图的相对路径都对得上文件，渲染图 `obsidian-note.png` 里图文齐全。没在真 Obsidian 里打开临时库：打开会把它加进主人的库列表。
 - Notion：用主人连着的 Notion 上传 7 张截图、按页面稿建了一页私人草稿（新建页，没碰已有页面），读回核对 7 张图都在原位，标题、列表、代码块、页脚链接都对；Notion 回的网址是 `app.notion.com`，原来的校验不认，已修并加了测试。
 - 界面：副本服务上笔记栏菜单在 1440 和 1024 两档、设置页 Obsidian 库一行，截图都在主检出 `private/测试记录/2026-12-17-Notion和Obsidian导出/`。
+
+## 推送审查
+
+`PUSH_REVIEW=deliver git push` 拦了三轮，修法记在决策 6.143 的「推送审查后补」几条，每条都有测试。审查顺带让人看到几个原有接口在局域网模式下没令牌也能读（偏好、笔记规矩、学习主题、模型用量），单独一次提交修了，并加了列出所有接口的守卫测试（决策 8.42）。第四次推送按审查钩子的轮数上限放行，最后一次提交（保留用户在库里标注过的截图、导出串行）没再审；上一轮余下没修的两条 P2：设置页显示的库可能和 agent 存的不一致（已记待办），Notion 回填网址时的笔记指纹按回填时刻算（只用于比对，没改）。
+
+推送后每轮的验收：`npm run check:changed`（含 `--base` 到合并基线）全过；`tests/test_note_export_obsidian_notion.py` 21 条通过。
