@@ -202,6 +202,24 @@ def test_a_regenerated_screenshot_replaces_the_old_one_in_the_vault(obsidian_lis
     assert shot.read_bytes() == b"\xff\xd8\xffnew"
 
 
+def test_a_screenshot_the_user_marked_up_in_the_vault_is_not_lost(obsidian_lists):
+    obsidian_lists("学习")
+    task_id = _task()
+    note = Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)["note_path"])
+    shot = note.parent / "附件" / task_id[:8] / "note_0001.jpg"
+    shot.write_bytes(b"marked up")
+
+    obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+    assert shot.read_bytes() == b"marked up", "FluentFlow's picture did not change, so the user's stays"
+
+    artifact_target_path(task_id, "frames/note_0001.jpg").write_bytes(b"\xff\xd8\xffnew")
+    obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+    assert shot.read_bytes() == b"\xff\xd8\xffnew"
+    from backend.core.storage_paths import _artifact_storage_dir
+    (kept,) = (_artifact_storage_dir() / task_id / "obsidian" / "附件").iterdir()
+    assert kept.read_bytes() == b"marked up", "both changed: the user's is kept first"
+
+
 def test_a_heading_inside_code_is_not_taken_for_the_title():
     task_id = _task("```sh\n# install\n```\n\n# 真标题\n\n正文\n")
     package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID)

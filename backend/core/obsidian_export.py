@@ -23,13 +23,13 @@ would show up as another note).
 
 from __future__ import annotations
 
-import filecmp
 import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -194,9 +194,52 @@ def obsidian_uri(path: Path) -> str:
     return "obsidian://open?path=" + quote(str(path), safe="")
 
 
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _copy_shots(task_id: str, files: list[Path], shots: Path, written: dict[str, str]) -> dict[str, str]:
+    """Copy the note's screenshots into the vault; the digest of each, as now there.
+
+    A regenerated note reuses screenshot names for new pictures, so a changed
+    one is copied again. One the user changed in the vault (marked it up,
+    say) stays when FluentFlow's picture is the one it wrote last time; when
+    both changed, the user's is kept in the task's storage first."""
+    out: dict[str, str] = {}
+    if not files:
+        return out
+    shots.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        dest = shots / path.name
+        source = _file_digest(path)
+        if dest.exists():
+            there = _file_digest(dest)
+            if there == source or (there != written.get(path.name) and source == written.get(path.name)):
+                out[path.name] = source
+                continue
+            if there != written.get(path.name):
+                kept = _artifact_storage_dir() / task_id / "obsidian" / ATTACHMENTS / (
+                    f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{path.name}")
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(dest, kept)
+        shutil.copyfile(path, dest)
+        out[path.name] = source
+    return out
+
+
+# One export at a time: two notes of the same title exported at once would
+# otherwise both pick the same free name.
+_EXPORT_LOCK = threading.Lock()
+
+
 def export(task_id: str, *, client_id: str | None = None, vault: str | None = None, page_url: str = "") -> dict[str, Any]:
     """Write the task's note into the vault. ``vault`` names one (and is then
     remembered); otherwise ``chosen_vault`` decides."""
+    with _EXPORT_LOCK:
+        return _export(task_id, client_id=client_id, vault=vault, page_url=page_url)
+
+
+def _export(task_id: str, *, client_id: str | None, vault: str | None, page_url: str) -> dict[str, Any]:
     job = job_store.get_job(task_id, client_id=client_id)
     if not job:
         raise ObsidianExportError("任务不存在", "not_found")
@@ -239,12 +282,7 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
         # Changed in the vault since FluentFlow wrote it: keep that version first.
         kept_md = _artifact_storage_dir() / task_id / "obsidian" / md.name
         kept = note_versions.keep(kept_md, on_disk, note_versions.LOCAL, note_versions.EXPORT)
-    if files:
-        shots.mkdir(parents=True, exist_ok=True)
-        for path in files:
-            # A regenerated note reuses screenshot names for new pictures.
-            if not (shots / path.name).exists() or not filecmp.cmp(path, shots / path.name, shallow=False):
-                shutil.copyfile(path, shots / path.name)
+    written_shots = _copy_shots(task_id, files, shots, previous.get("shot_digests") or {})
     writing.write_text(text, encoding="utf-8")
     writing.replace(md)
 
@@ -254,6 +292,7 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
         "uri": obsidian_uri(md),
         "written_digest": _digest(text),
         "image_count": len(files),
+        "shot_digests": written_shots,
         "exported_at": datetime.now(timezone.utc).isoformat(),
     }
     latest = job_store.get_job(task_id, client_id=client_id) or job
