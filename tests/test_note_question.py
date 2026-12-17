@@ -629,3 +629,9 @@ def test_a_lookup_line_longer_than_its_share_still_comes():
     lines = [(0.0, "甲" * 21_000)]
     found = note_question_long.look_up(lines, [], ["甲", "乙"], note_question.clock)
     assert found.startswith("[00:00] 甲") and "搜 甲 的原话太多" in found
+
+
+def test_a_long_line_cut_for_a_word_keeps_the_word():
+    lines = [(0.0, "甲" * 21_000 + "重排" + "乙" * 100)]
+    found = note_question_long.look_up(lines, [], ["重排", "别的"], note_question.clock)
+    assert "重排" in found.split("（", 1)[0]

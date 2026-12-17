@@ -214,7 +214,10 @@ def look_up(lines: list[Line], ranges: list[tuple[float, float]], words: list[st
     share = MAX_LOOKUP_CHARS // max(1, len(wanted))
     chosen: dict[int, str] = {}
     cut: list[str] = []
-    for asked, found in zip([f"时间 {stamp(a)}-{stamp(b)}" for a, b in ranges] + [f"搜 {w}" for w in words], wanted):
+    needles = [""] * len(ranges) + [word.lower() for word in words]
+    for asked, needle, found in zip(
+        [f"时间 {stamp(a)}-{stamp(b)}" for a, b in ranges] + [f"搜 {w}" for w in words], needles, wanted,
+    ):
         size = 0
         for place, index in enumerate(found):
             line = lines[index][1]
@@ -222,8 +225,11 @@ def look_up(lines: list[Line], ranges: list[tuple[float, float]], words: list[st
             if size > share:
                 cut.append(asked)
                 if place == 0:
-                    # A single line longer than the share still comes, cut to it.
-                    chosen.setdefault(index, line[:share])
+                    # A single line longer than the share still comes, cut to
+                    # it around the word looked for.
+                    hit = line.lower().find(needle) if needle else 0
+                    begin = max(0, min(hit - share // 2, len(line) - share))
+                    chosen.setdefault(index, line[begin:begin + share])
                 break
             chosen[index] = line
     text = _transcript([(lines[index][0], chosen[index]) for index in sorted(chosen)], stamp)
