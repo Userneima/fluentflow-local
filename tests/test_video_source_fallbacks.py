@@ -380,10 +380,32 @@ def test_a_fallback_video_over_the_length_limit_is_refused_before_downloading(mo
     _resolver_answers(monkeypatch)
     calls = _downloads(monkeypatch, failing={"douyinvod.com"})
 
-    with pytest.raises(RuntimeError, match="视频时长过长"):
+    with pytest.raises(RuntimeError, match="视频时长过长") as caught:
         vs.download_video_source(DOUYIN, video_dir=tmp_path, duration_limit_seconds=60)
 
     assert calls == ["https://v3-dy.douyinvod.com/a.mp4"]
+    assert [(s["provider"], s["status"]) for s in caught.value.resolution_trace] == [
+        ("miuistore", "selected"), ("miuistore", "failed"), (fallbacks.DOUYIN_PROVIDER, "failed"),
+    ]
+
+
+def test_a_full_disk_found_by_the_fallbacks_download_is_what_the_user_hears(monkeypatch, sites, tmp_path):
+    _resolver_answers(monkeypatch)
+    calls = []
+
+    def download(url, file_path, *_a, **_k):
+        calls.append(url)
+        if "douyinvod.com" in url:
+            raise RuntimeError(f"{vs.DOUYIN_MEDIA_UNREACHABLE}（timed out）")
+        raise RuntimeError(vs.link_needs_more_disk_message(10_000_000, 1_000_000))
+
+    monkeypatch.setattr(vs, "download_file", download)
+
+    with pytest.raises(RuntimeError, match="磁盘空间不够") as caught:
+        vs.download_video_source(DOUYIN, video_dir=tmp_path)
+
+    assert len(calls) == 2
+    assert caught.value.resolution_trace[-1]["provider"] == fallbacks.DOUYIN_PROVIDER
 
 
 def test_when_the_fallbacks_file_fails_after_the_main_path_could_not_resolve_the_main_message_stays(monkeypatch, sites, tmp_path):

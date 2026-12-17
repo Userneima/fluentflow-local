@@ -2748,10 +2748,10 @@ def _download_media(
             if not getattr(exc, "resolution_trace", None):
                 exc.resolution_trace = trace  # type: ignore[attr-defined]
             raise
-        _check_limits_before_download(
-            second, duration_limit_seconds=duration_limit_seconds, video_dir=file_path.parent,
-        )
         try:
+            _check_limits_before_download(
+                second, duration_limit_seconds=duration_limit_seconds, video_dir=file_path.parent,
+            )
             size_bytes = _download_resolved(
                 second, file_path, on_progress,
                 cookies_from_browser=cookies_from_browser, cookie_use=cookie_use, cancellation_event=cancellation_event,
@@ -2763,6 +2763,11 @@ def _download_media(
             chosen = list(second.resolution_trace or [])
             trace = [*chosen[:-1], {**{k: v for k, v in chosen[-1].items() if k != "detail"}, "status": "failed", "stage": "download",
                                     "reason": video_source_failure_reason(second_exc)}]
+            if not _download_fallback_may_help(second_exc):
+                # A limit of our own (length, size, disk) said what to do; the
+                # main path's network error would hide it.
+                second_exc.resolution_trace = trace  # type: ignore[attr-defined]
+                raise
             exc.resolution_trace = trace  # type: ignore[attr-defined]
             raise exc from second_exc
         resolved.provider = second.provider
@@ -2784,7 +2789,7 @@ def _fallback_site(resolved: ResolvedVideo) -> str | None:
 
 def _download_fallback_may_help(error: Exception) -> bool:
     text = str(error)
-    if text.startswith(("磁盘空间不够", "链接视频过大")) or "试看片段" in text:
+    if text.startswith(("磁盘空间不够", "链接视频过大", "视频时长过长")) or "试看片段" in text:
         return False
     return video_source_failure_reason(error) != "too_large"
 
