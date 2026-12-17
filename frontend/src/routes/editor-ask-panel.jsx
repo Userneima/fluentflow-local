@@ -262,12 +262,23 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
     // they scroll up to read, the answer keeps growing below and lands in the
     // list without pulling it away from them (owner, 2026-12-17). Sending a
     // question brings the list back to the bottom.
+    // While they are up there, a button at the foot of the list says there is
+    // more below and takes them back (owner, 2026-12-17).
     const followRef = useRef(true);
     const wasAnsweringRef = useRef(false);
+    const [behind, setBehind] = useState(false);
     const onListScroll = useCallback(() => {
         const list = listRef.current;
-        if (list) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        if (!list) return;
+        followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        setBehind(!followRef.current);
     }, []);
+    const backToBottom = () => {
+        const list = listRef.current;
+        followRef.current = true;
+        setBehind(false);
+        if (list) list.scrollTop = list.scrollHeight;
+    };
     useEffect(() => {
         // Kept up while the box is closed too, so a question asked after an
         // answer ended unseen still counts as a new one.
@@ -275,7 +286,10 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         wasAnsweringRef.current = Boolean(answering);
         const list = listRef.current;
         if (!list) return;
-        if (followRef.current) list.scrollTop = list.scrollHeight;
+        if (followRef.current) {
+            list.scrollTop = list.scrollHeight;
+            setBehind(false);
+        }
     }, [turns, answering]);
 
     // Moving and resizing: the pointer is followed on the window so a fast
@@ -485,7 +499,8 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
                     <SvgIcon name="close" className="text-sm"/>
                 </button>
             </header>
-            <div ref={listRef} data-testid="ask-list" onScroll={onListScroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+            <div className="relative min-h-0 flex-1">
+            <div ref={listRef} data-testid="ask-list" onScroll={onListScroll} className="h-full space-y-4 overflow-y-auto px-4 py-3">
                 {!turns.length && !answering && (
                     <p className="text-[13px] leading-relaxed text-[#666] dark:text-white/60">
                         {lang === 'zh'
@@ -495,6 +510,14 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
                 )}
                 {turns.map((turn, index) => renderTurn(turn, index))}
                 {answering && renderTurn(answering, -1, true)}
+            </div>
+            {behind && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+                    <button type="button" data-testid="ask-to-bottom" onClick={backToBottom} className={`pointer-events-auto ${button('secondary', 'sm')}`}>
+                        {answering ? (lang === 'zh' ? '↓ 下面在继续写' : '↓ Still writing below') : (lang === 'zh' ? '↓ 回到底部' : '↓ Back to the bottom')}
+                    </button>
+                </div>
+            )}
             </div>
             {error && (
                 <p data-testid="ask-error" className="mx-4 mb-2 rounded-[12px] border border-[#fda29b] bg-[#fef3f2] px-3 py-2 text-[13px] font-semibold text-[#b42318] dark:border-[#f04438]/40 dark:bg-[#f04438]/[0.12] dark:text-[#f97066]">

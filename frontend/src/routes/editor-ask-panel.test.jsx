@@ -124,6 +124,13 @@ describe('边看边问 box', () => {
         height = 1600;
         act(() => answers[0].onText('又写了一大段'));
         expect(list.scrollTop).toBe(100);
+        // A button says the answer goes on below and takes the reader back.
+        fireEvent.click(screen.getByTestId('ask-to-bottom'));
+        expect(list.scrollTop).toBe(1600);
+        expect(screen.queryByTestId('ask-to-bottom')).toBeNull();
+        list.scrollTop = 100;
+        fireEvent.scroll(list);
+        expect(screen.getByTestId('ask-to-bottom').textContent).toContain('下面在继续写');
         await act(async () => answers[0].finish('开头又写了一大段'));
         await screen.findByTestId('ask-send');
         expect(list.scrollTop).toBe(100);
