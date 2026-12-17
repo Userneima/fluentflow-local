@@ -1535,17 +1535,22 @@ def list_model_calls(
     return [{**dict(row), "ok": bool(row["ok"])} for row in rows]
 
 
-def latest_model_used(provider: str, billing: str, step: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> str:
-    """The model id the last answered call of ``step`` through this provider
-    and billing reported using ('' for none): what Settings names as the model
-    that wrote the last note, since the subscription asks for an alias
-    (``opus``) and only the answer says which model that was."""
+def latest_note_model(channel: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> str:
+    """The model that wrote the most recently finished note on this channel
+    (``result.visual_note``), '' for none: what Settings names, since the
+    subscription asks for an alias (``opus``) and only a written note says
+    which model that was. A note that failed after the model answered does
+    not count."""
     ensure_job_db(db_path)
     with sqlite_connection(Path(db_path)) as conn:
         row = conn.execute(
-            "SELECT model FROM model_calls WHERE provider = ? AND billing = ? AND step = ? AND ok = 1"
-            " ORDER BY id DESC LIMIT 1",
-            (provider, billing, step),
+            "SELECT json_extract(result_json, '$.visual_note.model') FROM jobs"
+            " WHERE json_valid(result_json)"
+            " AND json_extract(result_json, '$.visual_note.channel') = ?"
+            " AND json_extract(result_json, '$.visual_note.status') = 'completed'"
+            " AND json_extract(result_json, '$.visual_note.model') <> ''"
+            " ORDER BY updated_at DESC LIMIT 1",
+            (channel,),
         ).fetchone()
     return str(row[0]) if row and row[0] else ""
 

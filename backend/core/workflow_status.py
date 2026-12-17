@@ -28,7 +28,7 @@ import time
 from typing import Any, Mapping
 
 from backend.core import claude_code_note, cut_judge, device_profile, local_intake_flow, visual_note_channel
-from backend.core import job_store, model_usage, task_steps, text_providers
+from backend.core import job_store, model_usage, text_providers
 from backend.core.lark_cli_exporter import lark_cli_ready
 from backend.core.local_config import get_preference, load_project_env, normalize_cookie_browser, resolve_secret
 from backend.core.local_entry_guards import local_ai_kwargs
@@ -78,12 +78,11 @@ def _model_name(model_id: str) -> str:
 
 
 def _last_note_model(channel_name: str) -> str:
-    """Which Claude wrote the last note on this channel. The subscription asks
-    for the newest Opus by alias, so the model is known only once a note has
-    been written (owner, 2026-12-17: he wants to see which model it is)."""
-    billing = model_usage.SUBSCRIPTION if channel_name == visual_note_channel.CHANNEL_SUBSCRIPTION else model_usage.KEY
+    """Which Claude wrote the last finished note on this channel. The
+    subscription asks for the newest Opus by alias, so the model is known only
+    once a note has been written (owner, 2026-12-17: he wants to see it)."""
     try:
-        return _model_name(job_store.latest_model_used(model_usage.ANTHROPIC, billing, task_steps.NOTE))
+        return _model_name(job_store.latest_note_model(channel_name))
     except Exception:  # noqa: BLE001 - the line reads fine without the model
         return ""
 
