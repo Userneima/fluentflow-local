@@ -621,3 +621,11 @@ def test_an_answer_that_starts_with_the_lookup_word_is_an_answer():
     assert note_question_long.parse_lookup("查原文可以核实这一点 [1:02:03]。") is None
     assert note_question_long.parse_lookup("查原文\n这一段讲的是重排") is None
     assert note_question_long.parse_lookup("查原文：\n搜 重排") == ([], ["重排"])
+
+
+def test_a_lookup_line_longer_than_its_share_still_comes():
+    # Push review, 2026-12-17: a 21,000-character line found by one of two
+    # words was reported as not found.
+    lines = [(0.0, "甲" * 21_000)]
+    found = note_question_long.look_up(lines, [], ["甲", "乙"], note_question.clock)
+    assert found.startswith("[00:00] 甲") and "搜 甲 的原话太多" in found

@@ -212,17 +212,21 @@ def look_up(lines: list[Line], ranges: list[tuple[float, float]], words: list[st
         [index for index, (_, text) in enumerate(lines) if word.lower() in text.lower()] for word in words
     ]
     share = MAX_LOOKUP_CHARS // max(1, len(wanted))
-    chosen: set[int] = set()
+    chosen: dict[int, str] = {}
     cut: list[str] = []
     for asked, found in zip([f"时间 {stamp(a)}-{stamp(b)}" for a, b in ranges] + [f"搜 {w}" for w in words], wanted):
         size = 0
-        for index in found:
-            size += len(lines[index][1]) + 12
+        for place, index in enumerate(found):
+            line = lines[index][1]
+            size += len(line) + 12
             if size > share:
                 cut.append(asked)
+                if place == 0:
+                    # A single line longer than the share still comes, cut to it.
+                    chosen.setdefault(index, line[:share])
                 break
-            chosen.add(index)
-    text = _transcript([lines[index] for index in sorted(chosen)], stamp)
+            chosen[index] = line
+    text = _transcript([(lines[index][0], chosen[index]) for index in sorted(chosen)], stamp)
     if cut and text:
         text += f"\n（{'、'.join(cut)} 的原话太多，只给了前面一部分）"
     return text
