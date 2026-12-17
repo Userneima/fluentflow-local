@@ -217,6 +217,25 @@ def test_lan_mode_another_device_cannot_read_tasks_without_the_token(monkeypatch
         assert "菜单 → Agent 接入" in r.json()["detail"], path
 
 
+def test_every_route_of_the_service_needs_the_token_from_another_device():
+    """Requirement (2026-10-09): only what loads the page is open to another
+    device. A route whose first path segment is not listed in
+    LOCAL_API_PREFIXES is treated as a page address and served without the
+    token (2026-12-17: /preferences, /note-style, /study-topics,
+    /model-usage, /models, /local and /obsidian were)."""
+    from fastapi.routing import APIRoute
+
+    from backend.core.local_http_boundary import _OPEN_PATHS, LOCAL_API_PREFIXES
+
+    open_to_lan = sorted(
+        route.path for route in create_local_app().routes
+        if isinstance(route, APIRoute) and route.path not in _OPEN_PATHS
+        and not route.path.startswith(("/agent/v1/", "/{"))
+        and route.path.lstrip("/").split("/", 1)[0] not in LOCAL_API_PREFIXES
+    )
+    assert open_to_lan == []
+
+
 def test_lan_mode_another_device_reads_with_the_token(monkeypatch):
     monkeypatch.setenv("FLUENTFLOW_ALLOW_NON_LOOPBACK", "1")
     monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "lan-secret")
