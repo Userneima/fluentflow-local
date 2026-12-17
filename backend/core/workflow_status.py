@@ -23,11 +23,12 @@ Every sentence comes in Chinese and English: ``{"zh": ..., "en": ...}``.
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any, Mapping
 
 from backend.core import claude_code_note, cut_judge, device_profile, local_intake_flow, visual_note_channel
-from backend.core import model_usage, text_providers
+from backend.core import job_store, model_usage, task_steps, text_providers
 from backend.core.lark_cli_exporter import lark_cli_ready
 from backend.core.local_config import get_preference, load_project_env, normalize_cookie_browser, resolve_secret
 from backend.core.local_entry_guards import local_ai_kwargs
@@ -68,6 +69,23 @@ def _claude_who(channel_name: str) -> tuple[str, str]:
     if channel_name == visual_note_channel.CHANNEL_SUBSCRIPTION:
         return "Claude（本机已登录的订阅）", "Claude (the subscription signed in on this machine)"
     return "Claude（你的 Anthropic API Key）", "Claude (your Anthropic API key)"
+
+
+def _model_name(model_id: str) -> str:
+    """``claude-opus-5-5`` as people say it, ``Opus 5.5``; any other id as is."""
+    found = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?", model_id)
+    return f"{found[1].capitalize()} {found[2]}.{found[3]}" if found else model_id
+
+
+def _last_note_model(channel_name: str) -> str:
+    """Which Claude wrote the last note on this channel. The subscription asks
+    for the newest Opus by alias, so the model is known only once a note has
+    been written (owner, 2026-12-17: he wants to see which model it is)."""
+    billing = model_usage.SUBSCRIPTION if channel_name == visual_note_channel.CHANNEL_SUBSCRIPTION else model_usage.KEY
+    try:
+        return _model_name(job_store.latest_model_used(model_usage.ANTHROPIC, billing, task_steps.NOTE))
+    except Exception:  # noqa: BLE001 - the line reads fine without the model
+        return ""
 
 
 def _download_login() -> str:
@@ -202,6 +220,9 @@ def _notes(choices: Mapping[str, Any], for_agent: bool, attention: list[dict[str
         writer = "claude"
         who_zh, who_en = _claude_who(channel.name)
         summary = _t(f"{who_zh}结合画面写，照你的笔记风格。", f"{who_en} writes from the frames, in your note style.")
+        last = _last_note_model(channel.name)
+        if last:
+            summary = _t(f"{summary['zh']}上一份笔记用的是 {last}。", f"{summary['en']} The last note used {last}.")
     elif kwargs.get("api_key"):
         writer = "text_model"
         label = _provider_label(provider)

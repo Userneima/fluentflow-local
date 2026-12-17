@@ -1535,6 +1535,21 @@ def list_model_calls(
     return [{**dict(row), "ok": bool(row["ok"])} for row in rows]
 
 
+def latest_model_used(provider: str, billing: str, step: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> str:
+    """The model id the last answered call of ``step`` through this provider
+    and billing reported using ('' for none): what Settings names as the model
+    that wrote the last note, since the subscription asks for an alias
+    (``opus``) and only the answer says which model that was."""
+    ensure_job_db(db_path)
+    with sqlite_connection(Path(db_path)) as conn:
+        row = conn.execute(
+            "SELECT model FROM model_calls WHERE provider = ? AND billing = ? AND step = ? AND ok = 1"
+            " ORDER BY id DESC LIMIT 1",
+            (provider, billing, step),
+        ).fetchone()
+    return str(row[0]) if row and row[0] else ""
+
+
 def insert_model_answer(
     task_id: str, step: str, request_key: str, answer: str, *, db_path: Path | str = DEFAULT_DB_PATH,
 ) -> None:

@@ -36,6 +36,7 @@ def no_models(monkeypatch):
     monkeypatch.setattr(ws, "load_project_env", lambda: None)
     monkeypatch.setattr(ws, "_lark_cli_ready", lambda: True)
     monkeypatch.setattr(ws, "get_preference", lambda name: None)
+    monkeypatch.setattr(ws, "_last_note_model", lambda channel: "")
     for name in ("YT_DLP_COOKIES_FROM_BROWSER", "YT_DLP_COOKIES_FILE", "FLUENTFLOW_LOCAL_CUT_FIRST", "FLUENTFLOW_SURVEY_FIRST"):
         monkeypatch.delenv(name, raising=False)
 
@@ -80,6 +81,28 @@ def test_claude_writes_the_note_when_its_channel_works(no_models, monkeypatch):
     # Settings marks the Anthropic key unused on the subscription by this value.
     assert (_step(overview, "notes")["writer"], _step(overview, "notes")["claude_channel"]) == ("claude", "subscription")
     assert overview["attention"] == []
+
+
+def test_the_note_line_names_the_model_that_wrote_the_last_note(no_models, monkeypatch, tmp_path):
+    """The subscription asks for the newest Opus by alias; the model the last
+    note's call reported is what the line names (owner, 2026-12-17)."""
+    from backend.core import job_store, model_usage
+
+    db = tmp_path / "jobs.sqlite3"
+    job_store.insert_model_call(db_path=db, provider="anthropic", model="claude-opus-5-5", billing="subscription",
+                                step="note", ok=True)
+    job_store.insert_model_call(db_path=db, provider="anthropic", model="claude-sonnet-5-5", billing="subscription",
+                                step=None, ok=True)
+    assert job_store.latest_model_used(model_usage.ANTHROPIC, model_usage.SUBSCRIPTION, "note", db_path=db) == "claude-opus-5-5"
+    assert ws._model_name("claude-opus-5-5") == "Opus 5.5"
+
+    monkeypatch.setattr(ws, "_last_note_model", lambda channel: "Opus 5.5")
+    monkeypatch.setattr(visual_note_channel, "resolve_channel", lambda *a, **k: _channel(visual_note_channel.CHANNEL_SUBSCRIPTION, True))
+    monkeypatch.setattr(local_intake_flow, "auto_note_enabled", lambda: True)
+    monkeypatch.setattr(claude_code_note, "cli_available", lambda: True)
+    monkeypatch.setattr(claude_code_note, "login_state", lambda **k: True)
+    summary = _step(ws.workflow_status({}), "notes")["summary"]["zh"]
+    assert summary == "Claude（本机已登录的订阅）结合画面写，照你的笔记风格。上一份笔记用的是 Opus 5.5。"
 
 
 def test_an_expired_claude_login_is_put_first(no_models, monkeypatch):
