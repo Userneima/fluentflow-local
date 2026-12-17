@@ -10,6 +10,7 @@
 //     start again by itself.
 //   - A required component missing: the page says what to install and the
 //     video and audio entries cannot be started; subtitle files still can.
+//     只下载视频 stays open when only the transcription engine is missing.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
@@ -29,6 +30,7 @@ const getWorkflowStatus = vi.fn(async () => ({
     steps: [],
     attention: [
         ...missing.map((name) => ({id: `missing-${name}`, target: 'transcription', action: 'none', blocks_submit: true,
+            blocks_download: name === 'ffmpeg',
             text: {zh: `还处理不了录像：未找到 ${name}：请先安装（macOS 执行 brew install ffmpeg）。`, en: ''}})),
         ...(model === 'ready' ? [] : [{
             id: 'speech-model', target: 'transcription', state: model,
@@ -137,5 +139,13 @@ describe('what the start page says a new install still lacks', () => {
         mount('/media-text?mode=subtitle');
         expect(await screen.findByText(/brew install ffmpeg/)).toBeTruthy();
         expect(screen.getByRole('button', {name: /选择字幕文件/}).disabled).toBe(false);
+    });
+
+    it('keeps 只下载视频 open when only the transcription engine is missing', async () => {
+        missing = ['faster-whisper'];
+        mount();
+        expect(await screen.findByText(/faster-whisper/)).toBeTruthy();
+        expect(screen.getByTestId('submit-video-link').disabled).toBe(true);
+        expect(screen.getByTestId('download-video-link').disabled).toBe(false);
     });
 });

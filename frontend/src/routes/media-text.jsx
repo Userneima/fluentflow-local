@@ -167,9 +167,12 @@ const MediaText = () => {
     // component, or the transcription model (lib/workflowStatus.js).
     const [setupAttention, setSetupAttention] = useState([]);
     const [workflowRead, setWorkflowRead] = useState(0);
+    // Read at once (what the install lacks does not wait for the keys), again
+    // when the keys change, and five seconds after a failed read.
     useEffect(() => {
-        if (credentialStatus === null || !getWorkflowStatus) return undefined;
+        if (!getWorkflowStatus) return undefined;
         let active = true;
+        let retry = null;
         getWorkflowStatus(workflowChoicesFrom(loadSettings()))
             .then((overview) => {
                 if (!active) return;
@@ -177,12 +180,14 @@ const MediaText = () => {
                 setNoteAttention(attention.filter((item) => NOTE_ATTENTION_IDS.includes(item.id)));
                 setSetupAttention(attention.filter(isSetupAttention));
             })
-            .catch(() => {});
-        return () => { active = false; };
+            .catch(() => { if (active) retry = setTimeout(() => setWorkflowRead((n) => n + 1), 5000); });
+        return () => { active = false; if (retry) clearTimeout(retry); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [credentialStatus, getWorkflowStatus, workflowRead]);
     const speechModel = setupAttention.find((item) => item.id === 'speech-model');
     const setupBlocked = setupAttention.some((item) => item.blocks_submit);
+    // 只下载视频 needs ffmpeg and the data folder, not the transcription engine.
+    const downloadBlocked = setupAttention.some((item) => item.blocks_download);
     // A missing model starts downloading as soon as the page sees it, as the
     // installer would have; a failed one waits for the button. Read again
     // every few seconds while it downloads, so the line follows it.
@@ -964,7 +969,7 @@ const MediaText = () => {
                             {mode === 'media' && sourceMode === 'link' && (
                                 // Only the video file, into the same output folder:
                                 // for a clip or a sound, when no note is wanted.
-                                <button type="button" onClick={() => handleVideoLinkSubmit({downloadOnly: true})} disabled={submitting || backendDown || setupBlocked} data-testid="download-video-link" className={button('secondary', 'lg')}>
+                                <button type="button" onClick={() => handleVideoLinkSubmit({downloadOnly: true})} disabled={submitting || backendDown || downloadBlocked} data-testid="download-video-link" className={button('secondary', 'lg')}>
                                     <SvgIcon name="download" className="size-4"/>
                                     {lang === 'zh' ? '只下载视频' : 'Download only'}
                                 </button>

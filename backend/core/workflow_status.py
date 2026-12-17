@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import time
 from typing import Any, Mapping
 
@@ -173,20 +174,28 @@ def _cutting(for_agent: bool) -> dict[str, Any]:
 # (`blocks_submit`) and says what to install. A `which` and an import lookup
 # each, plus a write probe in the data folder; Settings reads this list every
 # few seconds, so the answer is reused for a minute, as the lark-cli one is.
+# One reader at a time: the data-folder check writes and deletes one probe
+# file, and two requests running it together would see each other's delete as
+# an unwritable folder, then keep that answer for the minute.
 _READINESS_TTL = 60.0
 _readiness_cache: tuple[float, list[Any]] | None = None
+_readiness_lock = threading.Lock()
+# Missing these stops a download as well (it is merged and saved with them);
+# the rest only stop transcription, so 只下载视频 stays open.
+_DOWNLOAD_NEEDS = frozenset({"ffmpeg", "ffprobe", "data-dir"})
 
 
 def _missing_components() -> list[Any]:
     global _readiness_cache
-    now = time.monotonic()
-    if _readiness_cache is None or now - _readiness_cache[0] > _READINESS_TTL:
-        try:
-            failed = local_readiness.failed_required_checks(local_readiness.run_readiness_checks())
-        except Exception:  # noqa: BLE001 - a status line never fails the status
-            failed = []
-        _readiness_cache = (now, failed)
-    return _readiness_cache[1]
+    with _readiness_lock:
+        now = time.monotonic()
+        if _readiness_cache is None or now - _readiness_cache[0] > _READINESS_TTL:
+            try:
+                failed = local_readiness.failed_required_checks(local_readiness.run_readiness_checks())
+            except Exception:  # noqa: BLE001 - a status line never fails the status
+                failed = []
+            _readiness_cache = (now, failed)
+        return _readiness_cache[1]
 
 
 def _speech_model(attention: list[dict[str, Any]]) -> bool:
@@ -230,7 +239,7 @@ def _transcription(choices: Mapping[str, Any], attention: list[dict[str, Any]]) 
         if check.name == "ffprobe" and "ffmpeg" in names:
             continue  # installed with ffmpeg; one line says both
         attention.append({"id": f"missing-{check.name}", "target": "transcription", "action": "none",
-                          "blocks_submit": True,
+                          "blocks_submit": True, "blocks_download": check.name in _DOWNLOAD_NEEDS,
                           "text": _t(f"还处理不了录像：{check.detail}",
                                      f"Recordings cannot be processed yet: {check.name} is missing or broken. {check.detail}")})
     model_ready = _speech_model(attention)

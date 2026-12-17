@@ -63,19 +63,25 @@ def start() -> dict[str, Any]:
     from backend.core import local_stt_assets
 
     plan = local_stt_assets.planned_model()
+    if local_stt_assets.is_downloaded(plan):
+        return status()
+    # Checked and marked under one hold, so two pages opening together start
+    # one download.
     with _lock:
         busy = _state.get(plan.repo_id) == "downloading"
-    if not busy and not local_stt_assets.is_downloaded(plan):
-        def run() -> None:
-            try:
-                fetch(plan)
-            except Exception as exc:  # noqa: BLE001 - recorded for the page by fetch
-                logger.warning("转录模型下载没有成功：%s", exc)
-
-        with _lock:
+        if not busy:
             _state[plan.repo_id] = "downloading"
             _errors.pop(plan.repo_id, None)
-        threading.Thread(target=run, name="speech-model-download", daemon=True).start()
+    if busy:
+        return status()
+
+    def run() -> None:
+        try:
+            fetch(plan)
+        except Exception as exc:  # noqa: BLE001 - recorded for the page by fetch
+            logger.warning("转录模型下载没有成功：%s", exc)
+
+    threading.Thread(target=run, name="speech-model-download", daemon=True).start()
     return status()
 
 

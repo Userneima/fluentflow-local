@@ -260,3 +260,35 @@ def test_a_missing_required_component_blocks_submitting(no_models, monkeypatch):
     assert item["blocks_submit"] is True
     assert "brew install ffmpeg" in item["text"]["zh"]
     assert _step(overview, "transcription")["level"] == "attention"
+
+
+def test_a_missing_engine_leaves_the_download_open(no_models, monkeypatch):
+    from backend.core.local_readiness import ReadinessCheck
+
+    engine = ReadinessCheck(name="faster-whisper", ok=False, required=True, detail="未安装 faster-whisper。")
+    monkeypatch.setattr(ws, "_missing_components", lambda: [engine])
+    item = next(item for item in ws.workflow_status()["attention"] if item["id"] == "missing-faster-whisper")
+    assert item["blocks_submit"] is True and item["blocks_download"] is False
+
+
+def test_readers_at_the_same_time_run_the_readiness_check_once(monkeypatch):
+    """The data-folder probe is one file; two checks at once delete each
+    other's and call a writable folder unwritable."""
+    import threading
+    import time as clock
+
+    runs = []
+
+    def slow_checks():
+        runs.append(1)
+        clock.sleep(0.2)
+        return []
+
+    monkeypatch.setattr(ws, "_readiness_cache", None)
+    monkeypatch.setattr(ws.local_readiness, "run_readiness_checks", slow_checks)
+    readers = [threading.Thread(target=ws._missing_components) for _ in range(2)]
+    for reader in readers:
+        reader.start()
+    for reader in readers:
+        reader.join(5)
+    assert runs == [1]

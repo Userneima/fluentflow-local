@@ -13,7 +13,8 @@ export const NOTE_ATTENTION_IDS = ['claude-login', 'no-writer'];
 
 // What the service says stands between a new install and its first recording:
 // a required component missing (`blocks_submit`: the start page holds video
-// and audio back until it is installed) and the transcription model not yet
+// and audio back until it is installed; `blocks_download` also holds back
+// 只下载视频) and the transcription model not yet
 // on disk (`state`: missing, downloading or failed; never blocking, a
 // recording submitted meanwhile waits for it).
 export const isSetupAttention = (item) => item?.id === 'speech-model' || !!item?.blocks_submit;

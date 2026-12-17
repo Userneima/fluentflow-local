@@ -97,3 +97,32 @@ def test_the_page_starts_it_through_the_service(monkeypatch):
     assert response.status_code == 200
     assert response.json()["downloading"] is True
     assert started == [1]
+
+
+def test_two_pages_starting_together_start_one_download(monkeypatch):
+    calls = []
+    gate = threading.Event()
+    monkeypatch.setattr(local_stt_assets, "is_downloaded", lambda plan: False)
+
+    def ensure(plan):
+        calls.append(plan.repo_id)
+        gate.wait(5)
+        return Path("/model.bin")
+
+    monkeypatch.setattr(local_stt_assets, "ensure_downloaded", ensure)
+    barrier = threading.Barrier(4)
+
+    def page():
+        barrier.wait(5)
+        smd.start()
+
+    pages = [threading.Thread(target=page) for _ in range(4)]
+    for thread in pages:
+        thread.start()
+    for thread in pages:
+        thread.join(5)
+    gate.set()
+    for thread in threading.enumerate():
+        if thread.name == "speech-model-download":
+            thread.join(5)
+    assert calls == [PLAN.repo_id]
