@@ -13,6 +13,7 @@ import {
     FEISHU_APP_KEYS,
     FeishuAppCredentialRows,
     LarkExportRouteRow,
+    ObsidianVaultRow,
     LarkFolderRow,
     NoteAlignRow,
     PyannoteTokenRow,
@@ -213,6 +214,7 @@ const Settings = () => {
                     <AutoExportRow state={state}/>
                     <LarkExportRouteRow state={state}/>
                     {showFeishuAppRows && <LarkFolderRow state={state}/>}
+                    <ObsidianVaultRow/>
                 </div>
             ))}
 

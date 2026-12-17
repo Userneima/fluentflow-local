@@ -39,6 +39,7 @@ const CLAUDE_AT_WORK = {writer: 'claude', claudeChannel: 'subscription', judge: 
 let workflow = workflowFrom();
 let workflowStatus = async () => workflow;
 const getWorkflowStatus = vi.fn((choices) => workflowStatus(choices));
+const listObsidianVaults = vi.fn(async () => ({vaults: [], chosen: ''}));
 const savePreferences = vi.fn(async (patch) => ({...servicePreferences, ...patch}));
 
 vi.mock('../app/AppContext.jsx', () => ({
@@ -67,6 +68,7 @@ vi.mock('../app/shared.jsx', async () => {
             checkVideoCookies: async () => ({ok: true}),
             getPreferences: async () => servicePreferences,
             savePreferences,
+            listObsidianVaults,
             noteStyle,
             getProviderModels,
         }),
@@ -538,6 +540,22 @@ describe('local settings page', () => {
         fireEvent.click(screen.getByRole('option', {name: 'set.larkRouteOpenapi'}));
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({lark_export_route: 'openapi'}));
         expect(stored).toMatchObject({larkExportRoute: 'openapi', larkViaCli: false});
+    });
+
+    // Requirement (2026-12-17): with several Obsidian vaults the note page asks
+    // on the first export; the vault can also be chosen or changed here.
+    it('saves the Obsidian vault picked here to the service', async () => {
+        listObsidianVaults.mockResolvedValueOnce({
+            vaults: [{path: '/v/a', name: '库甲'}, {path: '/v/b', name: '库乙'}],
+            chosen: '',
+        });
+        render(<Settings/>);
+        open('outputs');
+        const row = await screen.findByTestId('obsidian-vault-row');
+        await waitFor(() => expect(row.textContent).toContain('导出时再选'));
+        fireEvent.click(screen.getByText('导出时再选').closest('button'));
+        fireEvent.click(screen.getByRole('option', {name: '库乙'}));
+        await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({obsidian_vault: '/v/b'}));
     });
 
     it('saves the Feishu folder to the service when the field is left', async () => {

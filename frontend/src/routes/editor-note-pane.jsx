@@ -1,5 +1,5 @@
 // The editor's note pane, moved out of editor.jsx: its title and save state,
-// the note-follow switch and screenshots toggle, the note editor (or its
+// the note-follow switch, screenshots toggle and 导出 menu (editor-export.jsx), the note editor (or its
 // loading line), and when there is no note, why and the 写笔记 button. The
 // state it shows is held by the page: editor-note-draft.js (the working copy),
 // editor-playback.js (noteFollow) and editor-note-regenerate.js.
@@ -10,6 +10,7 @@ import NoteWritingProgress from '../components/NoteWritingProgress.jsx';
 import NoteEditor from '../components/NoteEditor.jsx';
 import AgentNotePrompt from '../components/AgentNotePrompt.jsx';
 import NoteExplanation from '../components/NoteExplanation.jsx';
+import NoteExportMenu from './editor-export.jsx';
 import {FeatureHint} from '../components/FeatureHint.jsx';
 import {API_BASE} from '../app/shared.jsx';
 import {notePendingSentence} from '../lib/noteWriter.js';
@@ -63,6 +64,8 @@ const NotePane = ({
     noteWriter,
     resultJobOptions,
     setResumeWatch,
+    noteTitle,
+    showToast,
 }) => {
     const {
         summary,
@@ -148,6 +151,9 @@ const NotePane = ({
                         </button>
                     )}
                     {summary && <NoteExplanation result={result} lang={lang}/>}
+                    {hasEditableSummary && noteReady && (
+                        <NoteExportMenu lang={lang} result={result} title={noteTitle} saving={noteDraft.summaryUnsaved} showToast={showToast}/>
+                    )}
                 </div>
             </div>
             {hasEditableSummary && !noteReady ? (

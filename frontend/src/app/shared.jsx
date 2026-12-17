@@ -422,6 +422,25 @@ const createApi = () => {
         if(!r.ok) throw apiError(data, r.status);
         return data;
     };
+    // The Obsidian vaults this machine has and the one chosen (GET /obsidian/vaults).
+    const listObsidianVaults = async () => {
+        const r = await apiFetch(`${API_BASE}/obsidian/vaults`);
+        const data = await r.json().catch(()=>({}));
+        if(!r.ok) throw apiError(data, r.status);
+        return data;
+    };
+    // Write the task's note into an Obsidian vault; a vault named here is remembered.
+    // Refused with payload.detail.code choose_vault (and .vaults) when it has to be picked.
+    const exportObsidian = async (taskId, vault) => {
+        const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/export-obsidian`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(vault ? {vault} : {}),
+        });
+        const data = await r.json().catch(()=>({}));
+        if(!r.ok) throw apiError(data, r.status);
+        return data;
+    };
     // Yes to the review note 学完了 offered (review_note_offer); answers the task row.
     const writeReviewNote = async (taskId) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/review-note`, {
@@ -853,7 +872,7 @@ const createApi = () => {
         return r.ok && data?.providers ? data.providers : {};
     };
     const checkHealth = async () => { try{ const r = await apiFetch(`${API_BASE}/health`); return r.ok ? await r.json() : false;}catch(_){return false;} };
-    return {processVideoSSE, enqueueProcessFiles, linkWriter, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, askAboutRecording, listAskTurns, forgetAskTurns, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, startSpeechModelDownload, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
+    return {processVideoSSE, enqueueProcessFiles, linkWriter, createVideoSourceJob, checkVideoCookies, subscribeJobEvents, summarizeTranscriptFile, recordEvent, getJob, cancelJob, cancelJobRecord, getJobActivity, getNoteProgress, stopJobStep, resumeJob, pinJob, markStudied, writeReviewNote, listObsidianVaults, exportObsidian, askAboutRecording, listAskTurns, forgetAskTurns, markChatUse, updateRecord, markProblemDismissed, deleteJob, retryJob, getJobs, getInterruptedJobs, acknowledgeInterruptedJobs, fetchJobSourceFile, fetchJobArtifactFile, downloadJobMedia, downloadJobArtifact, startJobDebreath, startJobVisualNote, getVisualNoteAvailability, openOutputFolder, chooseLocalMedia, chooseLocalFolder, locateDroppedFile, processLocalPaths, processLocalFolder, saveTranscriptEdit, saveSummaryEdit, translateJobSegments, getCredentialsStatus, saveCredentials, checkCredential, getSpeakerDiarizationStatus, getWorkflowStatus, startSpeechModelDownload, getTextModelInUse, getPreferences, savePreferences, noteStyle, getProviderModels, getModelDefaults, checkHealth};
 };
 
 export const useSettings = () => {

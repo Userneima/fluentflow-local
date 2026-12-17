@@ -309,6 +309,15 @@ FluentFlow 这边存的是同一份笔记）。飞书那篇被删了或打不开
 以及下一步怎么做。AI 工具通过 MCP `export_result` 导出时，同样按这里选的路线和文件夹（偏好
 `lark_export_route`、`lark_folder_token`），导出后的链接也会出现在编辑器里。
 
+## 导出到 Obsidian 和 Notion
+
+编辑器笔记栏的「导出」菜单里有 Obsidian 和 Notion，不用填 Key，也不用改文件。
+
+- **Obsidian**：笔记写进你的 Obsidian 库里的 `FluentFlow/<标题>.md`，截图放在 `FluentFlow/附件/` 下，开头的属性里有来源链接、时长、日期和回到 FluentFlow 的链接；写完直接在 Obsidian 里打开这篇。库从 Obsidian 自己的库列表里找：只有一个库就用它；有几个时第一次导出会让你选一次，之后都用它，在「设置 → 产出和同步 → Obsidian 库」里可以换。再导出一次更新同一篇；你在库里改过那篇，改过的版本先存进任务的产物文件夹，不会丢。
+- **Notion**：点了会复制一句话，粘贴给你的 agent（Claude Code、Codex 等，要它连着 Notion）。它用自己的 Notion 连接把笔记和截图建成一页（没说放哪就建成你的私人页面），再把页面链接记回任务；之后菜单里多一项「打开 Notion 页面」，再导出一次更新那一页。也可以直接对 agent 说「把这篇笔记导出到 Notion」。
+
+两边都不插段落时间点（和 md、飞书那份一样）；回到 FluentFlow 看视频用笔记里那条任务链接。
+
 ## 让 Claude Code、Codex 等 AI 工具调用它
 
 笔记章节要和视频时间对齐时，直接让当前 agent 做：在 Codex 里就由 Codex 读笔记和带时间的转录稿、

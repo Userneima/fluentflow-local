@@ -106,6 +106,7 @@ from backend.routers.local_jobs import router as jobs_router
 from backend.routers.local_note_regen import router as note_regen_router
 from backend.routers.local_note_style import router as note_style_router
 from backend.routers.local_note_question import router as note_question_router
+from backend.routers.local_note_export import router as note_export_router
 from backend.core.task_submission import retry_task
 from backend.routers.local_processing import router as processing_router
 from backend.routers.local_spa import create_local_spa_router
@@ -129,6 +130,7 @@ LOCAL_API_ROUTERS = (
     note_style_router,
     note_question_router,
     feishu_export_router,
+    note_export_router,
     agent_router,
 )
 

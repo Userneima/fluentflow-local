@@ -11,7 +11,7 @@
 // for a note, a carried-on task or a Feishu export editor-note-polling.js,
 // transcribing again editor-retranscribe.js, the floating 边看边问 box
 // editor-ask-panel.jsx and its 「问这段」 over the transcript
-// editor-ask-bubble.jsx. The hooks are called below in the
+// editor-ask-bubble.jsx, the note pane's 导出 menu editor-export.jsx. The hooks are called below in the
 // order their effects must run; keep that order when adding one.
 import {useState, useRef, useMemo} from 'react';
 import {Link} from 'react-router-dom';
@@ -452,6 +452,8 @@ const Editor = () => {
                                 noteWriter={noteWriter}
                                 resultJobOptions={resultJobOptions}
                                 setResumeWatch={setResumeWatch}
+                                noteTitle={resultTitle}
+                                showToast={showToast}
                             />
                         </div>
                     </div>

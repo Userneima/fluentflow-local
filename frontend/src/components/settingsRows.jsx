@@ -759,3 +759,64 @@ export const PyannoteTokenRow = ({state, keyGroup}) => {
         </div>
     );
 };
+
+// Which Obsidian vault the editor's 导出 → Obsidian (and an agent's export)
+// writes into. Empty: the only vault, or the editor asks at the first export.
+// The vaults are the ones Obsidian itself lists (backend/core/obsidian_export.py).
+export const ObsidianVaultRow = () => {
+    const {lang} = useI18n();
+    const zh = lang === 'zh';
+    const {listObsidianVaults, savePreferences} = useApi();
+    const [listed, setListed] = useState(null);
+    const [chosen, setChosen] = useState('');
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        let active = true;
+        listObsidianVaults().then((data) => {
+            if (!active) return;
+            setListed(Array.isArray(data?.vaults) ? data.vaults : []);
+            setChosen(data?.chosen || '');
+        }).catch(() => active && setListed([]));
+        return () => { active = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const choose = async (value) => {
+        setFailed(false);
+        try {
+            const saved = await savePreferences({obsidian_vault: value || null});
+            setChosen(saved?.obsidian_vault || '');
+        } catch {
+            setFailed(true);
+        }
+    };
+    const vaults = listed || [];
+    const known = vaults.some((vault) => vault.path === chosen);
+    return (
+        <div data-testid="obsidian-vault-row" className={`flex items-start justify-between gap-3 ${cellBase}`}>
+            <span className="min-w-0">
+                <span className="block text-sm font-bold">{zh ? 'Obsidian 库' : 'Obsidian vault'}</span>
+                <span className="mt-1 block text-xs leading-relaxed text-on-surface-variant">
+                    {listed === null
+                        ? (zh ? '读取中…' : 'Loading…')
+                        : vaults.length === 0
+                            ? (zh ? '这台电脑上没找到 Obsidian 的库。' : 'No Obsidian vault on this computer.')
+                            : (zh ? '笔记页「导出」到 Obsidian 时写进这个库的 FluentFlow 文件夹。' : 'The note page\'s Export writes into this vault\'s FluentFlow folder.')}
+                </span>
+                {failed && <PrefSaveFailed/>}
+            </span>
+            {vaults.length > 0 && (
+                <SelectField
+                    label={zh ? 'Obsidian 库' : 'Obsidian vault'}
+                    value={known && vaults.length > 1 ? chosen : ''}
+                    size="lg"
+                    className="w-[168px] shrink-0"
+                    options={[
+                        {value: '', label: vaults.length === 1 ? vaults[0].name : (zh ? '导出时再选' : 'Ask when exporting')},
+                        ...(vaults.length > 1 ? vaults.map((vault) => ({value: vault.path, label: vault.name})) : []),
+                    ]}
+                    onChange={choose}
+                />
+            )}
+        </div>
+    );
+};

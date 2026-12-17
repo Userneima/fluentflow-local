@@ -112,6 +112,12 @@ def _inside(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
+def inside_copy(path: Path) -> bool:
+    """Whether ``path`` resolves inside the copy (an Obsidian vault an export
+    writes into, for one)."""
+    return _inside(Path(path).expanduser().resolve(), app_data_root().expanduser().resolve())
+
+
 def export_dir(asked: str | None) -> Path:
     """Where a PDF export on a test copy goes: the folder asked for, else the
     copy's own ``exports`` folder, either only when it resolves inside the

@@ -11,7 +11,7 @@
 //     no such button.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {useState} from 'react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 
@@ -353,7 +353,8 @@ describe('the slim header', () => {
             expect(document.body.textContent).not.toContain(gone);
         }
         expect(screen.queryByRole('button', {name: '更多操作'})).toBeNull();
-        expect(screen.queryByRole('button', {name: '导出'})).toBeNull();
+        // The Obsidian/Notion export menu sits on the note pane, not in this row.
+        expect(within(header).queryByRole('button', {name: '导出'})).toBeNull();
         expect(screen.queryByText('dl.summary')).toBeNull();
         expect(screen.getAllByRole('link', {name: '处理记录'})).toHaveLength(1);
         expect(screen.queryByTestId('editor-header-status')).toBeNull();

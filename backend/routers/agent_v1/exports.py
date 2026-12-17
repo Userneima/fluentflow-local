@@ -1,5 +1,6 @@
 """The agent route that exports a task's note (``POST /tasks/{task_id}/exports``):
-Feishu through lark-cli or the OpenAPI, and PDF."""
+Feishu through lark-cli or the OpenAPI, PDF, the user's Obsidian vault, and the
+Notion page the agent makes with its own Notion connection."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from backend.core.lark_exporter import export_markdown_to_lark
 from backend.core.local_config import get_preference, resolve_secret
 from backend.core.local_entry_guards import friendly_error
 from backend.core import note_prompt
-from backend.core import note_pdf, note_versions, test_copy
+from backend.core import note_pdf, note_versions, notion_export, obsidian_export, test_copy
 from backend.core.local_request_scope import require_local_agent_access
 from backend.core.note_title import resolve_lark_doc_title
 from backend.core.storage_paths import _artifact_storage_dir
@@ -57,8 +58,31 @@ async def export_agent_task(
         except note_pdf.NotePdfError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"ok": True, "target": "pdf", **exported}
+    if target == "obsidian":
+        try:
+            exported = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: obsidian_export.export(
+                    task_id, client_id=client_id, vault=payload.get("obsidian_vault"),
+                    page_url=common._page_url(request, task_id)),
+            )
+        except obsidian_export.ObsidianExportError as exc:
+            raise HTTPException(status_code=409, detail={
+                "code": exc.code, "message": str(exc), **exc.details}) from exc
+        return {"ok": True, "target": "obsidian", **exported}
+    if target == "notion":
+        try:
+            if str(payload.get("notion_url") or "").strip():
+                recorded = notion_export.record(task_id, str(payload["notion_url"]), client_id=client_id)
+                return {"ok": True, "target": "notion", **recorded}
+            packaged = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: notion_export.package(
+                    task_id, client_id=client_id, page_url=common._page_url(request, task_id)),
+            )
+        except notion_export.NotionExportError as exc:
+            raise HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)}) from exc
+        return {"ok": True, "target": "notion", **packaged}
     if target not in {"lark", "feishu"}:
-        raise HTTPException(status_code=400, detail="target is lark or pdf")
+        raise HTTPException(status_code=400, detail="target is lark, pdf, obsidian or notion")
 
     title = str(
         payload.get("title") or result.get("display_title") or job.get("source_filename") or task_id

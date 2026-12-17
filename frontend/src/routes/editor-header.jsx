@@ -15,6 +15,7 @@ import {isChatUseJob, isPinnedJob, studiedOf} from '../app/shared.jsx';
 import {DropdownMenu} from '../app/DropdownMenu.jsx';
 import {button, statusButton} from '../lib/ui.js';
 import {useConfirm} from '../components/ConfirmDialog.jsx';
+import {copyToClipboard} from '../lib/clipboard.js';
 
 export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
     // Pinned or not comes from the shared task list, which the records page
@@ -44,35 +45,6 @@ export const useTaskPin = ({activeTaskId, tasks, pinJob, ingestJobs}) => {
 // The short label beside an icon in the header. Below 1100px the bar has no
 // room for words, so only the icon stays (it keeps its hover title).
 const labelWidth = 'hidden min-[1100px]:inline';
-
-// Copy a link the way this page can: navigator.clipboard needs a secure
-// context, which http:// on another machine's address is not; there the old
-// textarea selection still works.
-const copyToClipboard = async (text) => {
-    if (navigator.clipboard?.writeText) {
-        try {
-            await navigator.clipboard.writeText(text);
-            return true;
-        } catch (_) {
-            // Fall through to the textarea.
-        }
-    }
-    let area = null;
-    try {
-        area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        return document.execCommand('copy');
-    } catch (_) {
-        return false;
-    } finally {
-        area?.remove();
-    }
-};
 
 // A clip the user only wanted read in the conversation never asks about its
 // cut, so the header has no 「剪辑有 N 处需要你判断」 for it (the service still

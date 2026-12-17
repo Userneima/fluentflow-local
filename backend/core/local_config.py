@@ -245,9 +245,13 @@ def save_sensitive_settings(patch: dict[str, Any], path: Path | str | None = Non
 # ``export_to_lark`` (booleans) are the choices a task uses when it does not
 # name its own (decision 6.31): the page and an agent submitting the same
 # recording get the same result. See ``saved_choices``.
+#
+# ``obsidian_vault`` is the folder of the Obsidian vault notes are exported
+# into ("" = the only vault Obsidian knows, or ask); see ``obsidian_export``.
 LOCAL_PREFERENCE_FIELDS = {
     "video_cookies_browser", "lark_export_route", "lark_folder_token", "cpu_usage", "processing_preset",
     "ai_provider", "ai_model", "speaker_diarization", "export_to_lark", "align_note_sections", "youtube_auto_open",
+    "obsidian_vault",
 }
 # Binding checks the local CLI login first. The generic preferences and
 # agent settings endpoints cannot silently change where link notes go.
@@ -333,6 +337,14 @@ def _next_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[st
                 raise ValueError(f"不支持的服务商：{value}")
             if provider:
                 next_preferences[key] = provider
+            else:
+                next_preferences.pop(key, None)
+        elif key == "obsidian_vault":
+            folder = str(value).strip()
+            if folder and not Path(folder).expanduser().is_dir():
+                raise ValueError(f"找不到这个文件夹：{value}")
+            if folder:
+                next_preferences[key] = str(Path(folder).expanduser().resolve())
             else:
                 next_preferences.pop(key, None)
         elif key in ("lark_folder_token", "ai_model"):

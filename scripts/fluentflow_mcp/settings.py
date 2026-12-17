@@ -36,7 +36,8 @@ def get_settings(api_base: str | None = None, client_id: str | None = None) -> d
         "(empty = the provider's default), speaker_diarization true/false (说话人区分), export_to_lark "
         "true/false (处理完成后自动导出到飞书), align_note_sections true/false (笔记跟随播放：给笔记各节标出录像时间段；agent 写的笔记交付前要自己对上), video_cookies_browser (a browser name, empty = none), "
         "youtube_auto_open true/false (open the video in a browser for YouTube bot checks, off by default), "
-        "lark_export_route auto/local_cli/openapi (飞书导出路线), lark_folder_token (飞书文件夹链接). "
+        "lark_export_route auto/local_cli/openapi (飞书导出路线), lark_folder_token (飞书文件夹链接), obsidian_vault (the Obsidian vault folder notes are exported "
+        "into; empty = the only vault, or ask at the first export). "
         "This changes cost and results: before calling, say what you are about to change and why; after, "
         "read changed's from/to back to the user and say how to put the old value back."),
     input_schema={
@@ -57,6 +58,7 @@ def get_settings(api_base: str | None = None, client_id: str | None = None) -> d
                     "video_cookies_browser": {"type": "string"},
                     "lark_export_route": {"type": "string", "enum": ["auto", "local_cli", "openapi"]},
                     "lark_folder_token": {"type": "string"},
+                    "obsidian_vault": {"type": "string"},
                 },
                 "additionalProperties": False,
             },

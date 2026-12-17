@@ -1,0 +1,239 @@
+"""A finished note goes to the user's Obsidian vault with its screenshots, or
+to a Notion page the user's agent makes with its own Notion connection.
+
+What should hold (task card 2026-12-17-Notion和Obsidian导出):
+- Obsidian: written into the vault Obsidian itself lists, never a guess among
+  several; the screenshots open from the note; exporting again updates the
+  same file and keeps a version changed in the vault first.
+- Notion: no token; the agent gets a page in Notion's Markdown with every
+  screenshot as a file to upload, and the page it made is recorded on the task.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.core import job_store, notion_export, obsidian_export
+from backend.core.local_config import get_preference
+from backend.core.local_request_scope import LOCAL_OWNER_ID
+from backend.core.result_artifacts import artifact_target_path
+
+OWNER = {"X-Client-Id": LOCAL_OWNER_ID}
+
+
+def _task(note: str | None = None) -> str:
+    task_id = uuid.uuid4().hex
+    frame = artifact_target_path(task_id, "frames/note_0001.jpg")
+    frame.write_bytes(b"\xff\xd8\xff")
+    note = note if note is not None else (
+        "# 最小二乘法\n\n第一段。\n\n"
+        f"![公式](/jobs/{task_id}/artifacts/frame?file=note_0001.jpg)\n\n"
+        "## 二、推导\n\n见[[#二、推导|第二章]]。\n\n"
+        "> [!question] 为什么平方？\n> 因为可导。\n"
+    )
+    job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
+                         source_filename="lecture.mp4",
+                         metadata={"video_source_url": "https://example.com/v/1"},
+                         result={"task_id": task_id, "summary_markdown": note, "audio_duration_seconds": 754})
+    return task_id
+
+
+@pytest.fixture
+def obsidian_lists(monkeypatch, tmp_path):
+    """Obsidian's own list of vaults, as obsidian.json keeps it."""
+    def make(*names: str) -> list[Path]:
+        vaults = []
+        listed = {}
+        for n, name in enumerate(names):
+            vault = tmp_path / name
+            (vault / ".obsidian").mkdir(parents=True)
+            vaults.append(vault)
+            listed[f"id{n}"] = {"path": str(vault), "ts": 1000 + n}
+        config = tmp_path / "obsidian.json"
+        config.write_text(json.dumps({"vaults": listed}), encoding="utf-8")
+        monkeypatch.setenv(obsidian_export.CONFIG_ENV, str(config))
+        return vaults
+    return make
+
+
+def _app():
+    from backend.local_main import create_local_app
+
+    return create_local_app()
+
+
+# ── Obsidian ────────────────────────────────────────────────────────────────
+
+def test_the_only_vault_gets_the_note_and_its_screenshot(obsidian_lists):
+    (vault,) = obsidian_lists("学习")
+    task_id = _task()
+
+    done = obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, page_url="http://127.0.0.1:8000/editor?task=x")
+
+    md = Path(done["note_path"])
+    assert md.parent == vault / "FluentFlow" and md.name == "最小二乘法.md"
+    text = md.read_text(encoding="utf-8")
+    assert text.startswith("---\n") and f'fluentflow_task: "{task_id}"' in text
+    assert 'source: "https://example.com/v/1"' in text and 'duration: "12:34"' in text
+    assert "fluentflow: \"http://127.0.0.1:8000/editor?task=x\"" in text
+    # The screenshot is a file in the vault, linked from where the note sits.
+    link = f"附件/{task_id[:8]}/note_0001.jpg"
+    assert f"![公式]({link})" in text
+    assert (md.parent / link).is_file()
+    # Obsidian's own syntax stays as it is: it reads it.
+    assert "[[#二、推导|第二章]]" in text and "> [!question] 为什么平方？" in text
+    assert done["obsidian_uri"].startswith("obsidian://open?path=")
+
+
+def test_several_vaults_and_no_choice_asks_and_then_remembers(obsidian_lists):
+    work, study = obsidian_lists("项目文档", "学习")
+    task_id = _task()
+
+    with pytest.raises(obsidian_export.ObsidianExportError) as asked:
+        obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+    assert asked.value.code == "choose_vault"
+    assert [v["name"] for v in asked.value.details["vaults"]] == ["学习", "项目文档"], "most recently opened first"
+    assert not (work / "FluentFlow").exists() and not (study / "FluentFlow").exists()
+
+    obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(study))
+    assert get_preference("obsidian_vault") == str(study.resolve())
+    again = obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID)
+    assert Path(again["note_path"]).parent == study.resolve() / "FluentFlow"
+
+
+def test_a_folder_that_is_not_a_vault_is_refused(obsidian_lists, tmp_path):
+    obsidian_lists("学习", "工作")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(obsidian_export.ObsidianExportError) as refused:
+        obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID, vault=str(plain))
+    assert refused.value.code == "not_a_vault"
+
+
+def test_exporting_again_updates_the_same_file_and_keeps_an_edit_made_in_the_vault(obsidian_lists):
+    obsidian_lists("学习")
+    task_id = _task()
+    first = Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)["note_path"])
+    first.write_text(first.read_text(encoding="utf-8") + "\n我在 Obsidian 里加的一句。\n", encoding="utf-8")
+
+    job = job_store.get_job(task_id)
+    job_store.save_result_changes(task_id, job["result"], {
+        **job["result"], "summary_markdown": "# 最小二乘法（改了标题）\n\n新正文。\n"})
+    second = obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+
+    assert Path(second["note_path"]) == first, "a renamed note still updates its file"
+    assert "新正文" in first.read_text(encoding="utf-8")
+    kept = Path(second["kept_vault_version"])
+    assert "我在 Obsidian 里加的一句" in kept.read_text(encoding="utf-8")
+    assert "FluentFlow" not in kept.parts[-4:], "the kept version is not left in the vault"
+
+
+def test_a_note_of_another_task_with_the_same_title_is_not_written_over(obsidian_lists):
+    obsidian_lists("学习")
+    one = Path(obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID)["note_path"])
+    two = Path(obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID)["note_path"])
+    assert one != two and two.name == "最小二乘法-2.md" and one.is_file()
+
+
+def test_no_obsidian_on_the_machine_says_so(obsidian_lists):
+    obsidian_lists()
+    with pytest.raises(obsidian_export.ObsidianExportError) as refused:
+        obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID)
+    assert refused.value.code == "no_vault"
+
+
+def test_the_page_lists_vaults_and_exports(obsidian_lists):
+    work, study = obsidian_lists("项目文档", "学习")
+    task_id = _task()
+    client = TestClient(_app())
+
+    listed = client.get("/obsidian/vaults", headers=OWNER).json()
+    assert [v["name"] for v in listed["vaults"]] == ["学习", "项目文档"] and listed["chosen"] == ""
+    asked = client.post(f"/jobs/{task_id}/export-obsidian", json={}, headers=OWNER)
+    assert asked.status_code == 409 and asked.json()["detail"]["code"] == "choose_vault"
+    done = client.post(f"/jobs/{task_id}/export-obsidian", json={"vault": str(study)}, headers=OWNER)
+    assert done.status_code == 200 and Path(done.json()["note_path"]).is_file()
+    assert client.get("/obsidian/vaults", headers=OWNER).json()["chosen"] == str(study.resolve())
+
+
+# ── Notion ──────────────────────────────────────────────────────────────────
+
+def test_the_notion_page_lists_each_screenshot_to_upload():
+    task_id = _task()
+    package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID, page_url="http://127.0.0.1:8000/editor?task=x")
+
+    assert package["title"] == "最小二乘法"
+    page = Path(package["markdown_path"]).read_text(encoding="utf-8")
+    assert not page.startswith("# "), "Notion keeps the title as the page's property"
+    (image,) = package["images"]
+    assert image["placeholder"] == "ffimg-1" and Path(image["path"]).is_file()
+    assert "\n\n![公式](ffimg-1)\n\n" in page, "an image is a block of its own"
+    assert "[[" not in page and "见第二章。" in page
+    assert '<callout icon="❓" color="yellow_bg">\n**为什么平方？**\n\n因为可导。\n</callout>' in page
+    assert "[在 FluentFlow 里打开](http://127.0.0.1:8000/editor?task=x)" in page
+    assert "existing_url" not in package and "notion-create-pages" in package["next_steps"]
+
+
+def test_a_recorded_notion_page_is_updated_next_time():
+    task_id = _task()
+    with pytest.raises(notion_export.NotionExportError):
+        notion_export.record(task_id, "https://example.com/not-notion", client_id=LOCAL_OWNER_ID)
+    with pytest.raises(notion_export.NotionExportError):
+        notion_export.record(task_id, "https://notion.so.example.com/x", client_id=LOCAL_OWNER_ID)
+    # Every form the Notion connector or the address bar gives counts.
+    for url in ("https://www.notion.so/abc123", "https://team.notion.site/abc123"):
+        notion_export.record(task_id, url, client_id=LOCAL_OWNER_ID)
+    # The address the Notion connector answered with when the page was made (2026-12-17).
+    page = "https://app.notion.com/p/439e7b058336819faad7c57b868cdf76?pvs=204"
+    notion_export.record(task_id, page, client_id=LOCAL_OWNER_ID)
+
+    assert job_store.get_job(task_id)["result"]["notion_export"]["url"] == page
+    package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID)
+    assert package["existing_url"] == page
+    assert "replace_content" in package["next_steps"]
+
+
+def test_code_blocks_reach_notion_unchanged():
+    body, images = notion_export.notion_markdown("t", "# T\n\n```md\n> [!note] x\n[[#a|b]]\n```\n")
+    assert "> [!note] x\n[[#a|b]]" in body and images == []
+
+
+def test_the_agent_route_exports_both(obsidian_lists, monkeypatch):
+    (vault,) = obsidian_lists("学习")
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "tok")
+    task_id = _task()
+    client = TestClient(_app())
+    auth = {"Authorization": "Bearer tok", **OWNER}
+
+    done = client.post(f"/agent/v1/tasks/{task_id}/exports", json={"target": "obsidian"}, headers=auth).json()
+    assert done["ok"] and Path(done["note_path"]).parent == vault.resolve() / "FluentFlow"
+    assert f"/editor?task={task_id}" in Path(done["note_path"]).read_text(encoding="utf-8")
+
+    package = client.post(f"/agent/v1/tasks/{task_id}/exports", json={"target": "notion"}, headers=auth).json()
+    assert package["ok"] and package["images"][0]["placeholder"] == "ffimg-1"
+    recorded = client.post(f"/agent/v1/tasks/{task_id}/exports",
+                           json={"target": "notion", "notion_url": "https://www.notion.so/p-1"}, headers=auth)
+    assert recorded.json()["notion_url"] == "https://www.notion.so/p-1"
+    bad = client.post(f"/agent/v1/tasks/{task_id}/exports",
+                      json={"target": "notion", "notion_url": "nope"}, headers=auth)
+    assert bad.status_code == 409 and bad.json()["detail"]["code"] == "bad_url"
+
+
+def test_a_test_copy_writes_only_into_a_vault_inside_the_copy(obsidian_lists, monkeypatch, tmp_path):
+    from backend.core import test_copy
+
+    (real,) = obsidian_lists("学习")
+    task_id = _task()
+    monkeypatch.setenv(test_copy.ENV, "1")
+    monkeypatch.setenv("FLUENTFLOW_DATA_DIR", str(tmp_path / "copy"))
+    with pytest.raises(obsidian_export.ObsidianExportError) as refused:
+        obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+    assert refused.value.code == "outside_copy" and not (real / "FluentFlow").exists()
+    inside = tmp_path / "copy" / "vault"
+    (inside / ".obsidian").mkdir(parents=True)
+    assert Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(inside))["note_path"]).is_file()

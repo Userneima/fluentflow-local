@@ -240,12 +240,22 @@ def write_note_from_cut_media(
         "For Feishu: without lark_export_route or "
         "folder_token the user's export settings apply (route, then folder), else auto: "
         "lark-cli when it is signed in, otherwise the user's Feishu app. The document "
-        "link is recorded on the task, so the editor shows it too."),
+        "link is recorded on the task, so the editor shows it too. "
+        "target=obsidian writes the note into the user's Obsidian vault, FluentFlow/<title>.md with its "
+        "screenshots in FluentFlow/附件/, and returns note_path and obsidian_uri; exporting again updates the "
+        "same file. The vault: obsidian_vault, else the one the user chose, else the only one Obsidian "
+        "knows; with several and none chosen it refuses with code choose_vault and the vaults: ask the user "
+        "which, then pass obsidian_vault (it is remembered). "
+        "target=notion: FluentFlow has no Notion login, you make the page with your own Notion connector. "
+        "It returns title, markdown_path (the page as Notion-flavored Markdown; read the file), images "
+        "(placeholder, path) and next_steps: upload each image, put its markdown_source in place of the "
+        "placeholder, create the page (a private draft unless the user named a place; existing_url: "
+        "replace that page's content instead), then call again with notion_url to record it on the task."),
     input_schema={
         "type": "object",
         "properties": {
             "task_id": {"type": "string"},
-            "target": {"type": "string", "enum": ["pdf", "lark"]},
+            "target": {"type": "string", "enum": ["pdf", "lark", "obsidian", "notion"]},
             "output_dir": {"type": "string", "description": "pdf only: folder to write the PDF in."},
             "title": {"type": "string"},
             "lark_export_route": {
@@ -257,6 +267,8 @@ def write_note_from_cut_media(
                 "type": "string",
                 "description": "Feishu folder for the app route; default: the user's setting.",
             },
+            "obsidian_vault": {"type": "string", "description": "obsidian only: the vault's folder."},
+            "notion_url": {"type": "string", "description": "notion only: the page you made, to record it."},
             "api_base": {"type": "string"},
         },
         "required": ["task_id", "target"],
@@ -269,6 +281,8 @@ def export_result(
     lark_export_route: str | None = None,
     folder_token: str | None = None,
     output_dir: str | None = None,
+    obsidian_vault: str | None = None,
+    notion_url: str | None = None,
     api_base: str | None = None,
     client_id: str | None = None,
 ) -> dict[str, Any]:
@@ -279,7 +293,7 @@ def export_result(
         client_id=client_id,
         payload=_options(
             target=target, title=title, lark_export_route=lark_export_route, folder_token=folder_token,
-            output_dir=output_dir,
+            output_dir=output_dir, obsidian_vault=obsidian_vault, notion_url=notion_url,
         ),
         timeout=120,
     )
