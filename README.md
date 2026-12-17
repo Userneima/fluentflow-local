@@ -4,9 +4,15 @@
 文件，它把音视频转成文字，再写成一份可以编辑和导出的笔记。转录在本机完成，不上传；笔记
 可由当前对话的 agent 完成。网页粘贴链接时先选择写作者，其他网页入口使用常规设置。飞书导出连接你配置的服务。
 
-**最省事的装法**：把这个仓库的链接发给你的 Claude Code 或 Codex，说「帮我装上 FluentFlow」。它会按
-[AGENT_INSTALL.md](AGENT_INSTALL.md) 从头装到尾，中途不需要你输密码或点任何东西。自己装也只要在终端里
-运行一条命令（Windows 见 AGENT_INSTALL.md）：
+**最省事的装法**：把下面这句话原样发给你的 Claude Code、Codex 或别的能运行命令的 agent。它会按
+[AGENT_INSTALL.md](AGENT_INSTALL.md) 装好 FluentFlow，把它的工具接到自己身上，接着带你处理第一个视频，
+中途不需要你输密码或点任何东西：
+
+```text
+帮我装上 FluentFlow 并接到你这里：用 curl 下载 https://raw.githubusercontent.com/Userneima/fluentflow-local/main/AGENT_INSTALL.md ，读完全文，照它从头做到尾。
+```
+
+自己装也只要在终端里运行一条命令（Windows 见 AGENT_INSTALL.md），装完同样接好本机的 Claude Code、Codex 和 OpenCode：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.sh | bash

@@ -26,13 +26,13 @@ describe('agentAccessCommands', () => {
         for (const text of [out.json, out.claude, out.codex, out.verify]) {
             expect(text).not.toMatch(/<path-to-fluentflow>|\$\(pwd\)|<your-local-access-token>/);
         }
-        expect(JSON.parse(out.json).mcpServers.fluentflow).toMatchObject({
+        expect(JSON.parse(out.json).mcpServers['fluentflow-local']).toMatchObject({
             command: HERE.pythonExecutable,
             args: ['/Users/me/fluentflow-local/scripts/fluentflow_mcp_server.py'],
         });
-        expect(out.claude).toMatch(/^claude mcp add fluentflow /);
+        expect(out.claude).toMatch(/^claude mcp add fluentflow-local /);
         expect(out.claude).toContain('-- /Users/me/fluentflow-local/.venv/bin/python /Users/me/fluentflow-local/scripts/fluentflow_mcp_server.py');
-        expect(out.codex).toMatch(/^codex mcp add fluentflow .* -- \/Users\/me\/fluentflow-local\/\.venv\/bin\/python /);
+        expect(out.codex).toMatch(/^codex mcp add fluentflow-local .* -- \/Users\/me\/fluentflow-local\/\.venv\/bin\/python /);
         expect(out.verify).toBe('/Users/me/fluentflow-local/.venv/bin/python /Users/me/fluentflow-local/scripts/check_mcp_server.py --backend-e2e --api-base http://127.0.0.1:8000 --access-token tok');
         expect(out.complete).toBe(true);
     });

@@ -95,8 +95,16 @@ is installed"). On failure the last lines say what went wrong and what to do; fi
 and run the same command again. It keeps what is already installed.
 
 When none of `claude`, `codex` or `opencode` is found, the script prints the command to register
-as an MCP server; register it in whatever tool you are. The MCP server reads its access
-token from the repository `.env`, so the registration carries no secret.
+as an MCP server. When you are another agent (Gemini CLI, Cursor, or anything else that runs MCP
+servers), register yourself as well, under the name `fluentflow-local`: the command is
+`<code>/.venv/bin/python` (Windows `<code>\.venv\Scripts\python.exe`) with the one argument
+`<code>/scripts/fluentflow_mcp_server.py`, plus the environment variable
+`FLUENTFLOW_API_BASE=http://127.0.0.1:<port>` when the port is not 8000 (`<code>` is below, under
+"First use"). In Gemini CLI that is
+`gemini mcp add --scope user fluentflow-local "<code>/.venv/bin/python" "<code>/scripts/fluentflow_mcp_server.py"`.
+The installer links the skill only into Claude Code's and Codex's skill folders; anywhere else,
+read `<code>/agent/skills/fluentflow/SKILL.md` when the user asks for FluentFlow work. The MCP server reads its access token from the repository `.env`,
+so the registration carries no secret.
 
 On Codex, one tool call is given up after 300 seconds. Tell the user, and add it only if
 they agree, that one line under `[mcp_servers.fluentflow-local]` in `~/.codex/config.toml`

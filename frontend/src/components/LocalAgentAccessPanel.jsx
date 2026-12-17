@@ -16,7 +16,9 @@ const shellWord = (value) => (
 // itself (GET /runtime-config: repo_root, python_executable). With both known
 // the commands work as copied; the placeholder is only for an older service
 // that does not say. No token by default: the MCP server and the check script
-// read it from the repository .env, the same file the backend reads.
+// read it from the repository .env, the same file the backend reads. The
+// name is the installer's, fluentflow-local, so a copied command replaces its
+// entry instead of adding a second one, and the uninstaller removes it.
 export const agentAccessCommands = ({apiBase, token = '', repoRoot = '', pythonExecutable = ''}) => {
     const root = String(repoRoot || '').replace(/\/+$/, '');
     const python = String(pythonExecutable || '') || 'python3';
@@ -30,10 +32,10 @@ export const agentAccessCommands = ({apiBase, token = '', repoRoot = '', pythonE
     };
     const envFlags = Object.entries(env).map(([key, value]) => `--env ${shellWord(`${key}=${value}`)}`).join(' ');
     const json = JSON.stringify({
-        mcpServers: {fluentflow: {command: python, args: [server], env}},
+        mcpServers: {'fluentflow-local': {command: python, args: [server], env}},
     }, null, 2);
-    const claude = `claude mcp add fluentflow --scope user ${envFlags} -- ${shellWord(python)} ${shellWord(server)}`;
-    const codex = `codex mcp add fluentflow ${envFlags} -- ${shellWord(python)} ${shellWord(server)}`;
+    const claude = `claude mcp add fluentflow-local --scope user ${envFlags} -- ${shellWord(python)} ${shellWord(server)}`;
+    const codex = `codex mcp add fluentflow-local ${envFlags} -- ${shellWord(python)} ${shellWord(server)}`;
     const verify = [
         shellWord(python), shellWord(check), '--backend-e2e', '--api-base', shellWord(apiBase),
         ...(token ? ['--access-token', shellWord(token)] : []),
