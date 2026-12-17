@@ -39,7 +39,7 @@ def _task(note: str | None = None) -> str:
     )
     job_store.upsert_job(task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
                          source_filename="lecture.mp4",
-                         metadata={"video_source_url": "https://example.com/v/1"},
+                         metadata={"video_source_url": f"https://example.com/export-test/{task_id}"},
                          result={"task_id": task_id, "summary_markdown": note, "audio_duration_seconds": 754})
     return task_id
 
@@ -80,7 +80,7 @@ def test_the_only_vault_gets_the_note_and_its_screenshot(obsidian_lists):
     assert md.parent == vault / "FluentFlow" and md.name == "最小二乘法.md"
     text = md.read_text(encoding="utf-8")
     assert text.startswith("---\n") and f'fluentflow_task: "{task_id}"' in text
-    assert 'source: "https://example.com/v/1"' in text and 'duration: "12:34"' in text
+    assert f'source: "https://example.com/export-test/{task_id}"' in text and 'duration: "12:34"' in text
     assert "fluentflow: \"http://127.0.0.1:8000/editor?task=x\"" in text
     # The screenshot is a file in the vault, linked from where the note sits.
     link = f"附件/{task_id[:8]}/note_0001.jpg"
