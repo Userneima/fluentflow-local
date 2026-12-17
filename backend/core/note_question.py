@@ -58,7 +58,7 @@ Stream = Callable[[str, str, Callable[[str], None], threading.Event], str]
 SYSTEM = """你在帮一个人回答他看课程视频时冒出的问题。下面给你这条视频的转录稿（每行开头是那一行在视频里的时间）和他正在读的笔记。
 
 回答的规矩：
-- 先用视频里讲过的内容回答。用到哪句，就在那句话末尾写上时间点，格式是 [12:34] 或 [1:02:05]，照转录稿行首的时间抄，不编时间。
+- 先用视频里讲过的内容回答。用到哪句，就在那句话末尾写上时间点，格式是 [12:34] 或 [1:02:05]，照转录稿行首的时间原样抄全，不省略小时，不编时间。
 - 视频里没讲、要靠你自己的知识补的，单独写一段，开头写「视频外补充：」。视频里讲了的，不要再放进这一段。
 - 视频里没讲到他问的东西，第一句就直说「视频里没讲到这个」，再按需要写视频外补充；不要拿视频里不相干的话凑答案。
 - 问题里说「这里」「刚才」「这个」，指的是他现在播放到的位置附近的内容；他选了一段文字来问时，指的是那一段。
@@ -83,13 +83,26 @@ def _lines(segments: list[dict[str, Any]]) -> list[tuple[float, str]]:
     return note_section_times.transcript_lines(segments)
 
 
-def _transcript(lines: list[tuple[float, str]]) -> str:
-    return "\n".join(f"[{clock(start)}] {text}" for start, text in lines)
+def _stamp(seconds: float, hours: bool) -> str:
+    """``clock``, with the hour written even when it is 0 in a recording that
+    runs past an hour: a model asked about 2:20:24 in a 4.7-hour recording
+    cited it as [20:24] while lines before the hour read [20:24] too
+    (2026-12-17), and the page played the wrong moment."""
+    text = clock(seconds)
+    return f"0:{text}" if hours and seconds < 3600 else text
+
+
+def _past_an_hour(lines: list[tuple[float, str]]) -> bool:
+    return bool(lines) and lines[-1][0] >= 3600
+
+
+def _transcript(lines: list[tuple[float, str]], hours: bool = False) -> str:
+    return "\n".join(f"[{_stamp(start, hours)}] {text}" for start, text in lines)
 
 
 def _around(lines: list[tuple[float, str]], at: float) -> str:
     near = [(start, text) for start, text in lines if at - BEFORE_SECONDS <= start <= at + AFTER_SECONDS]
-    return _transcript(near) or "（这一刻前后没有转录到说话）"
+    return _transcript(near, _past_an_hour(lines)) or "（这一刻前后没有转录到说话）"
 
 
 def _turns(history: Any) -> list[tuple[str, str]]:
@@ -109,7 +122,8 @@ def build_prompt(
     passage: str = "",
 ) -> tuple[str, str]:
     lines = _lines(segments)
-    system = f"{SYSTEM}\n\n--- 转录稿 ---\n{_transcript(lines)}"
+    hours = _past_an_hour(lines)
+    system = f"{SYSTEM}\n\n--- 转录稿 ---\n{_transcript(lines, hours)}"
     if note.strip():
         system += f"\n\n--- 他正在读的笔记 ---\n{note.strip()[:MAX_NOTE]}"
     parts: list[str] = []
@@ -117,7 +131,7 @@ def build_prompt(
     if turns:
         parts.append("之前问过的：\n" + "\n\n".join(f"问：{q}\n答：{a}" for q, a in turns))
     if at is not None:
-        parts.append(f"他现在播放到 [{clock(at)}]。这一刻前后的原话：\n{_around(lines, at)}")
+        parts.append(f"他现在播放到 [{_stamp(at, hours)}]。这一刻前后的原话：\n{_around(lines, at)}")
     if passage.strip():
         parts.append(f"他选了这一段来问：\n{passage.strip()[:MAX_PASSAGE]}")
     parts.append(f"他的问题：{question}")
@@ -267,7 +281,8 @@ def pending(task_id: str | None = None) -> list[dict[str, Any]]:
         before = [turn for turn in job_store.list_note_questions(item["task_id"]) if not turn["pending"] and turn["id"] < item["id"]]
         waiting.append({
             "task_id": item["task_id"], "question_id": item["id"], "question": item["question"],
-            "at": clock(item["at"]) if item["at"] is not None else None, "passage": item["passage"],
+            "at": _stamp(item["at"], _past_an_hour(lines)) if item["at"] is not None else None,
+            "passage": item["passage"],
             "around": _around(lines, item["at"]) if item["at"] is not None else "",
             "asked_before": [{"question": q, "answer": a} for q, a in _turns(before)],
             "title": str(((job.get("result") or {}).get("display_title")) or job.get("source_filename") or ""),

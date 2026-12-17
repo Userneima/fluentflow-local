@@ -269,6 +269,18 @@ def test_clock_matches_the_page():
     assert note_question.clock(3725) == "1:02:05"
 
 
+def test_a_recording_past_an_hour_writes_every_time_with_its_hour():
+    # 2026-12-17: asked about 2:20:24 in a 4.7-hour recording, the model cited
+    # [20:24], which the transcript also used for a line before the hour.
+    segments = [{"start": 1224, "end": 1300, "text": "前面的话"}, {"start": 8424, "end": 8430, "text": "后面的话"}]
+    system, user = note_question.build_prompt(segments=segments, note="", question="问", at=1230)
+    assert "[0:20:24] 前面的话" in system and "[2:20:24] 后面的话" in system
+    assert "[0:20:30]" in user
+    short = [{"start": 1224, "end": 1230, "text": "前面的话"}]
+    system, _ = note_question.build_prompt(segments=short, note="", question="问", at=None)
+    assert "[20:24] 前面的话" in system
+
+
 def _client(monkeypatch, job, answerer=None, error=None):
     def prepare(found, **kwargs):
         if error:
