@@ -259,10 +259,12 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         if (list) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     }, []);
     useEffect(() => {
-        const list = listRef.current;
-        if (!list) return;
+        // Kept up while the box is closed too, so a question asked after an
+        // answer ended unseen still counts as a new one.
         if (answering && !wasAnsweringRef.current) followRef.current = true;
         wasAnsweringRef.current = Boolean(answering);
+        const list = listRef.current;
+        if (!list) return;
         if (followRef.current) list.scrollTop = list.scrollHeight;
     }, [turns, answering]);
 
