@@ -77,7 +77,7 @@ describe('边看边问 box', () => {
         renderPanel();
         await open();
         ask('这里讲什么？');
-        expect(api.askAboutRecording.mock.calls[0][1]).toMatchObject({question: '这里讲什么？', at: 42, note: NOTE, passage: ''});
+        expect(api.askAboutRecording.mock.calls[0][1]).toEqual({question: '这里讲什么？', at: 42, passage: ''});
         expect(await screen.findByText('先说')).toBeTruthy();
         expect(screen.getByTestId('ask-stop')).toBeTruthy();
         await act(async () => { finish(); });

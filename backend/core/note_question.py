@@ -20,9 +20,11 @@ follow-up reads like a conversation and the page shows it again when the
 recording is opened. Saving an answer into the note is the page's edit, saved
 like any other.
 
-The transcript and the note come before the question so a follow-up on the
-same recording repeats the same opening, which the provider's cache serves at
-a fraction of the price.
+The whole transcript comes before the question so a follow-up on the same
+recording repeats the same opening, which the provider's cache serves at a
+fraction of the price. The note is not sent: the reader edits it, and the
+answer is read from what was said (decision 6.140). A question about a passage
+of the note carries that passage.
 """
 
 from __future__ import annotations
@@ -39,7 +41,6 @@ ITEM = "边看边问"
 MAX_QUESTION = 2000
 MAX_TURNS = 6
 MAX_TURN_TEXT = 6000
-MAX_NOTE = 200_000
 MAX_PASSAGE = 4000
 # The subscription's model for this: Opus took 8 seconds to its first word on
 # an hour's transcript, Sonnet 3 (2026-12-15), and a question asked while
@@ -55,7 +56,7 @@ AFTER_SECONDS = 30
 # ``(system, user, on_text, stopped) -> answer``, as ``claude_text.Stream``.
 Stream = Callable[[str, str, Callable[[str], None], threading.Event], str]
 
-SYSTEM = """你在帮一个人回答他看课程视频时冒出的问题。下面给你这条视频的转录稿（每行开头是那一行在视频里的时间）和他正在读的笔记。
+SYSTEM = """你在帮一个人回答他看课程视频时冒出的问题。下面给你这条视频的转录稿（每行开头是那一行在视频里的时间）。
 
 回答的规矩：
 - 先用视频里讲过的内容回答。用到哪句，就在那句话末尾写上时间点，格式是 [12:34] 或 [1:02:05]，照转录稿行首的时间原样抄全，不省略小时，不编时间。
@@ -118,14 +119,12 @@ def _turns(history: Any) -> list[tuple[str, str]]:
 
 
 def build_prompt(
-    *, segments: list[dict[str, Any]], note: str, question: str, at: float | None, history: Any = None,
+    *, segments: list[dict[str, Any]], question: str, at: float | None, history: Any = None,
     passage: str = "",
 ) -> tuple[str, str]:
     lines = _lines(segments)
     hours = _past_an_hour(lines)
     system = f"{SYSTEM}\n\n--- 转录稿 ---\n{_transcript(lines, hours)}"
-    if note.strip():
-        system += f"\n\n--- 他正在读的笔记 ---\n{note.strip()[:MAX_NOTE]}"
     parts: list[str] = []
     turns = _turns(history)
     if turns:
@@ -186,7 +185,7 @@ def answered_by() -> str:
 
 
 def prepare(
-    job: dict[str, Any], *, question: Any, at: Any = None, note: Any = "", passage: Any = "",
+    job: dict[str, Any], *, question: Any, at: Any = None, passage: Any = "",
     answerer: tuple[Stream | None, str] | None = None,
 ) -> Asked:
     """Check a question about ``job``'s recording, asked at ``at`` seconds into
@@ -208,7 +207,7 @@ def prepare(
     stream, model_name = answerer if answerer is not None else _answerer()
     selected = str(passage or "").strip()[:MAX_PASSAGE]
     system, user = build_prompt(
-        segments=segments, note=str(note or ""), question=question, at=moment,
+        segments=segments, question=question, at=moment,
         history=job_store.list_note_questions(task_id) if task_id else [], passage=selected,
     )
     return Asked(task_id=task_id, question=question, at=moment, passage=selected,

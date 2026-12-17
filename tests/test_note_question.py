@@ -52,15 +52,16 @@ def _ask(job, model, question="这里的召回率怎么算？", **kwargs):
     return asked, turn, shown
 
 
-def test_the_model_gets_the_transcript_note_moment_and_selected_passage():
+def test_the_model_gets_the_transcript_moment_and_selected_passage_but_not_the_note():
     job = _job()
     asked = note_question.prepare(
-        job, question="这里的召回率怎么算？", at=310, note="## 召回\n笔记正文", passage="分子分母",
+        job, question="这里的召回率怎么算？", at=310, passage="分子分母",
         answerer=(Model(), "m"),
     )
-    # The whole transcript, timed as the page writes times, and the note.
+    # The whole transcript, timed as the page writes times. Not the note: the
+    # reader edits it, and the transcript is what the answer is read from.
     assert "[00:00] 开场介绍" in asked.system and "[05:00] 召回率" in asked.system and "[11:40] 最后讲重排" in asked.system
-    assert "笔记正文" in asked.system
+    assert "笔记" not in asked.system
     # A question the recording does not cover is told so.
     assert "视频里没讲到这个" in asked.system
     # The moment and only the talk around it, the passage, then the question.
@@ -273,11 +274,11 @@ def test_a_recording_past_an_hour_writes_every_time_with_its_hour():
     # 2026-12-17: asked about 2:20:24 in a 4.7-hour recording, the model cited
     # [20:24], which the transcript also used for a line before the hour.
     segments = [{"start": 1224, "end": 1300, "text": "前面的话"}, {"start": 8424, "end": 8430, "text": "后面的话"}]
-    system, user = note_question.build_prompt(segments=segments, note="", question="问", at=1230)
+    system, user = note_question.build_prompt(segments=segments, question="问", at=1230)
     assert "[0:20:24] 前面的话" in system and "[2:20:24] 后面的话" in system
     assert "[0:20:30]" in user
     short = [{"start": 1224, "end": 1230, "text": "前面的话"}]
-    system, _ = note_question.build_prompt(segments=short, note="", question="问", at=None)
+    system, _ = note_question.build_prompt(segments=short, question="问", at=None)
     assert "[20:24] 前面的话" in system
 
 

@@ -52,7 +52,7 @@ async def ask_about_recording(request: Request, task_id: str, payload: dict[str,
         asked = await run_in_threadpool(
             lambda: note_question.prepare(
                 job, question=payload.get("question"), at=payload.get("at"),
-                note=payload.get("note") or "", passage=payload.get("passage") or "",
+                passage=payload.get("passage") or "",
             )
         )
     except note_question.NoteQuestionError as exc:
