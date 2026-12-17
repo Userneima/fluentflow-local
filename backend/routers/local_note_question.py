@@ -79,7 +79,10 @@ async def ask_about_recording(request: Request, task_id: str, payload: dict[str,
 
     def work() -> None:
         try:
-            turn = note_question.answer(asked, lambda piece: put({"type": "text", "text": piece}), stopped)
+            turn = note_question.answer(
+                asked, lambda piece: put({"type": "text", "text": piece}), stopped,
+                on_status=lambda words: put({"type": "status", "text": words}),
+            )
             put({"type": "done", "turn": turn} if turn else {"type": "stopped"})
         except note_question.NoteQuestionError as exc:
             put({"type": "error", "message": str(exc)})
@@ -99,7 +102,7 @@ async def ask_about_recording(request: Request, task_id: str, payload: dict[str,
                         return
                     continue
                 yield _line(event)
-                if event["type"] != "text":
+                if event["type"] not in ("text", "status"):
                     return
         finally:
             stopped.set()

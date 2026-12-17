@@ -53,14 +53,16 @@ AGENT = "agent"
 BEFORE_SECONDS = 120
 AFTER_SECONDS = 30
 
-# ``(system, user, on_text, stopped) -> answer``, as ``claude_text.Stream``.
-Stream = Callable[[str, str, Callable[[str], None], threading.Event], str]
+# ``(system, user, on_text, stopped, on_status) -> answer``; ``on_status``
+# hears what the model is doing before it writes (searching the web).
+Stream = Callable[[str, str, Callable[[str], None], threading.Event, Callable[[str], None] | None], str]
 
 SYSTEM = """你在帮一个人回答他看课程视频时冒出的问题。下面给你这条视频的转录稿（每行开头是那一行在视频里的时间）。
 
 回答的规矩：
 - 先用视频里讲过的内容回答。用到哪句，就在那句话末尾写上时间点，格式是 [12:34] 或 [1:02:05]，照转录稿行首的时间原样抄全，不省略小时，不编时间。
 - 视频里没讲、要靠你自己的知识补的，单独写一段，开头写「视频外补充：」。视频里讲了的，不要再放进这一段。
+- 能联网时：问题要视频外的事实、最新情况或官方说法，你又拿不准时，先搜再答，查到的写进「视频外补充」，用到哪个网页就在那句后面写成 [网页标题](网址)。视频里答得了的不要搜。
 - 视频里没讲到他问的东西，第一句就直说「视频里没讲到这个」，再按需要写视频外补充；不要拿视频里不相干的话凑答案。
 - 问题里说「这里」「刚才」「这个」，指的是他现在播放到的位置附近的内容；他选了一段文字来问时，指的是那一段。
 - 直接回答，一般三到八句；不复述问题，不客套，不总结。
@@ -158,7 +160,7 @@ def _answerer() -> tuple[Stream, str]:
     from backend.core.local_entry_guards import local_ai_kwargs
     from backend.core.visual_note_channel import CHANNEL_SUBSCRIPTION, preferred_channel
 
-    subscribed = claude_text.subscription_stream(SUBSCRIPTION_MODEL)
+    subscribed = claude_text.subscription_stream(SUBSCRIPTION_MODEL, web=True)
     if subscribed is not None:
         return subscribed, f"claude/{SUBSCRIPTION_MODEL}（订阅）"
     if preferred_channel() == CHANNEL_SUBSCRIPTION:
@@ -214,13 +216,16 @@ def prepare(
                  system=system, user=user, stream=stream, model=model_name)
 
 
-def answer(asked: Asked, on_text: Callable[[str], None], stopped: threading.Event) -> dict[str, Any] | None:
+def answer(
+    asked: Asked, on_text: Callable[[str], None], stopped: threading.Event,
+    on_status: Callable[[str], None] | None = None,
+) -> dict[str, Any] | None:
     """Ask, handing each piece of the answer to ``on_text`` as it is written,
     and keep the finished turn with the recording. ``None`` when ``stopped``
     was set before the answer was finished: a part answer is not kept."""
     try:
         with model_usage.scope(asked.task_id or None, None, ITEM):
-            text = (asked.stream(asked.system, asked.user, on_text, stopped) or "").strip()
+            text = (asked.stream(asked.system, asked.user, on_text, stopped, on_status) or "").strip()
     except NoteQuestionError:
         raise
     except Exception as exc:  # noqa: BLE001 - the reason goes back to the page

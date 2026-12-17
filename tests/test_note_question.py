@@ -37,7 +37,7 @@ class Model:
         self.pieces = list(pieces)
         self.asked: list[tuple[str, str, str | None, str | None]] = []
 
-    def __call__(self, system, user, on_text, stopped):
+    def __call__(self, system, user, on_text, stopped, on_status=None):
         where = model_usage.current()
         self.asked.append((system, user, where.task_id, where.item))
         for piece in self.pieces:
@@ -105,7 +105,7 @@ def test_a_stopped_answer_is_not_kept():
     job = _job()
     stopped = threading.Event()
 
-    def stops(system, user, on_text, flag):
+    def stops(system, user, on_text, flag, on_status=None):
         on_text("一半")
         flag.set()
         return "一半"
@@ -127,14 +127,14 @@ def test_a_question_that_cannot_be_asked_is_refused_before_choosing_a_model(monk
 
 
 def test_a_failed_call_is_said_in_words_and_a_spent_allowance_says_no_billed_model_took_over():
-    def broken(system, user, on_text, stopped):
+    def broken(system, user, on_text, stopped, on_status=None):
         raise RuntimeError("connection reset")
 
     asked = note_question.prepare(_job(), question="问", answerer=(broken, "m"))
     with pytest.raises(note_question.NoteQuestionError, match="模型没有回答"):
         note_question.answer(asked, lambda piece: None, threading.Event())
 
-    def limited(system, user, on_text, stopped):
+    def limited(system, user, on_text, stopped, on_status=None):
         raise claude_code_note._friendly_failure("Claude AI usage limit reached")
 
     asked = note_question.prepare(_job(), question="问", answerer=(limited, "m"))
@@ -146,11 +146,11 @@ def test_the_subscription_answers_when_chosen_and_is_not_swapped_for_a_key_when_
     from backend.core import ai_summarizer, visual_note_channel
 
     monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: (lambda *a: "key"))
-    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: (lambda *a: "sub"))
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model, **_: (lambda *a: "sub"))
     stream, name = note_question._answerer()
     assert stream("s", "u", None, None) == "sub" and name == "claude/sonnet（订阅）"
 
-    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: None)
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model, **_: None)
     monkeypatch.setattr(visual_note_channel, "preferred_channel", lambda: visual_note_channel.CHANNEL_SUBSCRIPTION)
     monkeypatch.setattr(claude_code_note, "unavailable_reason", lambda: "这台机器上的 Claude 还没有登录")
     with pytest.raises(note_question.NoteQuestionError, match="还没有登录"):
@@ -160,7 +160,7 @@ def test_the_subscription_answers_when_chosen_and_is_not_swapped_for_a_key_when_
 def test_without_the_subscription_the_text_model_answers_or_the_users_agent_does(monkeypatch):
     from backend.core import ai_summarizer, visual_note_channel
 
-    monkeypatch.setattr(claude_text, "subscription_stream", lambda model: None)
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model, **_: None)
     monkeypatch.setattr(visual_note_channel, "preferred_channel", lambda: None)
     monkeypatch.setattr(ai_summarizer, "text_model_stream", lambda **kw: (lambda *a: "key"))
     assert note_question._answerer()[0]("s", "u", None, None) == "key"
@@ -198,6 +198,47 @@ def test_the_command_line_answer_is_read_piece_by_piece():
     assert shown == ["第一段", "第二段"] and answer == "第一段第二段"
 
 
+def test_a_web_search_is_said_before_the_answer_begins():
+    start = {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "WebSearch"}}}
+    other = {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "ToolSearch"}}}
+    text = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "答"}}}
+    result = {"type": "result", "is_error": False, "result": "答", "usage": {}}
+    script = "import sys\nsys.stdin.read()\n" + "".join(
+        f"print({json.dumps(json.dumps(e, ensure_ascii=False))})\n" for e in (other, start, text, result))
+    statuses: list[str] = []
+    with model_usage.call(model_usage.ANTHROPIC, "sonnet", model_usage.SUBSCRIPTION) as call:
+        answer = claude_text._read_cli_answer(
+            lambda scratch: _command_line(script), "问", lambda piece: None, threading.Event(), call, on_status=statuses.append)
+    assert statuses == ["searching_web"] and answer == "答"
+
+
+def test_the_subscription_answer_may_search_the_web_and_nothing_else(monkeypatch, tmp_path):
+    monkeypatch.delenv("FLUENTFLOW_FAKE_MODEL", raising=False)
+    monkeypatch.setattr(claude_text, "preferred_channel", lambda: claude_text.CHANNEL_SUBSCRIPTION)
+    monkeypatch.setattr(claude_text, "resolve_channel", lambda _: type("C", (), {"available": True})())
+    monkeypatch.setattr(claude_code_note, "cli_path", lambda: "claude")
+    lines = {}
+
+    def read(command, user, on_text, stopped, call, on_status=None):
+        lines["line"] = command(tmp_path)
+        return "答"
+
+    monkeypatch.setattr(claude_text, "_read_cli_answer", read)
+    claude_text.subscription_stream("sonnet", web=True)("规矩", "问", lambda piece: None, threading.Event())
+    line = lines["line"]
+    assert line[line.index("--allowed-tools") + 1] == "WebSearch,WebFetch"
+    denied = line[line.index("--disallowed-tools") + 1].split(",")
+    assert "WebSearch" not in denied and "WebFetch" not in denied
+    assert {"Bash", "Write", "Edit", "Read"} <= set(denied)
+    claude_text.subscription_stream("sonnet")("规矩", "问", lambda piece: None, threading.Event())
+    assert lines["line"][lines["line"].index("--allowed-tools") + 1] == ""
+    # 边看边问 asks for it.
+    asked = {}
+    monkeypatch.setattr(claude_text, "subscription_stream", lambda model, **kw: asked.update(kw) or (lambda *a: "答"))
+    note_question._answerer()
+    assert asked == {"web": True}
+
+
 def test_stopping_ends_the_command_line_and_returns_what_was_written():
     delta = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "开头"}}}
     script = (
@@ -221,7 +262,7 @@ def test_stopping_ends_the_command_line_and_returns_what_was_written():
 def test_an_answer_for_a_recording_deleted_meanwhile_is_not_kept():
     job = _job()
 
-    def deleting(system, user, on_text, stopped):
+    def deleting(system, user, on_text, stopped, on_status=None):
         job_store.delete_jobs([job["task_id"]])
         return "回答"
 
@@ -239,7 +280,7 @@ def test_the_subscription_reads_the_transcript_from_a_file_not_the_command_line(
     monkeypatch.setattr(claude_code_note, "cli_path", lambda: "claude")
     seen = {}
 
-    def read(command, user, on_text, stopped, call):
+    def read(command, user, on_text, stopped, call, on_status=None):
         line = command(tmp_path)
         seen["line"] = line
         seen["file"] = (tmp_path / "system.md").read_text(encoding="utf-8")
@@ -318,7 +359,7 @@ def test_route_streams_the_answer_keeps_it_and_lists_and_forgets_it(monkeypatch)
 
 
 def test_route_says_a_failure_mid_answer(monkeypatch):
-    def broken(system, user, on_text, stopped):
+    def broken(system, user, on_text, stopped, on_status=None):
         on_text("半")
         raise RuntimeError("connection reset")
 

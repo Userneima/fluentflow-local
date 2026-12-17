@@ -18,7 +18,7 @@ import {useApi} from '../app/shared.jsx';
 import {fmtTime} from '../lib/format.js';
 import {answerBlocks, questionCallout, withQuestion} from '../lib/noteQuestion.js';
 import {askAgentPrompt} from '../lib/noteKeyOnboarding.js';
-import {button, floatingLayer, iconButton, timestampButton} from '../lib/ui.js';
+import {button, floatingLayer, iconButton, linkButton, timestampButton} from '../lib/ui.js';
 
 const GEOMETRY_KEY = 'fluentflow_ask_panel';
 const MIN_WIDTH = 300;
@@ -101,6 +101,14 @@ const merged = (kept, current) => {
     return JSON.stringify(next) === JSON.stringify(current) ? current : next;
 };
 
+// What the answer is doing before its words come (the service's status).
+const statusWords = (status, lang) => {
+    const zh = lang === 'zh';
+    if (status === 'searching_web') return zh ? '正在联网搜索…' : 'Searching the web…';
+    if (status === 'reading_page') return zh ? '正在读网页…' : 'Reading a web page…';
+    return zh ? '正在回答…' : 'Answering…';
+};
+
 const Answer = ({text, onSeek, canPlay, lang}) => {
     let outside = false;
     return (
@@ -127,6 +135,8 @@ const Answer = ({text, onSeek, canPlay, lang}) => {
                                 ) : (
                                     <span key={at} title={lang === 'zh' ? '录像里这个时间没有对应的话，没法播放' : 'Nothing was said at this time'} className="mx-0.5 text-[#8a8a8a] line-through">{part.label}</span>
                                 )
+                            ) : part.href !== undefined ? (
+                                <a key={at} href={part.href} target="_blank" rel="noopener noreferrer" className={linkButton('blue')}>{part.label}</a>
                             ) : part.bold !== undefined ? <strong key={at}>{part.bold}</strong> : <span key={at}>{part.text}</span>
                         ))}
                     </p>
@@ -312,6 +322,9 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
                     written += piece;
                     if (taskRef.current === askedFor) setAnswering({...asked, answer: written});
                 },
+                onStatus: (words) => {
+                    if (taskRef.current === askedFor) setAnswering({...asked, answer: written, status: words});
+                },
             });
             if (taskRef.current !== askedFor) return;
             setTurns((previous) => [...previous, turn ? {...turn, passageAt: asked.passageAt} : {...asked, answer: written, stopped: true}]);
@@ -422,14 +435,13 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
                     </button>
                 </div>
             )}
-            {turn.answer
-                ? <Answer text={turn.answer} onSeek={seek} canPlay={canPlay} lang={lang}/>
-                : live && (
-                    <p className="flex items-center gap-2 text-[13px] text-[#666] dark:text-white/60">
-                        <SvgIcon name="sync" className="h-4 w-4 animate-spin"/>
-                        {lang === 'zh' ? '正在回答…' : 'Answering…'}
-                    </p>
-                )}
+            {turn.answer && <Answer text={turn.answer} onSeek={seek} canPlay={canPlay} lang={lang}/>}
+            {live && (turn.status || !turn.answer) && (
+                <p data-testid="ask-status" className="flex items-center gap-2 text-[13px] text-[#666] dark:text-white/60">
+                    <SvgIcon name="sync" className="h-4 w-4 animate-spin"/>
+                    {statusWords(turn.status, lang)}
+                </p>
+            )}
             {turn.stopped && (
                 <p className="text-[12px] text-[#8a8a8a]">{lang === 'zh' ? '已停止，这条没有保存，离开这一页就没了。' : 'Stopped; not kept after you leave this page.'}</p>
             )}

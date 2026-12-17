@@ -148,19 +148,33 @@ def subscription_first(fallback: Chat | None, *, runner: Callable | None = None)
     return chat, name
 
 
-# ``(system, user, on_text, stopped) -> answer``: ``on_text`` gets each new
-# piece of the answer as it is written; setting ``stopped`` ends the request
-# and the answer so far is returned.
-Stream = Callable[[str, str, Callable[[str], None], threading.Event], str]
+# ``(system, user, on_text, stopped, on_status) -> answer``: ``on_text`` gets
+# each new piece of the answer as it is written; setting ``stopped`` ends the
+# request and the answer so far is returned; ``on_status`` hears a tool start
+# (searching the web) before any words.
+Stream = Callable[[str, str, Callable[[str], None], threading.Event, Callable[[str], None] | None], str]
 
 
-def subscription_stream(model: str) -> Stream | None:
+# Tools a question asked while watching may use: looking things up on the web
+# for what the recording does not say (王愉超, 2026-12-17). Nothing on this
+# machine. An hour-long answer that searched took about 20 seconds to its
+# first word, against 3 without (4.7-hour recording, 2026-12-17).
+WEB_TOOLS = "WebSearch,WebFetch"
+# What each tool is doing, named for the page, which says it in its own words.
+_TOOL_STATUS = {"WebSearch": "searching_web", "WebFetch": "reading_page"}
+
+
+def subscription_stream(model: str, *, web: bool = False) -> Stream | None:
     """Claude through the subscription, written out as it answers, only when
-    this machine opted into it (``subscription_chat``) and is logged in."""
+    this machine opted into it (``subscription_chat``) and is logged in.
+    ``web``: it may search the web and read pages (``WEB_TOOLS``)."""
     if preferred_channel() != CHANNEL_SUBSCRIPTION or not resolve_channel(None).available:
         return None
 
-    def stream(system: str, user: str, on_text: Callable[[str], None], stopped: threading.Event) -> str:
+    def stream(
+        system: str, user: str, on_text: Callable[[str], None], stopped: threading.Event,
+        on_status: Callable[[str], None] | None = None,
+    ) -> str:
         with model_usage.call(model_usage.ANTHROPIC, model, model_usage.SUBSCRIPTION) as call:
             def command(scratch: Path) -> list[str]:
                 if call.fake:
@@ -173,16 +187,22 @@ def subscription_stream(model: str) -> Stream | None:
                 base = _subscription_command(model, "")
                 flag = base.index("--system-prompt")
                 base[flag:flag + 2] = ["--system-prompt-file", str(prompt_file)]
+                if web:
+                    allowed = base.index("--allowed-tools")
+                    base[allowed + 1] = WEB_TOOLS
+                    disallowed = base.index("--disallowed-tools")
+                    base[disallowed + 1] = ",".join(
+                        name for name in base[disallowed + 1].split(",") if name not in WEB_TOOLS.split(","))
                 return base + ["--include-partial-messages"]
 
-            return _read_cli_answer(command, user, on_text, stopped, call)
+            return _read_cli_answer(command, user, on_text, stopped, call, on_status=on_status)
 
     return stream
 
 
 def _read_cli_answer(
     command: Callable[[Path], list[str]], user: str, on_text: Callable[[str], None], stopped: threading.Event,
-    call: model_usage.Call,
+    call: model_usage.Call, *, on_status: Callable[[str], None] | None = None,
 ) -> str:
     model_usage.stop_if_asked()
     pieces: list[str] = []
@@ -221,6 +241,9 @@ def _read_cli_answer(
                 event = _event(line)
                 inner = event.get("event") if event.get("type") == "stream_event" else None
                 if isinstance(inner, dict):
+                    block = inner.get("content_block") if isinstance(inner.get("content_block"), dict) else {}
+                    if on_status and inner.get("type") == "content_block_start" and block.get("name") in _TOOL_STATUS:
+                        on_status(_TOOL_STATUS[block["name"]])
                     delta = inner.get("delta") if isinstance(inner.get("delta"), dict) else {}
                     if inner.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
                         piece = str(delta.get("text") or "")

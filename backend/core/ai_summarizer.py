@@ -281,7 +281,7 @@ def text_model_stream(
         return None
     name = _normalize_model(provider_name, model)
 
-    def stream(system: str, user: str, on_text: Callable[[str], None], stopped: Any) -> str:
+    def stream(system: str, user: str, on_text: Callable[[str], None], stopped: Any, on_status: Any = None) -> str:
         shown = [0]
 
         def grew(text: str) -> None:

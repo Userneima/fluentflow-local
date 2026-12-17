@@ -5,8 +5,9 @@
 import {matchRows, noteSections, rowHolds, sectionAt} from './noteFollow.js';
 import {fmtTime} from './format.js';
 
-// [12:34] or [1:02:05], as the service tells the model to cite.
-const TIME = /\[(\d{1,3}):(\d{2})(?::(\d{2}))?\]/g;
+// [12:34] or [1:02:05], as the service tells the model to cite; and
+// [page title](https://…), a web page it read.
+const CITED = /\[(\d{1,3}):(\d{2})(?::(\d{2}))?\]|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
 
 const clockSeconds = (h, m, s) => (s === undefined
     ? Number(h) * 60 + Number(m)
@@ -23,9 +24,10 @@ const lineParts = (line) => {
             else parts.push({text: bit});
         });
     };
-    for (const match of line.matchAll(TIME)) {
+    for (const match of line.matchAll(CITED)) {
         push(line.slice(last, match.index));
-        parts.push({seconds: clockSeconds(match[1], match[2], match[3]), label: match[0].slice(1, -1)});
+        if (match[5]) parts.push({href: match[5], label: match[4]});
+        else parts.push({seconds: clockSeconds(match[1], match[2], match[3]), label: match[0].slice(1, -1)});
         last = match.index + match[0].length;
     }
     push(line.slice(last));

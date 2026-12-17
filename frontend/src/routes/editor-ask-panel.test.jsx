@@ -86,6 +86,23 @@ describe('边看边问 box', () => {
         expect(screen.getByTestId('ask-send')).toBeTruthy();
     });
 
+    it('says it is searching the web before the words come, and links the pages it read', async () => {
+        let finish;
+        api.askAboutRecording.mockImplementation((taskId, body, {onText, onStatus}) => new Promise((resolve) => {
+            onStatus('searching_web');
+            finish = () => { onText('见 [官方文档](https://example.com/doc)。'); resolve({id: 3, ...body, answer: '见 [官方文档](https://example.com/doc)。'}); };
+        }));
+        renderPanel();
+        await open();
+        ask('最新版本是多少？');
+        expect((await screen.findByTestId('ask-status')).textContent).toContain('正在联网搜索');
+        await act(async () => { finish(); });
+        expect(screen.queryByTestId('ask-status')).toBeNull();
+        const link = screen.getByRole('link', {name: '官方文档'});
+        expect(link.getAttribute('href')).toBe('https://example.com/doc');
+        expect(link.getAttribute('target')).toBe('_blank');
+    });
+
     it('stops following a growing answer once the reader scrolls up, keeps their place when it ends, and follows a new question', async () => {
         const answers = [];
         api.askAboutRecording.mockImplementation((taskId, body, {onText}) => new Promise((resolve) => {

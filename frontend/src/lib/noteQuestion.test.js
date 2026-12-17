@@ -40,6 +40,17 @@ describe('answerBlocks', () => {
         expect(blocks[1]).toEqual({item: true, parts: [{text: '第一点 '}, {seconds: 31, label: '00:31'}]});
         expect(blocks[2].parts).toEqual([{text: '视频外补充：常用 F1。'}]);
     });
+
+    it('turns a web page it read into a link, beside the times', () => {
+        const [block] = answerBlocks('官方说只支持两种 [Agent SDK 概览](https://code.claude.com/docs/en/agent-sdk/overview) [2:20:24]');
+        expect(block.parts).toEqual([
+            {text: '官方说只支持两种 '},
+            {href: 'https://code.claude.com/docs/en/agent-sdk/overview', label: 'Agent SDK 概览'},
+            {text: ' '},
+            {seconds: 8424, label: '2:20:24'},
+        ]);
+        expect(answerBlocks('[不是链接](javascript:alert(1))')[0].parts).toEqual([{text: '[不是链接](javascript:alert(1))'}]);
+    });
 });
 
 describe('questionCallout', () => {

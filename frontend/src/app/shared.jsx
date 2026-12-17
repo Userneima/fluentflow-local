@@ -435,7 +435,7 @@ const createApi = () => {
     // 边看边问: one question about the recording. The answer comes back as it
     // is written: onText gets each piece; the kept turn is returned. Aborting
     // `signal` stops the answer.
-    const askAboutRecording = async (taskId, {question, at, passage}, {onText, signal}={}) => {
+    const askAboutRecording = async (taskId, {question, at, passage}, {onText, onStatus, signal}={}) => {
         const r = await apiFetch(`${API_BASE}/jobs/${encodeURIComponent(taskId)}/ask`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
@@ -455,6 +455,8 @@ const createApi = () => {
                 if (!line.trim()) continue;
                 const event = JSON.parse(line);
                 if (event.type === 'text') onText?.(event.text);
+                // What it is doing before it writes: searching the web.
+                else if (event.type === 'status') onStatus?.(event.text);
                 else if (event.type === 'done') return event.turn;
                 else if (event.type === 'error') throw new Error(event.message);
                 else if (event.type === 'stopped') return null;
