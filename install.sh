@@ -16,6 +16,11 @@
 #   FLUENTFLOW_INSTALL_REF   装哪个版本的标签（如 v0.7.0），默认最新发布版
 #   FLUENTFLOW_INSTALL_SOURCE 已经在本机的发布版（解压好的文件夹或 .zip），从它安装或更新，不下载
 # 其余参数原样交给 launchers/macos/setup-local.sh（如 --skip-model）。
+#
+# 整个脚本包在一对花括号里：bash 读到最后的 } 才开始执行，所以用 curl … | bash 运行时，
+# 中途哪个程序从标准输入读东西（比如 unzip 问「Continue? (y/n)」）也读不到后面的脚本。
+# 不包的话它会把剩下的脚本当成回答吃掉，安装停在半路却以 0 退出（2026-12-17 实测）。
+{
 set -euo pipefail
 
 REPO_SLUG="Userneima/fluentflow-local"
@@ -434,7 +439,7 @@ if [[ "$IS_GIT" -eq 1 ]]; then
 elif [[ -n "$LOCAL_SOURCE" ]]; then
 	if [[ "$LOCAL_SOURCE" == *.zip ]]; then
 		SRC_TMP="$(mktemp -d)"
-		unzip -q "$LOCAL_SOURCE" -d "$SRC_TMP" || fail "解不开 ${LOCAL_SOURCE}。"
+		ditto -x -k "$LOCAL_SOURCE" "$SRC_TMP" </dev/null || fail "解不开 ${LOCAL_SOURCE}。"
 		LOCAL_SOURCE="$SRC_TMP"
 		[[ -f "${LOCAL_SOURCE}/backend/local_main.py" ]] || LOCAL_SOURCE="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 	fi
@@ -528,13 +533,15 @@ if [[ "$IS_GIT" -eq 0 && -z "$LOCAL_SOURCE" && ( "$HAVE_CODE" -eq 0 || "$UPDATIN
 		if [[ "$source" == github && -n "$GITHUB_ZIP" ]]; then
 			echo "从 github.com 下载 ${TAG}…"
 			if curl -fL --retry 2 --connect-timeout 20 -sS -o "${WORK}/src.zip" "$GITHUB_ZIP" &&
-				unzip -q "${WORK}/src.zip" -d "${WORK}/src"; then
+				ditto -x -k "${WORK}/src.zip" "${WORK}/src" </dev/null; then
+				# 不用 unzip：macOS 自带的那个解不了文件名里的中文（docs/01-待办.md 这类），
+				# 每次都失败、换到 npmmirror 再下一遍（2026-12-17 实测，macOS 27.3）。
 				unpacked="$(find "${WORK}/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 				# 这一版发版时构建好的界面（release.yml），安装脚本就不用装 Node.js、不用构建。
 				# 旧版本没有这个附件，安装脚本照旧在本机构建。
 				if curl -fL --retry 2 --connect-timeout 20 -sS -o "${WORK}/ui.zip" \
 					"https://github.com/${REPO_SLUG}/releases/download/${TAG}/frontend-dist-local.zip" 2>/dev/null; then
-					mkdir -p "${unpacked}/frontend/dist-local" && unzip -oq "${WORK}/ui.zip" -d "${unpacked}/frontend/dist-local"
+					mkdir -p "${unpacked}/frontend/dist-local" && ditto -x -k "${WORK}/ui.zip" "${unpacked}/frontend/dist-local" </dev/null
 				else
 					echo "  （${TAG} 没有附带构建好的界面，安装时在本机构建）"
 				fi
@@ -889,3 +896,4 @@ else
 	echo "  桌面上没有图标，不影响使用：agent 调用工具时会自己把它在后台起来。要笔记时，把视频文件或链接交给你的 agent（这个对话或以后的对话都行），"
 fi
 echo "  它会用 FluentFlow 转写并亲自写笔记，不需要任何 API Key。"
+}
