@@ -180,9 +180,11 @@ def _seconds(text: str) -> float | None:
 
 
 def parse_lookup(reply: str) -> tuple[list[tuple[float, float]], list[str]] | None:
-    """What the model asked for, or ``None`` when its reply is an answer."""
+    """What the model asked for, or ``None`` when its reply is an answer: a
+    lookup is a first line that is 「查原文」 alone, then at least one row it
+    can act on (an answer that begins 「查原文可以核实……」 is an answer)."""
     rows = [row.strip() for row in reply.strip().splitlines() if row.strip()]
-    if not rows or not rows[0].startswith(LOOKUP):
+    if not rows or not re.fullmatch(rf"{LOOKUP}\s*[:：]?", rows[0]):
         return None
     ranges: list[tuple[float, float]] = []
     words: list[str] = []
@@ -196,25 +198,34 @@ def parse_lookup(reply: str) -> tuple[list[tuple[float, float]], list[str]] | No
         found = re.match(r"^搜\s*[:：]?\s*(.+)$", row)
         if found and found.group(1).strip():
             words.append(found.group(1).strip()[:40])
-    return ranges[:MAX_LOOKUPS], words[:max(0, MAX_LOOKUPS - len(ranges))]
+    ranges, words = ranges[:MAX_LOOKUPS], words[:max(0, MAX_LOOKUPS - min(len(ranges), MAX_LOOKUPS))]
+    return (ranges, words) if ranges or words else None
 
 
 def look_up(lines: list[Line], ranges: list[tuple[float, float]], words: list[str], stamp: Stamp) -> str:
-    """The stretches and the lines asked for, each line once, in order."""
+    """The stretches and the lines asked for, each line once, in order. Each
+    thing asked for gets an equal share of ``MAX_LOOKUP_CHARS``, so a common
+    word cannot crowd out a stretch asked for by time; one cut short says so."""
+    wanted: list[list[int]] = [
+        [index for index, (at, _) in enumerate(lines) if start - 15 <= at <= end] for start, end in ranges
+    ] + [
+        [index for index, (_, text) in enumerate(lines) if word.lower() in text.lower()] for word in words
+    ]
+    share = MAX_LOOKUP_CHARS // max(1, len(wanted))
     chosen: set[int] = set()
-    for start, end in ranges:
-        chosen.update(index for index, (at, _) in enumerate(lines) if start - 15 <= at <= end)
-    for word in words:
-        needle = word.lower()
-        chosen.update(index for index, (_, text) in enumerate(lines) if needle in text.lower())
-    picked: list[Line] = []
-    size = 0
-    for index in sorted(chosen):
-        size += len(lines[index][1]) + 12
-        if size > MAX_LOOKUP_CHARS:
-            break
-        picked.append(lines[index])
-    return _transcript(picked, stamp)
+    cut: list[str] = []
+    for asked, found in zip([f"时间 {stamp(a)}-{stamp(b)}" for a, b in ranges] + [f"搜 {w}" for w in words], wanted):
+        size = 0
+        for index in found:
+            size += len(lines[index][1]) + 12
+            if size > share:
+                cut.append(asked)
+                break
+            chosen.add(index)
+    text = _transcript([lines[index] for index in sorted(chosen)], stamp)
+    if cut and text:
+        text += f"\n（{'、'.join(cut)} 的原话太多，只给了前面一部分）"
+    return text
 
 
 def build_prompt(

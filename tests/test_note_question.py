@@ -606,3 +606,18 @@ def test_a_lookup_is_read_only_from_its_first_line_and_kept_within_bounds():
     ranges, words = note_question_long.parse_lookup(
         "查原文\n时间 [1:00:00]-[3:00:00]\n时间 10:00-12:00\n搜 甲\n搜 乙\n搜 丙")
     assert ranges == [(3600.0, 4500.0), (600.0, 720.0)] and words == ["甲", "乙"]
+
+
+def test_a_lookup_gives_a_stretch_asked_by_time_its_share_beside_a_common_word():
+    # Push review, 2026-12-17: 400 lines carrying the word dropped the stretch
+    # asked for at hour 50 entirely.
+    lines = [(n * 15.0, f"第{n}句 常见词" + "内容" * 100) for n in range(400)] + [(50 * 3600.0, "第五十小时讲的东西")]
+    found = note_question_long.look_up(lines, [(50 * 3600.0, 50 * 3600.0 + 60)], ["常见词"], note_question.clock)
+    assert "第五十小时讲的东西" in found and "[00:00] 第0句" in found
+    assert "搜 常见词 的原话太多" in found
+
+
+def test_an_answer_that_starts_with_the_lookup_word_is_an_answer():
+    assert note_question_long.parse_lookup("查原文可以核实这一点 [1:02:03]。") is None
+    assert note_question_long.parse_lookup("查原文\n这一段讲的是重排") is None
+    assert note_question_long.parse_lookup("查原文：\n搜 重排") == ([], ["重排"])
