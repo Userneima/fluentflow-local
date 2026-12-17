@@ -101,7 +101,8 @@ servers), register yourself as well, under the name `fluentflow-local`: the comm
 `<code>/scripts/fluentflow_mcp_server.py`, plus the environment variable
 `FLUENTFLOW_API_BASE=http://127.0.0.1:<port>` when the port is not 8000 (`<code>` is below, under
 "First use"). In Gemini CLI that is
-`gemini mcp add --scope user fluentflow-local "<code>/.venv/bin/python" "<code>/scripts/fluentflow_mcp_server.py"`.
+`gemini mcp add --scope user fluentflow-local "<code>/.venv/bin/python" "<code>/scripts/fluentflow_mcp_server.py"`,
+with `-e FLUENTFLOW_API_BASE=http://127.0.0.1:<port>` after `--scope user` when the port is not 8000.
 The installer links the skill only into Claude Code's and Codex's skill folders; anywhere else,
 read `<code>/agent/skills/fluentflow/SKILL.md` when the user asks for FluentFlow work. The MCP server reads its access token from the repository `.env`,
 so the registration carries no secret.
