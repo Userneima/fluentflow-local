@@ -95,6 +95,9 @@ class ResolvedVideo:
     # The browser's cookie store could not be read during resolution; later
     # yt-dlp steps for this link go without cookies instead of failing again.
     cookies_unreadable: bool = False
+    # Set on a video the fallback found after the main path failed: what the
+    # user is told if the fallback's file will not download either.
+    main_failure: str | None = None
 
 
 @dataclass
@@ -1612,15 +1615,13 @@ def resolve_video(
     trace.append(failed)
     reason = failure_reason or "unavailable"
     if is_bilibili_url(source_url):
+        message = _bilibili_failure_message(reason, login_browser=login_browser, cookie_use=cookie_use)
         rescued = _try_fallback(
-            "bilibili", source_url, trace, cancellation_event=cancellation_event
+            "bilibili", source_url, trace, cancellation_event=cancellation_event, main_failure=message
         )
         if rescued:
             return rescued
-        raise VideoSourceResolutionError(
-            _bilibili_failure_message(reason, login_browser=login_browser, cookie_use=cookie_use),
-            trace,
-        )
+        raise VideoSourceResolutionError(message, trace)
     raise VideoSourceResolutionError(_youtube_failure(reason, cookie_use), trace)
 
 
@@ -1630,6 +1631,7 @@ def _try_fallback(
     trace: list[dict[str, str]],
     *,
     cancellation_event: threading.Event | None,
+    main_failure: str | None = None,
 ) -> ResolvedVideo | None:
     """Ask the site's second way (``video_source_fallbacks``) after the main
     path failed. The outcome is added to ``trace``, which the task keeps as
@@ -1647,6 +1649,7 @@ def _try_fallback(
             *trace,
             {"provider": provider, "status": "selected", "path": "fallback", "detail": fallbacks.FALLBACK_NOTE},
         ]
+        resolved.main_failure = main_failure
         return resolved
     trace.append({"provider": provider, "status": "failed", "path": "fallback", "reason": reason or "unavailable"})
     return None
@@ -1684,20 +1687,27 @@ def _resolve_douyin(
             break
         _pause_before_retry(attempt, cancellation_event)
     if fallback_reason != "image_post":
-        rescued = _try_fallback("douyin", source_url, trace, cancellation_event=cancellation_event)
+        rescued = _try_fallback(
+            "douyin", source_url, trace, cancellation_event=cancellation_event,
+            main_failure=_douyin_failure_message(fallback_reason),
+        )
         if rescued:
             return rescued
         if trace[-1].get("reason") == "image_post":
             fallback_reason = "image_post"
-    if fallback_reason == "image_post":
-        raise VideoSourceResolutionError(DOUYIN_IMAGE_POST_MESSAGE, trace)
-    if fallback_reason == "resolver_no_data":
-        raise VideoSourceResolutionError(DOUYIN_RESOLVER_EMPTY_MESSAGE, trace)
-    if fallback_reason == "no_downloadable_media":
+    raise VideoSourceResolutionError(_douyin_failure_message(fallback_reason), trace)
+
+
+def _douyin_failure_message(reason: str | None) -> str:
+    if reason == "image_post":
+        return DOUYIN_IMAGE_POST_MESSAGE
+    if reason == "resolver_no_data":
+        return DOUYIN_RESOLVER_EMPTY_MESSAGE
+    if reason == "no_downloadable_media":
         # The resolver reads the video without any login; when it finds no
         # video, the post has none: an image post, deleted, or private.
-        raise VideoSourceResolutionError(DOUYIN_NO_MEDIA_MESSAGE, trace)
-    raise VideoSourceResolutionError(GENERIC_UNRESOLVED_MESSAGE, trace)
+        return DOUYIN_NO_MEDIA_MESSAGE
+    return GENERIC_UNRESOLVED_MESSAGE
 
 
 def download_referer_for_url(url: str, fallback: str | None = None) -> str | None:
@@ -2699,6 +2709,7 @@ def _download_media(
     cookies_from_browser: str | None,
     cookie_use: CookieUse,
     cancellation_event: threading.Event | None,
+    duration_limit_seconds: float | None = None,
 ) -> int:
     """Download what was resolved; when a Bilibili or Douyin download from the
     main path fails, resolve the link the second way and download that.
@@ -2717,6 +2728,14 @@ def _download_media(
     except VideoSourceCancelled:
         raise
     except Exception as exc:
+        if resolved.main_failure and _download_fallback_may_help(exc):
+            # The fallback's own file failed after the main path could not
+            # resolve the link: the user hears the main path's message.
+            trace = list(resolved.resolution_trace or [])
+            if trace:
+                trace[-1] = {**{k: v for k, v in trace[-1].items() if k != "detail"}, "status": "failed",
+                             "stage": "download", "reason": video_source_failure_reason(exc)}
+            raise VideoSourceResolutionError(resolved.main_failure, trace) from exc
         site = _fallback_site(resolved)
         if site is None or not _download_fallback_may_help(exc):
             raise
@@ -2729,6 +2748,9 @@ def _download_media(
             if not getattr(exc, "resolution_trace", None):
                 exc.resolution_trace = trace  # type: ignore[attr-defined]
             raise
+        _check_limits_before_download(
+            second, duration_limit_seconds=duration_limit_seconds, video_dir=file_path.parent,
+        )
         try:
             size_bytes = _download_resolved(
                 second, file_path, on_progress,
@@ -2746,6 +2768,8 @@ def _download_media(
         resolved.provider = second.provider
         resolved.download_url = second.download_url
         resolved.audio_url = None
+        resolved.duration_seconds = second.duration_seconds or resolved.duration_seconds
+        resolved.estimated_size_bytes = second.estimated_size_bytes or resolved.estimated_size_bytes
         resolved.resolution_trace = second.resolution_trace
         return size_bytes
 
@@ -2901,6 +2925,7 @@ def download_video_source(
                         cookies_from_browser=cookies_from_browser,
                         cookie_use=cookie_use,
                         cancellation_event=cancellation_event,
+                        duration_limit_seconds=duration_limit_seconds,
                     )
                 except VideoSourceCancelled:
                     raise

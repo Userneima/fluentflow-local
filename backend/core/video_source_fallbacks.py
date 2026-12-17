@@ -166,7 +166,10 @@ def resolve_bilibili_api(
             return None, _bilibili_view_reason(view.get("code"))
         data = view.get("data") or {}
         pages = data.get("pages") or []
-        page = pages[part - 1] if 0 < part <= len(pages) else (pages[0] if pages else {})
+        if part > max(len(pages), 1):
+            # A part the video does not have: not the first part instead.
+            return None, "removed"
+        page = pages[part - 1] if pages else {}
         cid = page.get("cid") or data.get("cid")
         if not cid:
             return None, "no_downloadable_media"

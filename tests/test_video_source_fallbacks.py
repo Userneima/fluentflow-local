@@ -359,3 +359,41 @@ def test_a_bilibili_download_yt_dlp_fails_on_comes_through_the_api(monkeypatch, 
     assert saved.resolution_trace[-2] | {"detail": ""} == {
         "provider": "yt-dlp", "status": "failed", "stage": "download", "reason": "forbidden", "detail": "",
     }
+
+
+# ---- push review 2026-12-17 ---------------------------------------------------
+
+
+def test_a_part_the_video_does_not_have_is_not_fetched_as_the_first(monkeypatch, sites):
+    _yt_dlp_fails(monkeypatch)
+    sites.view["data"]["pages"] = [{"cid": 11, "duration": 126, "part": "一"}, {"cid": 22, "duration": 90, "part": "二"}]
+
+    with pytest.raises(vs.VideoSourceResolutionError) as caught:
+        vs.resolve_video(BILIBILI + "?p=3")
+
+    assert caught.value.resolution_trace[-1]["reason"] == "removed"
+    assert sites.urls("/player/playurl") == []
+
+
+def test_a_fallback_video_over_the_length_limit_is_refused_before_downloading(monkeypatch, sites, tmp_path):
+    """The resolver gives no length; the share page does, and the limit holds."""
+    _resolver_answers(monkeypatch)
+    calls = _downloads(monkeypatch, failing={"douyinvod.com"})
+
+    with pytest.raises(RuntimeError, match="视频时长过长"):
+        vs.download_video_source(DOUYIN, video_dir=tmp_path, duration_limit_seconds=60)
+
+    assert calls == ["https://v3-dy.douyinvod.com/a.mp4"]
+
+
+def test_when_the_fallbacks_file_fails_after_the_main_path_could_not_resolve_the_main_message_stays(monkeypatch, sites, tmp_path):
+    monkeypatch.setattr(vs, "_resolve_with_miuistore_attempt", lambda *_a, **_k: (None, "no_downloadable_media"))
+    _downloads(monkeypatch, failing={"snssdk.com"}, error="视频下载失败：403")
+
+    with pytest.raises(vs.VideoSourceResolutionError) as caught:
+        vs.download_video_source(DOUYIN, video_dir=tmp_path)
+
+    assert str(caught.value) == vs.DOUYIN_NO_MEDIA_MESSAGE
+    assert [(s["provider"], s["status"], s.get("stage")) for s in caught.value.resolution_trace] == [
+        ("miuistore", "failed", None), (fallbacks.DOUYIN_PROVIDER, "failed", "download"),
+    ]
