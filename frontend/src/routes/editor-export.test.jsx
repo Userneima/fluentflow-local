@@ -8,9 +8,10 @@ import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/reac
 import NoteExportMenu, {notionAsk} from './editor-export.jsx';
 
 const exportObsidian = vi.fn();
+const getJob = vi.fn();
 const copied = [];
 
-vi.mock('../app/shared.jsx', () => ({useApi: () => ({exportObsidian})}));
+vi.mock('../app/shared.jsx', () => ({useApi: () => ({exportObsidian, getJob})}));
 vi.mock('../lib/clipboard.js', () => ({copyToClipboard: async (text) => { copied.push(text); return true; }}));
 
 const refused = (detail) => Object.assign(new Error(detail.message), {payload: {detail}});
@@ -25,6 +26,8 @@ const pick = (label) => {
 
 beforeEach(() => {
     exportObsidian.mockReset();
+    getJob.mockReset();
+    getJob.mockResolvedValue({result: {task_id: 't1'}});
     showToast.mockReset();
     copied.length = 0;
 });
@@ -76,9 +79,18 @@ describe('the note export menu', () => {
     });
 
     it('offers to open the Notion page once one was recorded', () => {
+        getJob.mockResolvedValue({result: {task_id: 't1', notion_export: {url: 'https://www.notion.so/abc'}}});
         mount({task_id: 't1', notion_export: {url: 'https://www.notion.so/abc'}});
         fireEvent.click(screen.getByTestId('note-export'));
         expect(screen.getByRole('menuitem', {name: '打开 Notion 页面'})).toBeTruthy();
+    });
+
+    it('finds the page the agent recorded after the editor opened', async () => {
+        getJob.mockResolvedValue({result: {task_id: 't1', notion_export: {url: 'https://www.notion.so/new'}}});
+        mount();
+        fireEvent.click(screen.getByTestId('note-export'));
+        expect(getJob).toHaveBeenCalledWith('t1');
+        expect(await screen.findByRole('menuitem', {name: '打开 Notion 页面'})).toBeTruthy();
     });
 
     it('waits for an unsaved edit before exporting', () => {

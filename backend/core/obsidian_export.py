@@ -80,8 +80,10 @@ def vaults() -> list[dict[str, Any]]:
             continue
         listed = data.get("vaults") if isinstance(data, dict) else None
         for entry in (listed or {}).values() if isinstance(listed, dict) else []:
-            path = Path(str((entry or {}).get("path") or "")).expanduser()
-            if not str(path) or not path.is_dir():
+            raw = str((entry or {}).get("path") or "").strip()
+            # Path("") is the service's working folder, not a vault.
+            path = Path(raw).expanduser()
+            if not raw or not path.is_absolute() or not path.is_dir():
                 continue
             key = str(path.resolve())
             found[key] = {"path": key, "name": path.name, "last_opened_ms": int(entry.get("ts") or 0),
@@ -214,10 +216,12 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     previous = result.get(RESULT_KEY) if isinstance(result.get(RESULT_KEY), dict) else {}
     md = _note_path(target, stem, task_id, previous)
     shots = target / FOLDER / ATTACHMENTS / task_id[:8]
-    if test_copy.enabled() and not (test_copy.inside_copy(md) and test_copy.inside_copy(shots)):
-        # A folder in the vault may be a link leading out of the copy.
-        raise ObsidianExportError(test_copy.OUTSIDE_COPY, "outside_copy")
     body, files = _note_for_folder(task_id, note, shots, relative_to=md.parent)
+    writing = md.with_name(f".{md.name}.writing")
+    if test_copy.enabled() and not all(test_copy.inside_copy(path) for path in (
+            md, writing, shots, *(shots / path.name for path in files))):
+        # A folder or a file in the vault may be a link leading out of the copy.
+        raise ObsidianExportError(test_copy.OUTSIDE_COPY, "outside_copy")
     # A note a text model wrote says so at its top (decision 5.3).
     body = note_prompt.with_text_model_line(body, result)
     text = _properties(task_id, job, result, title, page_url) + body.rstrip() + "\n"
@@ -241,7 +245,6 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
             # A regenerated note reuses screenshot names for new pictures.
             if not (shots / path.name).exists() or not filecmp.cmp(path, shots / path.name, shallow=False):
                 shutil.copyfile(path, shots / path.name)
-    writing = md.with_name(f".{md.name}.writing")
     writing.write_text(text, encoding="utf-8")
     writing.replace(md)
 

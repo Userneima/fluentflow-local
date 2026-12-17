@@ -329,3 +329,23 @@ def test_a_test_copy_writes_only_into_a_vault_inside_the_copy(obsidian_lists, mo
     with pytest.raises(obsidian_export.ObsidianExportError) as refused:
         obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(linked))
     assert refused.value.code == "outside_copy" and list(outside.iterdir()) == []
+
+    # So is a screenshot in it linking to a real file.
+    real_file = tmp_path / "real.jpg"
+    real_file.write_bytes(b"real")
+    shots = inside / "FluentFlow" / "附件" / task_id[:8]
+    (shots / "note_0001.jpg").unlink()
+    (shots / "note_0001.jpg").symlink_to(real_file)
+    artifact_target_path(task_id, "frames/note_0001.jpg").write_bytes(b"\xff\xd8\xffnew")
+    with pytest.raises(obsidian_export.ObsidianExportError) as refused:
+        obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(inside))
+    assert refused.value.code == "outside_copy" and real_file.read_bytes() == b"real"
+
+
+def test_a_vault_entry_with_no_path_is_not_the_working_folder(monkeypatch, tmp_path):
+    config = tmp_path / "obsidian.json"
+    config.write_text(json.dumps({"vaults": {"a": {"path": ""}, "b": {"ts": 1}, "c": {"path": "relative"}}}), encoding="utf-8")
+    monkeypatch.setenv(obsidian_export.CONFIG_ENV, str(config))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "relative").mkdir()
+    assert obsidian_export.vaults() == []

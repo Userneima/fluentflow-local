@@ -2,7 +2,9 @@
 // (backend/core/obsidian_export.py; the vault is picked once when there are
 // several, then remembered), or to Notion through the user's own agent, which
 // has the Notion connection FluentFlow does not (backend/core/notion_export.py):
-// the item copies the sentence to paste to it.
+// the item copies the sentence to paste to it. The agent records the page it
+// made after the editor opened, so the menu asks the service for it each time
+// it opens.
 import {useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Download} from 'lucide-react';
@@ -50,11 +52,15 @@ const VaultDialog = ({zh, vaults, onPick, onCancel}) => {
 
 const NoteExportMenu = ({lang, result, title, saving, showToast}) => {
     const zh = lang === 'zh';
-    const {exportObsidian} = useApi();
+    const {exportObsidian, getJob} = useApi();
     const [busy, setBusy] = useState(false);
     const [vaults, setVaults] = useState(null);
     const taskId = result?.task_id || '';
-    const notionUrl = result?.notion_export?.url || '';
+    const [recordedUrl, setRecordedUrl] = useState(null);
+    const notionUrl = recordedUrl ?? (result?.notion_export?.url || '');
+    const refreshNotionUrl = () => {
+        getJob(taskId).then((job) => setRecordedUrl(job?.result?.notion_export?.url || ''), () => {});
+    };
 
     const toObsidian = async (vault) => {
         setVaults(null);
@@ -90,6 +96,7 @@ const NoteExportMenu = ({lang, result, title, saving, showToast}) => {
                     <button
                         type="button"
                         data-testid="note-export"
+                        onClick={refreshNotionUrl}
                         disabled={busy || saving || !taskId}
                         title={saving ? (zh ? '你刚改的还在保存，存好再导出' : 'Your last edit is still saving') : (zh ? '导出到 Obsidian 或 Notion' : 'Export to Obsidian or Notion')}
                         className={button('secondary', 'sm')}
