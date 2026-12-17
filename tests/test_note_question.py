@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.routers.local_note_question as route
-from backend.core import claude_code_note, claude_text, job_store, model_usage, note_question
+from backend.core import claude_code_note, claude_text, job_store, model_usage, note_question, note_question_long
 
 SEGMENTS = [
     {"start": 0.0, "end": 40.0, "text": "开场介绍今天讲向量检索"},
@@ -479,3 +479,130 @@ def test_the_agent_lists_and_answers_waiting_questions_over_its_own_route(monkey
     again = client.post(path, headers=headers, json={"answer": "b"})
     assert again.status_code == 409 and again.json()["detail"]["code"] == "not_waiting"
     assert client.get(f"/agent/v1/ask-questions?task_id={job['task_id']}", headers=headers).json()["questions"] == []
+
+
+# A recording too long to send whole (decision 6.141). Requirement (王愉超,
+# 2026-12-17): a short recording is asked as before; a very long one can be
+# asked, from the moment and what the question points at, and the model can
+# read more of the transcript when that is not enough; every channel.
+
+@pytest.fixture
+def long_past(monkeypatch):
+    """A recording of 14 hours counts as long: the real threshold needs some
+    36 hours of talk, which only makes the test slow."""
+    monkeypatch.setattr(note_question_long, "LONG_CHARS", 200_000)
+
+
+def _long_job(hours: int = 14) -> dict:
+    """Talk every 15 seconds for ``hours``, with a few lines to find."""
+    segments = []
+    for n in range(hours * 240):
+        start = n * 15.0
+        segments.append({"start": start, "end": start + 15, "text": f"第{n}句普通的话，讲课内容平平无奇" * 7})
+    segments[2] = {**segments[2], "text": "开场先讲今天的安排"}
+    segments[9 * 240] = {**segments[9 * 240], "text": "这里第一次提到 LangChain 这个框架"}
+    segments[12 * 240] = {**segments[12 * 240], "text": "重排模型把召回的文档再排一遍"}
+    task_id = f"ask-long-{uuid.uuid4().hex[:8]}"
+    result = {"display_segments": segments}
+    job_store.upsert_job(task_id=task_id, status="completed", result=result)
+    return {"task_id": task_id, "result": result}
+
+
+def test_a_short_recording_still_sends_the_whole_transcript():
+    job = _job()
+    model = Model()
+    asked, _, _ = _ask(job, model)
+    assert not asked.long and len(model.asked) == 1
+    system, _, _, _ = model.asked[0]
+    assert "--- 转录稿 ---" in system and "最后讲重排模型" in system and "目录" not in system
+
+
+def test_a_long_recording_sends_contents_the_moment_and_the_lines_with_the_questions_words(long_past):
+    job = _long_job()
+    model = Model(pieces=("LangChain 在 [9:00:00] 提过。",))
+    asked, turn, shown = _ask(job, model, question="LangChain 在哪里提过？", at=12 * 3600 + 20)
+    assert asked.long and len(model.asked) == 1
+    system, user, _, _ = model.asked[0]
+    assert len(system) < 200_000 / 3
+    assert "--- 目录 ---" in system and "[0:00:30] 开场先讲今天的安排" in system
+    assert "[9:00:00] 这里第一次提到 LangChain" in user
+    assert "他现在播放到 [12:00:20]" in user and "重排模型把召回的文档" in user
+    assert user.rstrip().endswith("他的问题：LangChain 在哪里提过？")
+    assert shown == ["LangChain 在 [9:00:00] 提过。"] and turn["answer"] == "LangChain 在 [9:00:00] 提过。"
+    # The same opening for a follow-up on the recording, for the provider's cache.
+    _ask(job, model, question="重排是什么？")
+    assert model.asked[1][0] == system
+
+
+class LookingUp(Model):
+    """Asks to read more first, then answers."""
+
+    def __init__(self, lookup: str) -> None:
+        super().__init__()
+        self.lookup = lookup
+
+    def __call__(self, system, user, on_text, stopped, on_status=None):
+        self.asked.append((system, user, None, None))
+        reply = self.lookup if len(self.asked) == 1 else "第五小时讲的是第1200句 [5:00:00]。"
+        for at in range(0, len(reply), 3):
+            on_text(reply[at:at + 3])
+        return reply
+
+
+def test_a_long_recording_model_reads_what_it_asks_for_once_and_only_the_answer_is_shown(long_past):
+    job = _long_job()
+    model = LookingUp("查原文\n时间 5:00:00-9:59:00\n搜 LangChain\n搜 不存在的词")
+    asked, turn, shown = _ask(job, model, question="第五小时讲了什么？")
+    assert asked.long and len(model.asked) == 2
+    again = model.asked[1][1]
+    assert again.startswith(model.asked[0][1])
+    read = again.split("你查的原文：", 1)[1]
+    assert "[5:00:00] 第1200句" in read and "[5:14:45] 第1259句" in read
+    assert "[5:15:15]" not in read, "a stretch is at most fifteen minutes"
+    assert "[9:00:00] 这里第一次提到 LangChain" in read
+    assert "".join(shown) == "第五小时讲的是第1200句 [5:00:00]。" and "查原文" not in "".join(shown)
+    assert turn["answer"] == "第五小时讲的是第1200句 [5:00:00]。"
+
+
+def test_a_model_that_says_the_whole_transcript_is_too_long_is_asked_the_long_way():
+    job = _job()
+    calls: list[str] = []
+
+    def model(system, user, on_text, stopped, on_status=None):
+        calls.append(system)
+        if len(calls) == 1:
+            raise RuntimeError("Error code: 400 - This model's maximum context length is 131072 tokens")
+        on_text("从目录答 [05:00]。")
+        return "从目录答 [05:00]。"
+
+    asked, turn, shown = _ask(job, model)
+    assert not asked.long and len(calls) == 2
+    assert "--- 转录稿 ---" in calls[0] and "--- 目录 ---" in calls[1]
+    assert shown == ["从目录答 [05:00]。"] and turn["answer"] == "从目录答 [05:00]。"
+
+    def broken(system, user, on_text, stopped, on_status=None):
+        raise RuntimeError("connection reset")
+
+    with pytest.raises(note_question.NoteQuestionError, match="connection reset"):
+        _ask(job, broken)
+
+
+def test_a_long_recordings_question_tells_the_users_agent_to_read_only_the_pages_it_needs(long_past):
+    job = _long_job()
+    asked = note_question.prepare(job, question="LangChain 在哪里提过？", at=None,
+                                  answerer=(None, note_question.AGENT))
+    note_question.wait_for_agent(asked)
+    [item] = note_question.pending(job["task_id"])
+    assert item["long_recording"] and "read_transcript" in item["how_to_read"]
+    assert "[9:00:00] 这里第一次提到 LangChain" in item["matches"]
+    short = _agent_job()
+    note_question.wait_for_agent(note_question.prepare(short, question="q", answerer=(None, note_question.AGENT)))
+    [plain] = note_question.pending(short["task_id"])
+    assert "long_recording" not in plain
+
+
+def test_a_lookup_is_read_only_from_its_first_line_and_kept_within_bounds():
+    assert note_question_long.parse_lookup("视频里讲了查原文这件事") is None
+    ranges, words = note_question_long.parse_lookup(
+        "查原文\n时间 [1:00:00]-[3:00:00]\n时间 10:00-12:00\n搜 甲\n搜 乙\n搜 丙")
+    assert ranges == [(3600.0, 4500.0), (600.0, 720.0)] and words == ["甲", "乙"]

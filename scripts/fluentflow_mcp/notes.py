@@ -428,7 +428,8 @@ def replace_note_text(
         "around (the transcript two minutes before to half a minute after at), asked_before (this "
         "recording's earlier questions and answers) and title; rules is how to answer, the same rules "
         "FluentFlow's own model follows. Read more of the transcript with read_transcript when around is "
-        "not enough. Then call again with task_id, question_id, answer (Chinese markdown, times as [12:34] "
+        "not enough. A recording too long to read whole also has long_recording, how_to_read and matches "
+        "(lines with the question's words): read only the pages you need. Then call again with task_id, question_id, answer (Chinese markdown, times as [12:34] "
         "copied from the transcript) and model; the page shows it within seconds. code not_waiting: "
         "already answered or cleared, skip it. When the user says they asked something in FluentFlow, "
         "or the page told them to hand it to you, this is the tool."),

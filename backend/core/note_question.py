@@ -22,7 +22,11 @@ like any other.
 
 The whole transcript comes before the question so a follow-up on the same
 recording repeats the same opening, which the provider's cache serves at a
-fraction of the price. The note is not sent: the reader edits it, and the
+fraction of the price. A recording whose transcript is longer than
+``note_question_long.LONG_CHARS`` (about 13 hours of talk), or one a model
+says is too long for it, is asked about from a table of contents, the words
+around the moment and those carrying the question's words, and the model may
+look up more once (decision 6.142). The note is not sent: the reader edits it, and the
 answer is read from what was said (decision 6.140). A question about a passage
 of the note carries that passage.
 """
@@ -33,7 +37,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from backend.core import job_store, model_usage, note_section_times
+from backend.core import job_store, model_usage, note_question_long, note_section_times
 from backend.core.result_schema import canonical_display_segments
 
 ITEM = "边看边问"
@@ -120,23 +124,49 @@ def _turns(history: Any) -> list[tuple[str, str]]:
     return turns[-MAX_TURNS:]
 
 
+def _question_parts(
+    lines: list[tuple[float, str]], *, question: str, at: float | None, history: Any, passage: str,
+) -> tuple[list[str], str | None, list[str]]:
+    """What comes with the question, short or long recording alike: the
+    questions asked before; the words around the moment; the passage and the
+    question."""
+    hours = _past_an_hour(lines)
+    earlier: list[str] = []
+    turns = _turns(history)
+    if turns:
+        earlier.append("之前问过的：\n" + "\n\n".join(f"问：{q}\n答：{a}" for q, a in turns))
+    around = (f"他现在播放到 [{_stamp(at, hours)}]。这一刻前后的原话：\n{_around(lines, at)}"
+              if at is not None else None)
+    after: list[str] = []
+    if passage.strip():
+        after.append(f"他选了这一段来问：\n{passage.strip()[:MAX_PASSAGE]}")
+    after.append(f"他的问题：{question}")
+    return earlier, around, after
+
+
 def build_prompt(
     *, segments: list[dict[str, Any]], question: str, at: float | None, history: Any = None,
     passage: str = "",
 ) -> tuple[str, str]:
+    """The whole transcript and the question (decisions 6.139, 6.140)."""
+    lines = _lines(segments)
+    system = f"{SYSTEM}\n\n--- 转录稿 ---\n{_transcript(lines, _past_an_hour(lines))}"
+    earlier, around, after = _question_parts(lines, question=question, at=at, history=history, passage=passage)
+    return system, "\n\n".join(earlier + ([around] if around is not None else []) + after)
+
+
+def build_long_prompt(
+    *, segments: list[dict[str, Any]], question: str, at: float | None, history: Any = None,
+    passage: str = "",
+) -> tuple[str, str]:
+    """A recording too long to send whole (``note_question_long``)."""
     lines = _lines(segments)
     hours = _past_an_hour(lines)
-    system = f"{SYSTEM}\n\n--- 转录稿 ---\n{_transcript(lines, hours)}"
-    parts: list[str] = []
-    turns = _turns(history)
-    if turns:
-        parts.append("之前问过的：\n" + "\n\n".join(f"问：{q}\n答：{a}" for q, a in turns))
-    if at is not None:
-        parts.append(f"他现在播放到 [{_stamp(at, hours)}]。这一刻前后的原话：\n{_around(lines, at)}")
-    if passage.strip():
-        parts.append(f"他选了这一段来问：\n{passage.strip()[:MAX_PASSAGE]}")
-    parts.append(f"他的问题：{question}")
-    return system, "\n\n".join(parts)
+    earlier, around, after = _question_parts(lines, question=question, at=at, history=history, passage=passage)
+    system, middle = note_question_long.build_prompt(
+        lines, lambda seconds: _stamp(seconds, hours), question=question, earlier=earlier, around=around,
+    )
+    return system, "\n\n".join(([middle] if middle else []) + after)
 
 
 @dataclass(frozen=True)
@@ -152,6 +182,10 @@ class Asked:
     stream: Stream | None
     """``None``: no model on this machine, the user's own agent answers."""
     model: str
+    segments: tuple[dict[str, Any], ...] = ()
+    history: tuple[dict[str, Any], ...] = ()
+    long: bool = False
+    """Asked from a table of contents, not the whole transcript."""
 
 
 def _answerer() -> tuple[Stream, str]:
@@ -208,12 +242,51 @@ def prepare(
     task_id = str(job.get("task_id") or "")
     stream, model_name = answerer if answerer is not None else _answerer()
     selected = str(passage or "").strip()[:MAX_PASSAGE]
-    system, user = build_prompt(
-        segments=segments, question=question, at=moment,
-        history=job_store.list_note_questions(task_id) if task_id else [], passage=selected,
+    asked_before = job_store.list_note_questions(task_id) if task_id else []
+    lines = _lines(segments)
+    long = note_question_long.is_long(len(_transcript(lines, _past_an_hour(lines))))
+    system, user = (build_long_prompt if long else build_prompt)(
+        segments=segments, question=question, at=moment, history=asked_before, passage=selected,
     )
     return Asked(task_id=task_id, question=question, at=moment, passage=selected,
-                 system=system, user=user, stream=stream, model=model_name)
+                 system=system, user=user, stream=stream, model=model_name,
+                 segments=tuple(segments), history=tuple(asked_before), long=long)
+
+
+def _ask_long(
+    asked: Asked, on_text: Callable[[str], None], stopped: threading.Event,
+    on_status: Callable[[str], None] | None,
+) -> str:
+    assert asked.stream is not None
+    system, user = asked.system, asked.user
+    if not asked.long:
+        system, user = build_long_prompt(
+            segments=list(asked.segments), question=asked.question, at=asked.at,
+            history=list(asked.history), passage=asked.passage,
+        )
+    lines = _lines(list(asked.segments))
+    hours = _past_an_hour(lines)
+    return note_question_long.ask(
+        asked.stream, system, user, lines, lambda seconds: _stamp(seconds, hours), on_text, stopped, on_status,
+    )
+
+
+def _ask(
+    asked: Asked, on_text: Callable[[str], None], stopped: threading.Event,
+    on_status: Callable[[str], None] | None,
+) -> str:
+    """The whole transcript, or for a long recording the table of contents;
+    a model that says the whole transcript is too long for it is asked again
+    the long way, before it has written anything."""
+    assert asked.stream is not None
+    if asked.long:
+        return _ask_long(asked, on_text, stopped, on_status)
+    try:
+        return asked.stream(asked.system, asked.user, on_text, stopped, on_status)
+    except Exception as exc:  # noqa: BLE001 - only a prompt too long is retried
+        if stopped.is_set() or not asked.segments or not note_question_long.too_long_for_model(exc):
+            raise
+    return _ask_long(asked, on_text, stopped, on_status)
 
 
 def answer(
@@ -225,7 +298,7 @@ def answer(
     was set before the answer was finished: a part answer is not kept."""
     try:
         with model_usage.scope(asked.task_id or None, None, ITEM):
-            text = (asked.stream(asked.system, asked.user, on_text, stopped, on_status) or "").strip()
+            text = (_ask(asked, on_text, stopped, on_status) or "").strip()
     except NoteQuestionError:
         raise
     except Exception as exc:  # noqa: BLE001 - the reason goes back to the page
@@ -283,6 +356,11 @@ def pending(task_id: str | None = None) -> list[dict[str, Any]]:
         segments = canonical_display_segments(job.get("result") or {})
         lines = _lines(segments)
         before = [turn for turn in job_store.list_note_questions(item["task_id"]) if not turn["pending"] and turn["id"] < item["id"]]
+        hours = _past_an_hour(lines)
+        long = {}
+        if note_question_long.is_long(len(_transcript(lines, hours))):
+            long = {**note_question_long.agent_hint(),
+                    "matches": note_question_long.matches(lines, item["question"], lambda s: _stamp(s, hours))}
         waiting.append({
             "task_id": item["task_id"], "question_id": item["id"], "question": item["question"],
             "at": _stamp(item["at"], _past_an_hour(lines)) if item["at"] is not None else None,
@@ -290,6 +368,7 @@ def pending(task_id: str | None = None) -> list[dict[str, Any]]:
             "around": _around(lines, item["at"]) if item["at"] is not None else "",
             "asked_before": [{"question": q, "answer": a} for q, a in _turns(before)],
             "title": str(((job.get("result") or {}).get("display_title")) or job.get("source_filename") or ""),
+            **long,
         })
     return waiting
 
