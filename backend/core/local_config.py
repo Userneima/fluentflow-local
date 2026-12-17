@@ -340,9 +340,12 @@ def _next_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[st
             else:
                 next_preferences.pop(key, None)
         elif key == "obsidian_vault":
+            from backend.core import obsidian_export
             folder = str(value).strip()
             if folder and not Path(folder).expanduser().is_dir():
                 raise ValueError(f"找不到这个文件夹：{value}")
+            if folder and not obsidian_export.is_vault(Path(folder)):
+                raise ValueError(f"「{value}」不是 Obsidian 的库：Obsidian 没打开过它，里面也没有 .obsidian 文件夹。")
             if folder:
                 next_preferences[key] = str(Path(folder).expanduser().resolve())
             else:

@@ -24,9 +24,10 @@ them, so with this switch on:
   or ``enabled``), and its output folder is never written
   (``output_folder.sync``);
 - nothing is pushed to or pulled from Feishu, and nothing is exported there,
-  for a copied task or a new one: the agent's export is refused unless it is
-  a PDF, and both Feishu exporters refuse on their own; a PDF is written only
-  inside the copy (``export_dir``);
+  for a copied task or a new one: the agent's export to Feishu is refused,
+  and both Feishu exporters refuse on their own; a PDF is written only
+  inside the copy (``export_dir``), an Obsidian note only into a vault inside
+  it (``inside_copy``);
 - the page it serves sends every request back to this service
   (``page_config``), whatever its build or its port says;
 - the page may come from a build of its own (``FRONTEND_ENV``), to look at a
@@ -266,9 +267,11 @@ def _named_tasks(fields: Any) -> list[str]:
 
 def _exports_to_feishu(path: str, body: Any) -> bool:
     """The agent's export (``POST /agent/v1/tasks/{id}/exports``) goes to
-    Feishu unless its body asks for a PDF."""
+    Feishu when its body names no target or names Feishu. A PDF and an
+    Obsidian export check on their own that they write inside the copy; a
+    Notion export only writes the page draft into the copy's storage."""
     target = body.get("target") if isinstance(body, dict) else None
-    return bool(_EXPORT_PATH.search(path)) and str(target or "lark").strip().lower() != "pdf"
+    return bool(_EXPORT_PATH.search(path)) and str(target or "lark").strip().lower() in {"lark", "feishu"}
 
 
 def refusal(method: str, path: str, body: Any = None, query: Any = ()) -> str | None:

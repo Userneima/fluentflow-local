@@ -12,6 +12,7 @@ What should hold (task card 2026-12-17-Notion和Obsidian导出):
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from pathlib import Path
 
@@ -140,6 +141,46 @@ def test_a_note_of_another_task_with_the_same_title_is_not_written_over(obsidian
     assert one != two and two.name == "最小二乘法-2.md" and one.is_file()
 
 
+def test_a_note_it_cannot_read_is_not_written_over(obsidian_lists):
+    obsidian_lists("学习")
+    task_id = _task()
+    note = Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)["note_path"])
+    note.write_text("用户改过的内容\n", encoding="utf-8")
+    note.chmod(0)
+    try:
+        if os.access(note, os.R_OK):
+            pytest.skip("running as a user who reads any file")
+        # Whose note it is cannot be read either, so the export goes to a name of its own.
+        again = Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)["note_path"])
+        assert again != note
+    finally:
+        note.chmod(0o644)
+    assert note.read_text(encoding="utf-8") == "用户改过的内容\n"
+
+
+def test_a_renamed_note_whose_old_name_another_task_took_is_not_written_over(obsidian_lists):
+    obsidian_lists("学习")
+    first = _task()
+    path = Path(obsidian_export.export(first, client_id=LOCAL_OWNER_ID)["note_path"])
+    path.rename(path.with_name("改了名.md"))
+    second = _task()
+    assert Path(obsidian_export.export(second, client_id=LOCAL_OWNER_ID)["note_path"]) == path
+    again = Path(obsidian_export.export(first, client_id=LOCAL_OWNER_ID)["note_path"])
+    assert again != path and f'fluentflow_task: "{second}"' in path.read_text(encoding="utf-8")
+
+
+def test_a_folder_that_is_not_a_vault_cannot_be_saved_as_the_choice(obsidian_lists, tmp_path):
+    from backend.core.local_config import save_preferences
+
+    (vault,) = obsidian_lists("学习")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(ValueError):
+        save_preferences({"obsidian_vault": str(plain)})
+    save_preferences({"obsidian_vault": str(vault)})
+    assert get_preference("obsidian_vault") == str(vault.resolve())
+
+
 def test_no_obsidian_on_the_machine_says_so(obsidian_lists):
     obsidian_lists()
     with pytest.raises(obsidian_export.ObsidianExportError) as refused:
@@ -179,7 +220,7 @@ def test_the_notion_page_lists_each_screenshot_to_upload():
     assert "existing_url" not in package and "notion-create-pages" in package["next_steps"]
 
 
-def test_a_recorded_notion_page_is_updated_next_time():
+def test_a_recorded_notion_page_is_left_alone_and_the_next_export_makes_a_new_one():
     task_id = _task()
     with pytest.raises(notion_export.NotionExportError):
         notion_export.record(task_id, "https://example.com/not-notion", client_id=LOCAL_OWNER_ID)
@@ -189,18 +230,31 @@ def test_a_recorded_notion_page_is_updated_next_time():
     for url in ("https://www.notion.so/abc123", "https://team.notion.site/abc123"):
         notion_export.record(task_id, url, client_id=LOCAL_OWNER_ID)
     # The address the Notion connector answered with when the page was made (2026-12-17).
-    page = "https://app.notion.com/p/439e7b058336819faad7c57b868cdf76?pvs=204"
+    page = "https://app.notion.com/p/0123456789abcdef0123456789abcdef?pvs=204"
     notion_export.record(task_id, page, client_id=LOCAL_OWNER_ID)
 
     assert job_store.get_job(task_id)["result"]["notion_export"]["url"] == page
     package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID)
     assert package["existing_url"] == page
-    assert "replace_content" in package["next_steps"]
+    # FluentFlow cannot read back what the user added in Notion, so the page is never replaced.
+    assert "replace_content" not in package["next_steps"]
+    assert "do not change existing_url" in package["next_steps"] and "notion-create-pages" in package["next_steps"]
 
 
 def test_code_blocks_reach_notion_unchanged():
-    body, images = notion_export.notion_markdown("t", "# T\n\n```md\n> [!note] x\n[[#a|b]]\n```\n")
-    assert "> [!note] x\n[[#a|b]]" in body and images == []
+    body, images = notion_export.notion_markdown("t", "# T\n\n```md\n> [!note] x\n[[#a|b]]\n\n\n\nend\n```\n\n\n\nafter\n")
+    assert "> [!note] x\n[[#a|b]]\n\n\n\nend" in body and images == [], "blank lines in code stay as written"
+    assert "```\n\nafter" in body, "outside code, blank lines still run together"
+
+
+def test_screenshots_and_heading_links_inside_a_callout_go_to_notion_too():
+    task_id = _task()
+    note = f"# T\n\n> [!tip] 看图\n> ![框里](/jobs/{task_id}/artifacts/frame?file=note_0001.jpg)\n> 见[[#二|第二章]]。\n"
+    body, images = notion_export.notion_markdown(task_id, note)
+    assert [i["placeholder"] for i in images] == ["ffimg-1"]
+    assert "![框里](ffimg-1)" in body and "/artifacts/" not in body
+    assert "见第二章。" in body and "[[" not in body
+    assert body.index("<callout") < body.index("ffimg-1") < body.index("</callout>")
 
 
 def test_the_agent_route_exports_both(obsidian_lists, monkeypatch):

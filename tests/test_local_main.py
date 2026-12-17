@@ -211,7 +211,7 @@ def test_lan_mode_another_device_cannot_read_tasks_without_the_token(monkeypatch
     monkeypatch.setenv("FLUENTFLOW_ALLOW_NON_LOOPBACK", "1")
     monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "lan-secret")
 
-    for path in ("/jobs", "/runtime-config", "/version", "/agent/v1/tasks", "/video-sources/jobs"):
+    for path in ("/jobs", "/runtime-config", "/version", "/agent/v1/tasks", "/video-sources/jobs", "/obsidian/vaults"):
         r = _request_as_peer(_LAN, "GET", path)
         assert r.status_code == 401, path
         assert "菜单 → Agent 接入" in r.json()["detail"], path

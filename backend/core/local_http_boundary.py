@@ -56,6 +56,7 @@ LOCAL_API_PREFIXES = frozenset(
         "health",
         "hotword-libraries",
         "jobs",
+        "obsidian",
         "process",
         "queue",
         "regenerate-summary",

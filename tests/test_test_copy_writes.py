@@ -392,9 +392,12 @@ def test_an_agent_export_to_feishu_is_refused_for_any_task(copy_of, body):
     assert test_copy.refusal("POST", f"/agent/v1/tasks/{uuid.uuid4().hex}/exports", body) == test_copy.NO_FEISHU
 
 
-def test_an_agent_pdf_export_passes_the_check(copy_of):
+@pytest.mark.parametrize("target", ["pdf", "obsidian", "notion"])
+def test_an_agent_export_that_is_not_to_feishu_passes_the_check(copy_of, target):
+    """A PDF and an Obsidian note check on their own that they stay in the
+    copy; a Notion export writes only its page draft into the copy."""
     copy_of()
-    assert test_copy.refusal("POST", f"/agent/v1/tasks/{uuid.uuid4().hex}/exports", {"target": "pdf"}) is None
+    assert test_copy.refusal("POST", f"/agent/v1/tasks/{uuid.uuid4().hex}/exports", {"target": target}) is None
 
 
 def test_the_export_route_sends_nothing_to_feishu_for_a_task_made_in_the_copy(copy_of, monkeypatch):

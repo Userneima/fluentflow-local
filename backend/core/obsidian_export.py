@@ -92,6 +92,11 @@ def _usable(path: Path, listed: list[dict[str, Any]]) -> bool:
     return path.is_dir() and (str(path) in {v["path"] for v in listed} or (path / ".obsidian").is_dir())
 
 
+def is_vault(path: Path) -> bool:
+    """Whether ``path`` is an Obsidian vault: one Obsidian lists, or a folder holding ``.obsidian``."""
+    return _usable(path.expanduser().resolve(), vaults())
+
+
 def chosen_vault(asked: str | None = None) -> Path:
     """The vault to write into, or ``ObsidianExportError`` saying what to do."""
     listed = vaults()
@@ -105,7 +110,7 @@ def chosen_vault(asked: str | None = None) -> Path:
     saved = str(get_preference(PREFERENCE) or "").strip()
     if saved:
         path = Path(saved).expanduser().resolve()
-        if path.is_dir():
+        if _usable(path, listed):
             return path
     if len(listed) == 1:
         return Path(listed[0]["path"])
@@ -153,7 +158,7 @@ def _owner(path: Path) -> str:
     """The task a note in the vault was exported from, read from its properties."""
     try:
         head = path.read_text(encoding="utf-8")[:4000]
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return ""
     match = re.search(r'^fluentflow_task:\s*"?([0-9a-zA-Z_-]+)"?\s*$', head, re.MULTILINE)
     return match.group(1) if match else ""
@@ -162,7 +167,10 @@ def _owner(path: Path) -> str:
 def _note_path(vault: Path, stem: str, task_id: str, previous: dict[str, Any]) -> Path:
     recorded = str(previous.get("path") or "")
     if recorded and str(previous.get("vault") or "") == str(vault):
-        return Path(recorded)
+        path = Path(recorded)
+        # The user may have renamed it and another task's note taken the name since.
+        if not path.exists() or _owner(path) == task_id:
+            return path
     folder = vault / FOLDER
     for n in range(1, 100):
         candidate = folder / (f"{stem}.md" if n == 1 else f"{stem}-{n}.md")
@@ -210,8 +218,11 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     kept = None
     try:
         on_disk = md.read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
         on_disk = ""
+    except (OSError, UnicodeDecodeError) as exc:
+        # Replacing a note it cannot read would lose it with no copy kept.
+        raise ObsidianExportError(f"读不了库里已有的「{md.name}」（{exc}），没有覆盖它。", "unreadable") from exc
     if on_disk and on_disk != text and _digest(on_disk) != previous.get("written_digest"):
         # Changed in the vault since FluentFlow wrote it: keep that version first.
         kept_md = _artifact_storage_dir() / task_id / "obsidian" / md.name
@@ -243,4 +254,4 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     return answer
 
 
-__all__ = ["ObsidianExportError", "chosen_vault", "export", "obsidian_uri", "vaults"]
+__all__ = ["ObsidianExportError", "chosen_vault", "export", "is_vault", "obsidian_uri", "vaults"]

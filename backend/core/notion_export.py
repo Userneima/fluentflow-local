@@ -20,7 +20,10 @@ saying a text model wrote the note is added at the top (decision 5.3). A footer
 names the task and links its page in FluentFlow (note and playback).
 
 Once the page exists, ``record`` keeps its address on the task, so the editor
-links it and the next export updates that page instead of making another.
+links it. Exporting again makes a new page and leaves the old one as it is:
+FluentFlow cannot read back what the user added in Notion, so replacing the
+old page could lose it (a Feishu export keeps the remote copy first; here
+there is nothing to keep it with).
 """
 
 from __future__ import annotations
@@ -54,7 +57,7 @@ class NotionExportError(RuntimeError):
         self.code = code
 
 
-def _callout(lines: list[str], start: int) -> tuple[list[str], int]:
+def _callout(lines: list[str], start: int, convert) -> tuple[list[str], int]:
     match = _CALLOUT_START.match(lines[start])
     assert match is not None
     indent, kind, title = match.group(1), match.group(2).lower(), match.group(3).strip()
@@ -63,10 +66,12 @@ def _callout(lines: list[str], start: int) -> tuple[list[str], int]:
     index = start + 1
     while index < len(lines) and lines[index].startswith(indent) and lines[index][len(indent):].startswith(">"):
         rest = lines[index][len(indent) + 1:]
-        body.append(rest[1:] if rest.startswith(" ") else rest)
+        body.extend(convert(rest[1:] if rest.startswith(" ") else rest))
         index += 1
     while body and not body[-1].strip():
         body.pop()
+    while body and not body[0].strip():
+        body.pop(0)
     out = [f'<callout icon="{emoji}" color="{_COLOURS.get(background, "gray_bg")}">',
            f"**{title}**" if title else (body.pop(0) if body else "")]
     if body:
@@ -89,15 +94,28 @@ def notion_markdown(task_id: str, note: str) -> tuple[str, list[dict[str, str]]]
         images.append({"placeholder": key, "path": str(path), "caption": caption})
         return f"![{caption}]({key})"
 
+    def convert(line: str) -> list[str]:
+        """One line outside code: heading links keep their words, screenshots
+        become placeholders (one alone on its line gets blank lines around it,
+        since an image is a block of its own in Notion)."""
+        line = _HEADING_LINK.sub(lambda m: m.group(2) or m.group(1), line)
+        alone = _IMAGE.match(line)
+        if alone:
+            replaced = placeholder(alone.group(2), alone.group(3))
+            if replaced is not None:
+                return ["", replaced, ""]
+        return [_INLINE_IMAGE.sub(lambda m: placeholder(m.group(1), m.group(2)) or m.group(0), line)]
+
     lines = note.replace("\r\n", "\n").split("\n")
     code = note_spacing.in_code(lines)
-    out: list[str] = []
+    # (line, inside code): blank lines run together outside code only.
+    out: list[tuple[str, bool]] = []
     index = 0
     title_dropped = False
     while index < len(lines):
         line = lines[index]
         if code[index]:
-            out.append(line)
+            out.append((line, True))
             index += 1
             continue
         if not title_dropped and line.startswith("# "):
@@ -105,25 +123,19 @@ def notion_markdown(task_id: str, note: str) -> tuple[str, list[dict[str, str]]]
             index += 1
             continue
         if _CALLOUT_START.match(line):
-            block, index = _callout(lines, index)
-            out.extend(block)
+            block, index = _callout(lines, index, convert)
+            out += [(part, False) for part in block]
             continue
-        line = _HEADING_LINK.sub(lambda m: m.group(2) or m.group(1), line)
-        alone = _IMAGE.match(line)
-        if alone:
-            replaced = placeholder(alone.group(2), alone.group(3))
-            if replaced is not None:
-                # An image is a block of its own in Notion, with blank lines around it.
-                if out and out[-1].strip():
-                    out.append("")
-                out += [replaced, ""]
-                index += 1
-                continue
-        line = _INLINE_IMAGE.sub(lambda m: placeholder(m.group(1), m.group(2)) or m.group(0), line)
-        out.append(line)
+        out += [(part, False) for part in convert(line)]
         index += 1
-    text = "\n".join(out).strip("\n")
-    return re.sub(r"\n{3,}", "\n\n", text), images
+    kept: list[str] = []
+    for line, in_code in out:
+        if not in_code and not line.strip() and (not kept or not kept[-1].strip()):
+            continue
+        kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return "\n".join(kept), images
 
 
 def _title_of(note: str, result: dict[str, Any], task_id: str) -> str:
@@ -163,11 +175,10 @@ def package(task_id: str, *, client_id: str | None = None, page_url: str = "") -
     answer["next_steps"] = (
         "1. For each image: notion-create-file-upload with the file's name, POST the file to upload_url "
         "(multipart field file, with upload_headers), and replace its placeholder in the markdown with the "
-        "markdown_source you get back. 2. "
-        + ("Replace the content of existing_url with notion-update-page (replace_content). "
-           if previous.get("url") else
-           "notion-create-pages with title and the markdown as content: a private draft unless the user named "
-           "a parent page or database. ")
+        "markdown_source you get back. 2. notion-create-pages with title and the markdown as content: a "
+        "private draft unless the user named a parent page or database. "
+        + ("Make a new page: do not change existing_url, the user may have edited it in Notion; tell them "
+           "the earlier page is still there. " if previous.get("url") else "")
         + "3. Call export_result again with target=notion and notion_url=<the page's URL> to record it."
     )
     return answer

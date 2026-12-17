@@ -249,8 +249,9 @@ def write_note_from_cut_media(
         "target=notion: FluentFlow has no Notion login, you make the page with your own Notion connector. "
         "It returns title, markdown_path (the page as Notion-flavored Markdown; read the file), images "
         "(placeholder, path) and next_steps: upload each image, put its markdown_source in place of the "
-        "placeholder, create the page (a private draft unless the user named a place; existing_url: "
-        "replace that page's content instead), then call again with notion_url to record it on the task."),
+        "placeholder, create the page (a private draft unless the user named a place; existing_url is the page made last "
+        "time: leave it as it is, make a new one and tell the user the earlier one is still there), then call "
+        "again with notion_url to record it on the task."),
     input_schema={
         "type": "object",
         "properties": {
