@@ -23,8 +23,13 @@
 #
 # The failed update points the package index at an address nothing answers
 # (PIP_INDEX_URL=http://127.0.0.1:9/simple), as the 2026-11-25 check did.
-# The first install downloads Python packages (about 1.4 GB, into the sandbox)
-# and takes a few minutes. The page is built once, from --to's committed code
+# The first install downloads Python packages (about 1.4 GB) into the
+# sandbox's uv cache. That cache is kept between runs in
+# ~/Library/Caches/FluentFlow-install-check/uv: each run starts from a clone of
+# it (APFS, no extra space) and stores the grown cache back before the
+# uninstall step, so only the first run on a machine downloads everything
+# (2026-12-17: one install took over ten minutes on a slow network). Delete
+# that folder to check a download from nothing. The page is built once, from --to's committed code
 # in a copy inside the sandbox, with no FLUENTFLOW_* setting of the caller's
 # and nothing written to the calling checkout; it needs the main checkout's
 # node_modules. Both releases are given that build. When a step fails the
@@ -173,6 +178,26 @@ step() { # <name> <log name>
 }
 ok() { "$@" >/dev/null 2>&1 && echo 0 || echo 1; }
 
+# The installer's own default: uv's cache under the data folder (setup-local.sh).
+SANDBOX_UV_CACHE="${H}/Library/Application Support/FluentFlow/cache/uv"
+KEPT_UV_CACHE="${HOME}/Library/Caches/FluentFlow-install-check/uv"
+if [[ -d "$KEPT_UV_CACHE" ]]; then
+	mkdir -p "$(dirname "$SANDBOX_UV_CACHE")"
+	cp -cR "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE" 2>/dev/null || cp -R "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE"
+	echo "Python 包从上次留下的下载缓存起步（${KEPT_UV_CACHE}）"
+fi
+keep_uv_cache() {
+	[[ -d "$SANDBOX_UV_CACHE" ]] || return 0
+	mkdir -p "$(dirname "$KEPT_UV_CACHE")"
+	chmod -R u+w "${KEPT_UV_CACHE}.new" "$KEPT_UV_CACHE" 2>/dev/null || true
+	rm -rf "${KEPT_UV_CACHE}.new"
+	if cp -cR "$SANDBOX_UV_CACHE" "${KEPT_UV_CACHE}.new" 2>/dev/null || cp -R "$SANDBOX_UV_CACHE" "${KEPT_UV_CACHE}.new"; then
+		chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
+		rm -rf "$KEPT_UV_CACHE"
+		mv "${KEPT_UV_CACHE}.new" "$KEPT_UV_CACHE"
+	fi
+}
+
 step "1/4 从头装 ${FROM_V}" install
 started=$SECONDS
 code=0; run_install install "${SANDBOX}/release-from" || code=$?
@@ -201,6 +226,7 @@ check "更新成功" "$code"
 check "服务在 ${PORT} 上回答，版本 ${TO_V}" "$(ok test "$(health_version)" == "$TO_V")"
 check "访问令牌没变" "$(ok test -n "$TOKEN_BEFORE" -a "$(token)" == "$TOKEN_BEFORE")"
 
+keep_uv_cache
 only_ours "卸载"
 step "4/4 卸载（--all）" uninstall
 started=$SECONDS
