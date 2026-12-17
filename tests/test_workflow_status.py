@@ -92,13 +92,14 @@ def test_the_note_line_names_the_model_that_wrote_the_last_note(no_models, monke
     db = tmp_path / "jobs.sqlite3"
     channel = visual_note_channel.CHANNEL_SUBSCRIPTION
 
-    def save(task_id, model, status, updated_at, channel=channel):
-        job_store.upsert_job(task_id=task_id, status="completed", db_path=db,
-                             result={"visual_note": {"channel": channel, "model": model, "status": status}})
-        with job_store.sqlite_connection(db) as conn:
-            conn.execute("UPDATE jobs SET updated_at = ? WHERE task_id = ?", (updated_at, task_id))
+    def save(task_id, model, status, finished_at, channel=channel):
+        job_store.upsert_job(task_id=task_id, status="completed", db_path=db, result={"visual_note": {
+            "channel": channel, "model": model, "status": status, "finished_at": finished_at}})
 
-    save("a", "claude-opus-5-5", "completed", "2026-12-10T10:00:00+08:00")
+    # Finished last, in another UTC offset; saved (updated) first.
+    save("a", "claude-opus-5-5", "completed", "2026-12-10T10:00:00-08:00")
+    # Finished earlier, but its task was touched later (an export).
+    save("d", "claude-opus-4-9", "completed", "2026-12-10T20:00:00+08:00")
     save("b", "claude-opus-6-0", "failed", "2026-12-11T10:00:00+08:00")
     save("c", "claude-sonnet-5-5", "completed", "2026-12-12T10:00:00+08:00", channel="anthropic_api_key")
     assert job_store.latest_note_model(channel, db_path=db) == "claude-opus-5-5"

@@ -1539,20 +1539,32 @@ def latest_note_model(channel: str, *, db_path: Path | str = DEFAULT_DB_PATH) ->
     """The model that wrote the most recently finished note on this channel
     (``result.visual_note``), '' for none: what Settings names, since the
     subscription asks for an alias (``opus``) and only a written note says
-    which model that was. A note that failed after the model answered does
-    not count."""
+    which model that was. A note that failed after the model answered does not
+    count, and the order is the note's own ``finished_at`` (an export touches
+    the task's ``updated_at`` without writing a note), compared as times
+    because notes were stamped in more than one UTC offset."""
     ensure_job_db(db_path)
     with sqlite_connection(Path(db_path)) as conn:
-        row = conn.execute(
-            "SELECT json_extract(result_json, '$.visual_note.model') FROM jobs"
+        rows = conn.execute(
+            "SELECT json_extract(result_json, '$.visual_note.model'),"
+            " json_extract(result_json, '$.visual_note.finished_at') FROM jobs"
             " WHERE json_valid(result_json)"
             " AND json_extract(result_json, '$.visual_note.channel') = ?"
             " AND json_extract(result_json, '$.visual_note.status') = 'completed'"
-            " AND json_extract(result_json, '$.visual_note.model') <> ''"
-            " ORDER BY updated_at DESC LIMIT 1",
+            " AND json_extract(result_json, '$.visual_note.model') <> ''",
             (channel,),
-        ).fetchone()
-    return str(row[0]) if row and row[0] else ""
+        ).fetchall()
+    latest: tuple[datetime, str] | None = None
+    for model, finished in rows:
+        try:
+            moment = datetime.fromisoformat(str(finished))
+        except ValueError:
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        if latest is None or moment > latest[0]:
+            latest = (moment, str(model))
+    return latest[1] if latest else ""
 
 
 def insert_model_answer(
