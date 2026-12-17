@@ -248,9 +248,22 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         if (open) inputRef.current?.focus();
     }, [open]);
 
+    // Follow a streaming answer only while the reader is at the bottom: once
+    // they scroll up to read, the answer keeps growing below without pulling
+    // the list away from them (owner, 2026-12-17). A new question brings the
+    // list back to the bottom.
+    const followRef = useRef(true);
+    const turnCountRef = useRef(0);
+    const onListScroll = useCallback(() => {
+        const list = listRef.current;
+        if (list) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    }, []);
     useEffect(() => {
         const list = listRef.current;
-        if (list) list.scrollTop = list.scrollHeight;
+        if (!list) return;
+        if (turns.length > turnCountRef.current) followRef.current = true;
+        turnCountRef.current = turns.length;
+        if (followRef.current) list.scrollTop = list.scrollHeight;
     }, [turns, answering]);
 
     // Moving and resizing: the pointer is followed on the window so a fast
@@ -458,7 +471,7 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
                     <SvgIcon name="close" className="text-sm"/>
                 </button>
             </header>
-            <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+            <div ref={listRef} data-testid="ask-list" onScroll={onListScroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
                 {!turns.length && !answering && (
                     <p className="text-[13px] leading-relaxed text-[#666] dark:text-white/60">
                         {lang === 'zh'

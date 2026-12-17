@@ -86,6 +86,36 @@ describe('边看边问 box', () => {
         expect(screen.getByTestId('ask-send')).toBeTruthy();
     });
 
+    it('stops following a growing answer once the reader scrolls up, and follows again for a new question', async () => {
+        const writers = [];
+        api.askAboutRecording.mockImplementation((taskId, body, {onText, signal}) => new Promise((resolve, reject) => {
+            writers.push(onText);
+            signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }));
+        renderPanel();
+        await open();
+        const list = screen.getByTestId('ask-list');
+        let height = 1000;
+        Object.defineProperty(list, 'scrollHeight', {configurable: true, get: () => height});
+        Object.defineProperty(list, 'clientHeight', {configurable: true, get: () => 300});
+        ask('第一问');
+        await waitFor(() => expect(writers).toHaveLength(1));
+        act(() => writers[0]('开头'));
+        expect(list.scrollTop).toBe(1000);
+
+        list.scrollTop = 100;
+        fireEvent.scroll(list);
+        height = 1600;
+        act(() => writers[0]('又写了一大段'));
+        expect(list.scrollTop).toBe(100);
+
+        fireEvent.click(screen.getByTestId('ask-stop'));
+        await screen.findByTestId('ask-send');
+        ask('第二问');
+        await waitFor(() => expect(writers).toHaveLength(2));
+        expect(list.scrollTop).toBe(1600);
+    });
+
     it('stops an answer on request; the part written stays on the page, marked not kept, and cannot go into the note', async () => {
         api.askAboutRecording.mockImplementation((taskId, body, {onText, signal}) => new Promise((resolve, reject) => {
             onText('写到一半');
