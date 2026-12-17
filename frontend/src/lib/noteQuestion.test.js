@@ -49,6 +49,11 @@ describe('answerBlocks', () => {
             {text: ' '},
             {seconds: 8424, label: '2:20:24'},
         ]);
+        // A page whose address has its own brackets (Wikipedia).
+        expect(answerBlocks('[水星](https://en.wikipedia.org/wiki/Mercury_(planet))。')[0].parts).toEqual([
+            {href: 'https://en.wikipedia.org/wiki/Mercury_(planet)', label: '水星'},
+            {text: '。'},
+        ]);
         expect(answerBlocks('[不是链接](javascript:alert(1))')[0].parts).toEqual([{text: '[不是链接](javascript:alert(1))'}]);
     });
 });

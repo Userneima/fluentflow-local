@@ -7,7 +7,7 @@ import {fmtTime} from './format.js';
 
 // [12:34] or [1:02:05], as the service tells the model to cite; and
 // [page title](https://…), a web page it read.
-const CITED = /\[(\d{1,3}):(\d{2})(?::(\d{2}))?\]|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
+const CITED = /\[(\d{1,3}):(\d{2})(?::(\d{2}))?\]|\[([^\]\n]+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g;
 
 const clockSeconds = (h, m, s) => (s === undefined
     ? Number(h) * 60 + Number(m)
