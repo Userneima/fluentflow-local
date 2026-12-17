@@ -52,7 +52,7 @@ def obsidian_lists(monkeypatch, tmp_path):
         listed = {}
         for n, name in enumerate(names):
             vault = tmp_path / name
-            (vault / ".obsidian").mkdir(parents=True)
+            (vault / ".obsidian").mkdir(parents=True, exist_ok=True)
             vaults.append(vault)
             listed[f"id{n}"] = {"path": str(vault), "ts": 1000 + n}
         config = tmp_path / "obsidian.json"
@@ -181,6 +181,34 @@ def test_a_folder_that_is_not_a_vault_cannot_be_saved_as_the_choice(obsidian_lis
     assert get_preference("obsidian_vault") == str(vault.resolve())
 
 
+def test_a_chosen_vault_that_is_gone_is_asked_about_again_not_swapped_for_another(obsidian_lists):
+    import shutil
+
+    personal, work = obsidian_lists("个人", "工作")
+    obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID, vault=str(personal))
+    shutil.rmtree(personal)  # an unplugged drive, say
+    obsidian_lists("工作")
+    with pytest.raises(obsidian_export.ObsidianExportError) as asked:
+        obsidian_export.export(_task(), client_id=LOCAL_OWNER_ID)
+    assert asked.value.code == "choose_vault" and not (work / "FluentFlow").exists()
+
+
+def test_a_regenerated_screenshot_replaces_the_old_one_in_the_vault(obsidian_lists):
+    obsidian_lists("学习")
+    task_id = _task()
+    shot = Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)["note_path"]).parent / "附件" / task_id[:8] / "note_0001.jpg"
+    artifact_target_path(task_id, "frames/note_0001.jpg").write_bytes(b"\xff\xd8\xffnew")
+    obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
+    assert shot.read_bytes() == b"\xff\xd8\xffnew"
+
+
+def test_a_heading_inside_code_is_not_taken_for_the_title():
+    task_id = _task("```sh\n# install\n```\n\n# 真标题\n\n正文\n")
+    package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID)
+    page = Path(package["markdown_path"]).read_text(encoding="utf-8")
+    assert package["title"] == "真标题" and "# install" in page and "# 真标题" not in page
+
+
 def test_no_obsidian_on_the_machine_says_so(obsidian_lists):
     obsidian_lists()
     with pytest.raises(obsidian_export.ObsidianExportError) as refused:
@@ -291,3 +319,13 @@ def test_a_test_copy_writes_only_into_a_vault_inside_the_copy(obsidian_lists, mo
     inside = tmp_path / "copy" / "vault"
     (inside / ".obsidian").mkdir(parents=True)
     assert Path(obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(inside))["note_path"]).is_file()
+
+    # A folder in that vault linking out of the copy is refused too.
+    linked = tmp_path / "copy" / "linked"
+    (linked / ".obsidian").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (linked / "FluentFlow").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(obsidian_export.ObsidianExportError) as refused:
+        obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID, vault=str(linked))
+    assert refused.value.code == "outside_copy" and list(outside.iterdir()) == []

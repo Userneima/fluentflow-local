@@ -23,6 +23,7 @@ would show up as another note).
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import os
@@ -34,7 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from backend.core import job_store, note_prompt, note_versions, test_copy
+from backend.core import job_store, note_prompt, note_spacing, note_versions, test_copy
 from backend.core.local_config import get_preference, save_preferences
 from backend.core.output_folder import _note_for_folder, original_path
 from backend.core.storage_paths import _artifact_storage_dir
@@ -112,20 +113,24 @@ def chosen_vault(asked: str | None = None) -> Path:
         path = Path(saved).expanduser().resolve()
         if _usable(path, listed):
             return path
+        # Gone (a drive unplugged, say): ask again rather than write the note
+        # into whichever vault is left, which may be one meant for other things.
+        raise ObsidianExportError(
+            f"之前选的库「{saved}」不在了，选一个库导出，以后都用它。", "choose_vault", vaults=listed)
     if len(listed) == 1:
         return Path(listed[0]["path"])
     if not listed:
         raise ObsidianExportError(
             "这台电脑上没找到 Obsidian 的库。装好 Obsidian、打开或新建一个库之后再导出。", "no_vault", vaults=[])
-    if saved:
-        message = f"之前选的库「{saved}」不在了，选一个库导出，以后都用它。"
-    else:
-        message = "这台电脑上有几个 Obsidian 库，选一个导出，以后都用它。"
-    raise ObsidianExportError(message, "choose_vault", vaults=listed)
+    raise ObsidianExportError("这台电脑上有几个 Obsidian 库，选一个导出，以后都用它。", "choose_vault", vaults=listed)
 
 
-def _title_of(note: str, result: dict[str, Any], task_id: str) -> str:
-    heading = next((line.lstrip("#").strip() for line in note.splitlines() if line.startswith("# ")), "")
+def note_title(note: str, result: dict[str, Any], task_id: str) -> str:
+    """The note's first heading outside code, else the task's name."""
+    lines = note.splitlines()
+    code = note_spacing.in_code(lines)
+    heading = next((line.lstrip("#").strip() for line, inside in zip(lines, code)
+                    if not inside and line.startswith("# ")), "")
     return heading or str(result.get("display_title") or result.get("filename") or task_id).strip()
 
 
@@ -204,11 +209,14 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     if vault and vault.strip():
         save_preferences({PREFERENCE: str(target)})
 
-    title = _title_of(note, result, task_id)
+    title = note_title(note, result, task_id)
     stem = _UNSAFE_NAME.sub(" ", title).strip()[:80].strip() or task_id
     previous = result.get(RESULT_KEY) if isinstance(result.get(RESULT_KEY), dict) else {}
     md = _note_path(target, stem, task_id, previous)
     shots = target / FOLDER / ATTACHMENTS / task_id[:8]
+    if test_copy.enabled() and not (test_copy.inside_copy(md) and test_copy.inside_copy(shots)):
+        # A folder in the vault may be a link leading out of the copy.
+        raise ObsidianExportError(test_copy.OUTSIDE_COPY, "outside_copy")
     body, files = _note_for_folder(task_id, note, shots, relative_to=md.parent)
     # A note a text model wrote says so at its top (decision 5.3).
     body = note_prompt.with_text_model_line(body, result)
@@ -230,7 +238,8 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     if files:
         shots.mkdir(parents=True, exist_ok=True)
         for path in files:
-            if not (shots / path.name).exists():
+            # A regenerated note reuses screenshot names for new pictures.
+            if not (shots / path.name).exists() or not filecmp.cmp(path, shots / path.name, shallow=False):
                 shutil.copyfile(path, shots / path.name)
     writing = md.with_name(f".{md.name}.writing")
     writing.write_text(text, encoding="utf-8")
@@ -254,4 +263,4 @@ def export(task_id: str, *, client_id: str | None = None, vault: str | None = No
     return answer
 
 
-__all__ = ["ObsidianExportError", "chosen_vault", "export", "is_vault", "obsidian_uri", "vaults"]
+__all__ = ["ObsidianExportError", "chosen_vault", "export", "is_vault", "note_title", "obsidian_uri", "vaults"]

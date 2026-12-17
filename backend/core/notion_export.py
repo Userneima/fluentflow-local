@@ -35,6 +35,7 @@ from typing import Any
 
 from backend.core import job_store, note_prompt, note_spacing
 from backend.core.feishu_note import CALLOUT_STYLES, DEFAULT_CALLOUT_STYLE
+from backend.core.obsidian_export import note_title
 from backend.core.output_folder import frame_file
 from backend.core.storage_paths import _artifact_storage_dir
 
@@ -138,11 +139,6 @@ def notion_markdown(task_id: str, note: str) -> tuple[str, list[dict[str, str]]]
     return "\n".join(kept), images
 
 
-def _title_of(note: str, result: dict[str, Any], task_id: str) -> str:
-    heading = next((line.lstrip("#").strip() for line in note.splitlines() if line.startswith("# ")), "")
-    return heading or str(result.get("display_title") or result.get("filename") or task_id).strip()
-
-
 def package(task_id: str, *, client_id: str | None = None, page_url: str = "") -> dict[str, Any]:
     job = job_store.get_job(task_id, client_id=client_id)
     if not job:
@@ -151,7 +147,7 @@ def package(task_id: str, *, client_id: str | None = None, page_url: str = "") -
     note = str(result.get("summary_markdown") or "").strip()
     if not note:
         raise NotionExportError("这个任务还没有笔记", "no_note")
-    title = _title_of(note, result, task_id)
+    title = note_title(note, result, task_id)
     body, images = notion_markdown(task_id, note_prompt.with_text_model_line(note, result))
     footer = f"来自 FluentFlow 任务 `{task_id}`"
     if page_url:
