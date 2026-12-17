@@ -282,6 +282,13 @@ def test_too_many_files_at_once_is_refused_with_a_readable_reason(client, pipeli
 # ── a batch, and the order it runs in ───────────────────────────────────────
 
 def test_a_batch_answers_each_files_place_in_the_queue_and_runs_them_one_after_another(client, pipeline):
+    # Twice on CI (2026-11-30, 12-17) the line already held tasks other tests
+    # left behind when this app started, and the batch answered place 6 and 8.
+    # The places are what is tested here, so start from an empty line.
+    deadline = time.monotonic() + 30
+    while tq.queue_place("")[1] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert tq.queue_place("")[1] == 0, "tasks left by other tests are still in line"
     response = client.post(
         "/queue/process",
         files=[("files", _upload("1.2-1.3 批判性思维_合并.mp4")), ("files", _upload("lecture.mp4"))],
