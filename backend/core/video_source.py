@@ -1757,6 +1757,21 @@ def _exclusive_target(key: Path, cancellation_event: threading.Event | None = No
         lock.release()
 
 
+# A media host that answers starts within seconds; one that never finishes the
+# TLS handshake (measured 2026-12-17: a Douyin address behind a global-mode VPN)
+# used to hold each of the three tries for the whole read wait, about five
+# minutes before the fallback path got its turn. So reaching the host and its
+# first answer get a short wait, and only the reads after that the long one.
+_MEDIA_CONNECT_SECONDS = 20
+_MEDIA_READ_SECONDS = 120
+
+
+def _wait_longer_between_reads(response) -> None:
+    sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+    if sock is not None:
+        sock.settimeout(_MEDIA_READ_SECONDS)
+
+
 def download_file(
     url: str,
     file_path: Path,
@@ -1785,10 +1800,11 @@ def download_file(
     try:
         with open_public_http_url(
             request,
-            timeout=120,
+            timeout=_MEDIA_CONNECT_SECONDS,
             allowed_host_suffixes=effective_host_suffixes,
             redirect_to_any_public_host=effective_host_suffixes == DOUYIN_MEDIA_HOST_SUFFIXES,
         ) as response:
+            _wait_longer_between_reads(response)
             content_length = int(response.headers.get("content-length") or 0)
             if max_bytes and content_length > max_bytes:
                 raise RuntimeError(link_too_large_message(content_length, max_bytes))
