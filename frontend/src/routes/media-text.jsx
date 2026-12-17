@@ -32,7 +32,7 @@ import SvgIcon from '../components/SvgIcon.jsx';
 import {useConfirm} from '../components/ConfirmDialog.jsx';
 import {finishedDuplicateLink, submitIgnoredExtraUrls, submitWasDuplicateOfActive} from '../lib/linkRetry.js';
 import {noteWriterBatchClause, resolveNoteWriter, textModelKeyConfigured} from '../lib/noteWriter.js';
-import {NOTE_ATTENTION_IDS, workflowChoicesFrom} from '../lib/workflowStatus.js';
+import {NOTE_ATTENTION_IDS, isSetupAttention, workflowChoicesFrom} from '../lib/workflowStatus.js';
 import {loadSavedChoices} from '../lib/savedChoices.js';
 import {NoteKeyOnboarding} from '../components/NoteKeyOnboarding.jsx';
 import {dismissNoteKeyOnboarding, noteKeyOnboardingDismissed, shouldAutoOpenNoteKeyOnboarding} from '../lib/noteKeyOnboarding.js';
@@ -95,6 +95,7 @@ const MediaText = () => {
         processLocalPaths,
         getCredentialsStatus,
         getWorkflowStatus,
+        startSpeechModelDownload,
         getPreferences,
         savePreferences,
         getTextModelInUse,
@@ -162,18 +163,48 @@ const MediaText = () => {
     // What the banner says comes from the service's step list, the one
     // Settings shows (decision 6.24), read again whenever the keys change.
     const [noteAttention, setNoteAttention] = useState([]);
+    // What a new install still lacks before its first recording: a required
+    // component, or the transcription model (lib/workflowStatus.js).
+    const [setupAttention, setSetupAttention] = useState([]);
+    const [workflowRead, setWorkflowRead] = useState(0);
     useEffect(() => {
         if (credentialStatus === null || !getWorkflowStatus) return undefined;
         let active = true;
         getWorkflowStatus(workflowChoicesFrom(loadSettings()))
             .then((overview) => {
                 if (!active) return;
-                setNoteAttention((overview?.attention || []).filter((item) => NOTE_ATTENTION_IDS.includes(item.id)));
+                const attention = overview?.attention || [];
+                setNoteAttention(attention.filter((item) => NOTE_ATTENTION_IDS.includes(item.id)));
+                setSetupAttention(attention.filter(isSetupAttention));
             })
             .catch(() => {});
         return () => { active = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [credentialStatus, getWorkflowStatus]);
+    }, [credentialStatus, getWorkflowStatus, workflowRead]);
+    const speechModel = setupAttention.find((item) => item.id === 'speech-model');
+    const setupBlocked = setupAttention.some((item) => item.blocks_submit);
+    // A missing model starts downloading as soon as the page sees it, as the
+    // installer would have; a failed one waits for the button. Read again
+    // every few seconds while it downloads, so the line follows it.
+    const [speechModelError, setSpeechModelError] = useState('');
+    const downloadSpeechModel = () => {
+        setSpeechModelError('');
+        startSpeechModelDownload?.()
+            .then(() => setWorkflowRead((n) => n + 1))
+            .catch((error) => setSpeechModelError(friendlyTaskError(error, lang, lang === 'zh' ? '没能开始下载' : 'Could not start the download')));
+    };
+    const speechModelStartedRef = useRef(false);
+    useEffect(() => {
+        if (speechModel?.state !== 'missing' || speechModelStartedRef.current) return;
+        speechModelStartedRef.current = true;
+        downloadSpeechModel();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [speechModel?.state]);
+    useEffect(() => {
+        if (speechModel?.state !== 'downloading') return undefined;
+        const timer = setTimeout(() => setWorkflowRead((n) => n + 1), 5000);
+        return () => clearTimeout(timer);
+    }, [speechModel, workflowRead]);
     const noNoteKey = noteAttention.some((item) => item.id === 'no-writer');
     // The first-run note setup (lib/noteKeyOnboarding.js). Decided once, when
     // the key status first arrives; after that only the person opens or
@@ -707,7 +738,7 @@ const MediaText = () => {
         if (files.length === 0) return;
         if (mode === 'subtitle' || (files.length === 1 && transcriptExts.test(files[0].name))) {
             handleSubtitleSelect(files);
-        } else {
+        } else if (!setupBlocked) {
             handleDroppedMedia(files);
         }
     };
@@ -763,6 +794,36 @@ const MediaText = () => {
                         onClose={closeKeySetup}
                         onStatusChange={setCredentialStatus}
                     />
+                )}
+
+                {setupAttention.length > 0 && (
+                    <div data-testid="setup-banner" className={`mb-5 rounded-[16px] border px-4 py-3 text-sm ${setupBlocked
+                        ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-200'
+                        : 'border-[#ecd9a8] bg-[#fff8e6] text-[#5c4a1a] dark:border-[#6b5a2a] dark:bg-[#2a2415] dark:text-[#f0dfb0]'}`}>
+                        <ul className="space-y-1.5">
+                            {setupAttention.map((item) => (
+                                <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                                    <span className="flex min-w-0 items-center gap-2">
+                                        {item.state === 'downloading' && <SvgIcon name="sync" className="size-4 shrink-0 animate-spin"/>}
+                                        <span>{lang === 'zh' ? item.text.zh : item.text.en}</span>
+                                    </span>
+                                    {item.action === 'download_speech_model' && (
+                                        <button type="button" onClick={downloadSpeechModel} className={`shrink-0 ${linkButton()}`}>
+                                            {item.state === 'failed' ? (lang === 'zh' ? '重新下载' : 'Download again') : (lang === 'zh' ? '现在下载' : 'Download now')}
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                        {setupBlocked && (
+                            <p className="mt-2 font-semibold">
+                                {lang === 'zh'
+                                    ? '装好后重新打开 FluentFlow。字幕文件不受影响，可以照常转成笔记。'
+                                    : 'Open FluentFlow again once it is installed. Subtitle files are not affected.'}
+                            </p>
+                        )}
+                        {speechModelError && <p className="mt-2 font-semibold">{speechModelError}</p>}
+                    </div>
                 )}
 
                 {showWriterBanner && !keySetupOpen && (
@@ -845,7 +906,7 @@ const MediaText = () => {
                                     <button
                                         type="button"
                                         onClick={handleChooseFromComputer}
-                                        disabled={submitting || choosing || backendDown}
+                                        disabled={submitting || choosing || backendDown || setupBlocked}
                                         className={`${dropZone} min-h-[180px]`}
                                     >
                                         <SvgIcon name={choosing ? 'sync' : 'upload-file'} className={`mb-3 size-8 text-[#111111] dark:text-white ${choosing ? 'animate-spin' : ''}`}/>
@@ -870,7 +931,7 @@ const MediaText = () => {
                                     <button
                                         type="button"
                                         onClick={handleChooseFolder}
-                                        disabled={submitting || choosing || backendDown}
+                                        disabled={submitting || choosing || backendDown || setupBlocked}
                                         className={`mt-3 w-full ${button('secondary', 'lg')}`}
                                     >
                                         <SvgIcon name="folder" className="size-4"/>
@@ -903,13 +964,13 @@ const MediaText = () => {
                             {mode === 'media' && sourceMode === 'link' && (
                                 // Only the video file, into the same output folder:
                                 // for a clip or a sound, when no note is wanted.
-                                <button type="button" onClick={() => handleVideoLinkSubmit({downloadOnly: true})} disabled={submitting || backendDown} data-testid="download-video-link" className={button('secondary', 'lg')}>
+                                <button type="button" onClick={() => handleVideoLinkSubmit({downloadOnly: true})} disabled={submitting || backendDown || setupBlocked} data-testid="download-video-link" className={button('secondary', 'lg')}>
                                     <SvgIcon name="download" className="size-4"/>
                                     {lang === 'zh' ? '只下载视频' : 'Download only'}
                                 </button>
                             )}
                             {mode === 'media' && sourceMode === 'link' && (
-                                <button type="button" onClick={() => handleVideoLinkSubmit()} disabled={submitting || backendDown} data-testid="submit-video-link" className={button('primary', 'lg')}>
+                                <button type="button" onClick={() => handleVideoLinkSubmit()} disabled={submitting || backendDown || setupBlocked} data-testid="submit-video-link" className={button('primary', 'lg')}>
                                     {submitting ? <SvgIcon name="sync" className="size-4 animate-spin"/> : <SvgIcon name="arrow-right" className="size-4"/>}
                                     {lang === 'zh' ? '开始生成笔记' : 'Start'}
                                 </button>

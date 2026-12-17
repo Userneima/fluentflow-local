@@ -10,3 +10,10 @@ export const workflowChoicesFrom = (settings = {}) => ({
 // What the service says needs the person before a note can be written: an
 // expired Claude login, or nothing that can write a note.
 export const NOTE_ATTENTION_IDS = ['claude-login', 'no-writer'];
+
+// What the service says stands between a new install and its first recording:
+// a required component missing (`blocks_submit`: the start page holds video
+// and audio back until it is installed) and the transcription model not yet
+// on disk (`state`: missing, downloading or failed; never blocking, a
+// recording submitted meanwhile waits for it).
+export const isSetupAttention = (item) => item?.id === 'speech-model' || !!item?.blocks_submit;

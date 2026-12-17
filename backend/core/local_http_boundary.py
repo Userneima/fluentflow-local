@@ -62,6 +62,7 @@ LOCAL_API_PREFIXES = frozenset(
         "release-check",
         "runtime-config",
         "speaker-diarization",
+        "speech-model",
         "summarize-transcript-file",
         "version",
         "video-sources",

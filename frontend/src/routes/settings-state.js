@@ -32,7 +32,7 @@ export const useSettingsPageState = () => {
     const {t, lang} = useI18n();
     const {loadSettings, saveSettings} = useSettings();
     const {larkExports, runtimeConfig} = useApp();
-    const {getCredentialsStatus, saveCredentials, getSpeakerDiarizationStatus, getWorkflowStatus, getTextModelInUse, checkVideoCookies, getPreferences, savePreferences} = useApi();
+    const {getCredentialsStatus, saveCredentials, getSpeakerDiarizationStatus, getWorkflowStatus, startSpeechModelDownload, getTextModelInUse, checkVideoCookies, getPreferences, savePreferences} = useApi();
     const [storedSettings, setSettings] = useState(() => loadSettings());
     // The note's text model, speaker labels and auto export, kept by the
     // service (lib/savedChoices.js); null until it has answered.
@@ -349,6 +349,12 @@ export const useSettingsPageState = () => {
         const timer = setInterval(read, 10000);
         return () => { live = false; clearInterval(timer); };
     }, [workflowInputs]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The 「需要你处理」 line's button for the transcription model; the line
+    // then says it is downloading.
+    const downloadSpeechModel = () => startSpeechModelDownload?.()
+        .then(() => getWorkflowStatus(JSON.parse(workflowChoices)))
+        .then((value) => { if (value) setWorkflow(value); })
+        .catch(() => setWorkflowError(true));
     const aiModel = normalizeAiModel(aiProvider, settings.aiModel);
     // Switching provider starts on that provider's default ('' follows it).
     const aiProviderDefaults = Object.fromEntries(TEXT_PROVIDERS.map((item) => [item.id, '']));
@@ -372,6 +378,7 @@ export const useSettingsPageState = () => {
         // Who does each step now.
         workflow,
         workflowError,
+        downloadSpeechModel,
         // Credentials.
         credentialStatus,
         setCredentialStatus,

@@ -158,6 +158,10 @@ const Settings = () => {
                                     <button type="button" className={linkButton('blue', 'sm')} onClick={() => state.updateSettingNow({speakerDiarization: false})}>
                                         {zh ? '关掉区分讲话人' : 'Turn speaker labels off'}
                                     </button>
+                                ) : item.action === 'download_speech_model' ? (
+                                    <button type="button" className={linkButton('blue', 'sm')} onClick={state.downloadSpeechModel}>
+                                        {item.state === 'failed' ? (zh ? '重新下载' : 'Download again') : (zh ? '现在下载' : 'Download now')}
+                                    </button>
                                 ) : (
                                     <button type="button" className={linkButton('blue', 'sm')} onClick={() => goTo(item.target)}>{zh ? '去处理' : 'Fix'}</button>
                                 )}

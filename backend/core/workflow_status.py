@@ -28,7 +28,7 @@ import time
 from typing import Any, Mapping
 
 from backend.core import claude_code_note, cut_judge, device_profile, local_intake_flow, visual_note_channel
-from backend.core import job_store, model_usage, text_providers
+from backend.core import job_store, local_readiness, model_usage, speech_model_download, text_providers
 from backend.core.lark_cli_exporter import lark_cli_ready
 from backend.core.local_config import get_preference, load_project_env, normalize_cookie_browser, resolve_secret
 from backend.core.local_entry_guards import local_ai_kwargs
@@ -168,7 +168,72 @@ def _cutting(for_agent: bool) -> dict[str, Any]:
     }
 
 
+# The startup readiness report's required checks (local_readiness): without
+# one, no recording can be processed, so the start page holds submissions back
+# (`blocks_submit`) and says what to install. A `which` and an import lookup
+# each, plus a write probe in the data folder; Settings reads this list every
+# few seconds, so the answer is reused for a minute, as the lark-cli one is.
+_READINESS_TTL = 60.0
+_readiness_cache: tuple[float, list[Any]] | None = None
+
+
+def _missing_components() -> list[Any]:
+    global _readiness_cache
+    now = time.monotonic()
+    if _readiness_cache is None or now - _readiness_cache[0] > _READINESS_TTL:
+        try:
+            failed = local_readiness.failed_required_checks(local_readiness.run_readiness_checks())
+        except Exception:  # noqa: BLE001 - a status line never fails the status
+            failed = []
+        _readiness_cache = (now, failed)
+    return _readiness_cache[1]
+
+
+def _speech_model(attention: list[dict[str, Any]]) -> bool:
+    """Says what the transcription model needs, and returns whether it is on
+    disk. Not blocking: a recording submitted meanwhile waits for it under
+    「正在下载转录模型」 (local_stt). ``download_speech_model`` is the button
+    that starts or retries it (speech_model_download.start); ``state`` is
+    missing, downloading or failed, and the start page starts a missing one
+    by itself."""
+    try:
+        model = speech_model_download.status()
+    except Exception:  # noqa: BLE001 - a status line never fails the status
+        return True
+    if model["ready"]:
+        return True
+    if model["downloading"]:
+        attention.append({"id": "speech-model", "target": "transcription", "action": "none", "state": "downloading",
+                          "text": _t("转录模型正在下载，只有第一次要下，有几 GB。现在提交也行，下完会自动接着转录。",
+                                     "The transcription model is downloading (first time only, a few GB). "
+                                     "You can submit now; transcription starts once it is here.")})
+    elif model["error"]:
+        attention.append({"id": "speech-model", "target": "transcription", "action": "download_speech_model",
+                          "state": "failed",
+                          "text": _t("转录模型没下载成功，多半是网络连不上下载源，或磁盘空间不够"
+                                     f"（{model['error']}）。检查后点「重新下载」。",
+                                     "The transcription model failed to download, usually because the download "
+                                     f"host cannot be reached or the disk is full ({model['error']}). Check, then download again.")})
+    else:
+        attention.append({"id": "speech-model", "target": "transcription", "action": "download_speech_model",
+                          "state": "missing",
+                          "text": _t("转录模型还没下载，有几 GB，只要下一次。现在提交，任务会先等它下完。",
+                                     "The transcription model is not downloaded yet (a few GB, once). "
+                                     "A recording submitted now waits for it first.")})
+    return False
+
+
 def _transcription(choices: Mapping[str, Any], attention: list[dict[str, Any]]) -> dict[str, Any]:
+    missing = _missing_components()
+    names = {check.name for check in missing}
+    for check in missing:
+        if check.name == "ffprobe" and "ffmpeg" in names:
+            continue  # installed with ffmpeg; one line says both
+        attention.append({"id": f"missing-{check.name}", "target": "transcription", "action": "none",
+                          "blocks_submit": True,
+                          "text": _t(f"还处理不了录像：{check.detail}",
+                                     f"Recordings cannot be processed yet: {check.name} is missing or broken. {check.detail}")})
+    model_ready = _speech_model(attention)
     wants_speakers = bool(get_preference("speaker_diarization"))
     status = diarization_status()
     ready = bool(status.get("available"))
@@ -186,7 +251,7 @@ def _transcription(choices: Mapping[str, Any], attention: list[dict[str, Any]]) 
     zh = f"在这台电脑上转录；{'标出谁在说话' if speakers else '不区分讲话人'}{'，先把人声处理清楚' if voice else ''}。"
     en = f"Transcribed on this computer; {'speakers labelled' if speakers else 'no speaker labels'}{', voice cleaned up first' if voice else ''}."
     return {"id": "transcription", "title": _t("转录", "Transcription"), "summary": _t(zh, en),
-            "level": "attention" if broken else "ok"}
+            "level": "attention" if broken or missing or not model_ready else "ok"}
 
 
 def _notes(choices: Mapping[str, Any], for_agent: bool, attention: list[dict[str, Any]]) -> dict[str, Any]:

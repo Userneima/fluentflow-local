@@ -8,7 +8,11 @@ Requirements (decision 6.24, owner 2026-10-22):
   labels switched on without the component;
 - an agent asking gets the steps for a task it submits: the cut falls to that
   agent when FluentFlow has no model of its own;
-- an environment override of the preset is what is reported, since it wins.
+- an environment override of the preset is what is reported, since it wins;
+- what stands between a new install and its first recording is listed too: a
+  required component missing blocks submitting video and audio, and the
+  transcription model not on disk says whether it is missing, downloading or
+  failed (with the reason), offering the download where one can start.
 """
 
 from __future__ import annotations
@@ -37,6 +41,8 @@ def no_models(monkeypatch):
     monkeypatch.setattr(ws, "_lark_cli_ready", lambda: True)
     monkeypatch.setattr(ws, "get_preference", lambda name: None)
     monkeypatch.setattr(ws, "_last_note_model", lambda channel: "")
+    monkeypatch.setattr(ws, "_missing_components", lambda: [])
+    monkeypatch.setattr(ws.speech_model_download, "status", lambda: {"ready": True, "downloading": False, "error": "", "model": "medium"})
     for name in ("YT_DLP_COOKIES_FROM_BROWSER", "YT_DLP_COOKIES_FILE", "FLUENTFLOW_LOCAL_CUT_FIRST", "FLUENTFLOW_SURVEY_FIRST"):
         monkeypatch.delenv(name, raising=False)
 
@@ -215,3 +221,42 @@ def test_agent_status_never_requires_a_configured_claude_or_text_model(no_models
     overview = ws.workflow_status(for_agent=True)
     assert _step(overview, "cutting")["judge"] == "agent"
     assert _step(overview, "notes")["writer"] == "agent"
+
+
+def _model(monkeypatch, **state):
+    monkeypatch.setattr(ws.speech_model_download, "status", lambda: {"ready": False, "downloading": False, "error": "", "model": "medium", **state})
+    return {item["id"]: item for item in ws.workflow_status()["attention"]}
+
+
+def test_a_missing_speech_model_offers_the_download_without_blocking(no_models, monkeypatch):
+    item = _model(monkeypatch)["speech-model"]
+    assert (item["state"], item["action"]) == ("missing", "download_speech_model")
+    assert not item.get("blocks_submit")
+    assert _step(ws.workflow_status(), "transcription")["level"] == "attention"
+
+
+def test_a_downloading_speech_model_says_a_recording_can_wait_for_it(no_models, monkeypatch):
+    item = _model(monkeypatch, downloading=True)["speech-model"]
+    assert (item["state"], item["action"]) == ("downloading", "none")
+    assert "现在提交也行" in item["text"]["zh"]
+
+
+def test_a_failed_download_says_why_and_offers_it_again(no_models, monkeypatch):
+    item = _model(monkeypatch, error="Connection refused")["speech-model"]
+    assert (item["state"], item["action"]) == ("failed", "download_speech_model")
+    assert "Connection refused" in item["text"]["zh"]
+
+
+def test_a_missing_required_component_blocks_submitting(no_models, monkeypatch):
+    from backend.core.local_readiness import ReadinessCheck
+
+    missing = ReadinessCheck(name="ffmpeg", ok=False, required=True, detail="未找到 ffmpeg：请先安装（macOS 执行 brew install ffmpeg）。")
+    probe = ReadinessCheck(name="ffprobe", ok=False, required=True, detail="未找到 ffprobe：随 ffmpeg 一起安装。")
+    monkeypatch.setattr(ws, "_missing_components", lambda: [missing, probe])
+    overview = ws.workflow_status()
+    # ffprobe comes with ffmpeg: one line says both.
+    assert [item["id"] for item in overview["attention"] if item.get("blocks_submit")] == ["missing-ffmpeg"]
+    item = next(item for item in overview["attention"] if item["id"] == "missing-ffmpeg")
+    assert item["blocks_submit"] is True
+    assert "brew install ffmpeg" in item["text"]["zh"]
+    assert _step(overview, "transcription")["level"] == "attention"

@@ -826,16 +826,17 @@ def _download_model_if_missing(
     installer started holds the Hugging Face file locks, so this waits for it
     and carries on from where it is rather than fetching twice. A failure
     here is not the task's: the load below fetches or reports as it always did.
+    The start page reads the attempt from ``speech_model_download``.
     """
     try:
-        from backend.core import local_stt_assets
+        from backend.core import local_stt_assets, speech_model_download
 
         plan = planned_model(model_size, engine=engine, device=device)
         if local_stt_assets.is_downloaded(plan):
             return
         if on_status:
             on_status("downloading_model")
-        local_stt_assets.ensure_downloaded(plan)
+        speech_model_download.fetch(plan)
     except Exception as exc:  # noqa: BLE001 - the model load reports its own failure
         logger.warning("转录模型预先下载没有成功，交给加载时再试：%s", exc)
 

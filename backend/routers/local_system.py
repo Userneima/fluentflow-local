@@ -34,6 +34,7 @@ from backend.core.speaker_diarization import diarization_status
 from backend.core.versioning import get_app_version, version_payload
 from backend.core.edition_identity import identity_payload
 from backend.core.local_request_scope import agent_access_status
+from backend.core import speech_model_download
 from backend.core.workflow_status import workflow_status
 from backend.core.local_entry_guards import text_model_in_use
 
@@ -259,6 +260,14 @@ def get_workflow_status(
         "voice_enhance": voice_enhance,
         "skip_ai_summary": skip_ai_summary,
     })
+
+
+# Starts (or retries) downloading the transcription model in the background:
+# the start page's button and its first look at a missing model
+# (backend/core/speech_model_download.py). Answers the download's state.
+@router.post("/speech-model/download")
+def start_speech_model_download() -> dict[str, Any]:
+    return speech_model_download.start()
 
 
 # Whether an agent can connect (the access token is set) and when one last did.
