@@ -5,7 +5,8 @@ Functionally local: no accounts, quota, or rate limits; the download worker
 runs on ``local_job_runtime.JOB_EVENTS`` — the same hub the local read (SSE)
 and cancel routes use — so resolving, downloading, processing, and cancelling
 share one hub. Douyin links are fetched through the third-party ``miuistore``
-resolver, always (see ``video_source._resolve_douyin``). The browser login
+resolver, always, and through Douyin's own share page when that fails (see
+``video_source._resolve_douyin``). The browser login
 (``cookies_from_browser``) comes from the request, else the remembered
 ``video_cookies_browser``
 preference, else ``YT_DLP_COOKIES_FROM_BROWSER``. YouTube caption

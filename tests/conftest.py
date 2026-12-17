@@ -140,6 +140,18 @@ def no_douyin_short_link_lookup(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_download_fallback_lookup(monkeypatch):
+    """When yt-dlp or the Douyin resolver fails, the second way asks Bilibili's
+    API or Douyin's share page; a test run reaches neither, so the fallback
+    fails as if the site said nothing. ``tests/test_video_source_fallbacks.py``
+    keeps the real functions (taken at import) and fakes their requests."""
+    from backend.core import video_source_fallbacks
+
+    monkeypatch.setattr(video_source_fallbacks, "resolve_bilibili_api", lambda *_a, **_k: (None, "unavailable"))
+    monkeypatch.setattr(video_source_fallbacks, "resolve_douyin_share_page", lambda *_a, **_k: (None, "unavailable"))
+
+
+@pytest.fixture(autouse=True)
 def software_encoder_unless_a_test_asks(monkeypatch):
     """The cut video defaults to the Mac's hardware encoder wherever there is
     one, so without this the same test renders differently on a Mac and on CI.

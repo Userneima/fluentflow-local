@@ -1599,7 +1599,7 @@ def resolve_video(
         **_cancellation_kwargs(cancellation_event),
     )
     if resolved:
-        resolved.resolution_trace = [*cookie_use.notes, {"provider": "yt-dlp", "status": "selected"}]
+        resolved.resolution_trace = [*cookie_use.notes, {"provider": "yt-dlp", "status": "selected", "path": "main"}]
         resolved.cookies_unreadable = resolved.cookies_unreadable or cookie_use.unreadable
         return resolved
     if _cookie_store_unreadable(failure_detail):
@@ -1612,11 +1612,44 @@ def resolve_video(
     trace.append(failed)
     reason = failure_reason or "unavailable"
     if is_bilibili_url(source_url):
+        rescued = _try_fallback(
+            "bilibili", source_url, trace, cancellation_event=cancellation_event
+        )
+        if rescued:
+            return rescued
         raise VideoSourceResolutionError(
             _bilibili_failure_message(reason, login_browser=login_browser, cookie_use=cookie_use),
             trace,
         )
     raise VideoSourceResolutionError(_youtube_failure(reason, cookie_use), trace)
+
+
+def _try_fallback(
+    site: str,
+    source_url: str,
+    trace: list[dict[str, str]],
+    *,
+    cancellation_event: threading.Event | None,
+) -> ResolvedVideo | None:
+    """Ask the site's second way (``video_source_fallbacks``) after the main
+    path failed. The outcome is added to ``trace``, which the task keeps as
+    ``video_source.resolution_trace``: ``"path": "fallback"`` marks which way
+    the video came. None leaves the main path's error to the caller."""
+    from backend.core import video_source_fallbacks as fallbacks
+
+    if site == "bilibili":
+        provider, resolve = fallbacks.BILIBILI_PROVIDER, fallbacks.resolve_bilibili_api
+    else:
+        provider, resolve = fallbacks.DOUYIN_PROVIDER, fallbacks.resolve_douyin_share_page
+    resolved, reason = resolve(source_url, **_cancellation_kwargs(cancellation_event))
+    if resolved:
+        resolved.resolution_trace = [
+            *trace,
+            {"provider": provider, "status": "selected", "path": "fallback", "detail": fallbacks.FALLBACK_NOTE},
+        ]
+        return resolved
+    trace.append({"provider": provider, "status": "failed", "path": "fallback", "reason": reason or "unavailable"})
+    return None
 
 
 def _youtube_failure(reason: str, use: CookieUse | None) -> str:
@@ -1635,19 +1668,27 @@ def _resolve_douyin(
     """A Douyin link goes straight to the third-party resolver (only the link
     is sent), with no switch and no question. yt-dlp is not tried: Douyin
     refuses it without a fresh browser login, and every Douyin task on record
-    (checked 2026-10-12) was fetched by the resolver after yt-dlp had failed."""
+    (checked 2026-10-12) was fetched by the resolver after yt-dlp had failed.
+    When the resolver fails, Douyin's own share page is read instead
+    (``video_source_fallbacks``)."""
     trace: list[dict[str, str]] = []
     for attempt in range(1, _RESOLVER_RETRIES + 1):
         resolved, fallback_reason = _resolve_with_miuistore_attempt(
             source_url, **_cancellation_kwargs(cancellation_event)
         )
         if resolved:
-            resolved.resolution_trace = [*trace, {"provider": "miuistore", "status": "selected"}]
+            resolved.resolution_trace = [*trace, {"provider": "miuistore", "status": "selected", "path": "main"}]
             return resolved
         trace.append({"provider": "miuistore", "status": "failed", "reason": fallback_reason or "unavailable"})
         if fallback_reason != "resolver_no_data" or attempt == _RESOLVER_RETRIES:
             break
         _pause_before_retry(attempt, cancellation_event)
+    if fallback_reason != "image_post":
+        rescued = _try_fallback("douyin", source_url, trace, cancellation_event=cancellation_event)
+        if rescued:
+            return rescued
+        if trace[-1].get("reason") == "image_post":
+            fallback_reason = "image_post"
     if fallback_reason == "image_post":
         raise VideoSourceResolutionError(DOUYIN_IMAGE_POST_MESSAGE, trace)
     if fallback_reason == "resolver_no_data":
@@ -2651,6 +2692,80 @@ def _check_limits_before_download(
 
 
 def _download_media(
+    resolved: ResolvedVideo,
+    file_path: Path,
+    on_progress: ProgressCallback | None,
+    *,
+    cookies_from_browser: str | None,
+    cookie_use: CookieUse,
+    cancellation_event: threading.Event | None,
+) -> int:
+    """Download what was resolved; when a Bilibili or Douyin download from the
+    main path fails, resolve the link the second way and download that.
+
+    Measured 2026-12-17 behind a VPN in global mode: the resolver's Douyin
+    address failed after four minutes of dropped TLS connections, while the
+    share page's address for the same video came down in nine seconds. A
+    refusal of our own (size, disk) or a members-only preview is not retried:
+    the other way gives the same file. When the second way fails as well, the
+    main path's error is raised, carrying the trace of both."""
+    try:
+        return _download_resolved(
+            resolved, file_path, on_progress,
+            cookies_from_browser=cookies_from_browser, cookie_use=cookie_use, cancellation_event=cancellation_event,
+        )
+    except VideoSourceCancelled:
+        raise
+    except Exception as exc:
+        site = _fallback_site(resolved)
+        if site is None or not _download_fallback_may_help(exc):
+            raise
+        trace = list(resolved.resolution_trace or [])
+        trace.append({"provider": resolved.provider, "status": "failed", "stage": "download",
+                      "reason": video_source_failure_reason(exc), "detail": _failure_detail(exc)})
+        logger.warning("%s download of %s failed; trying the fallback: %s", resolved.provider, resolved.source_url, _failure_detail(exc))
+        second = _try_fallback(site, resolved.source_url, trace, cancellation_event=cancellation_event)
+        if second is None:
+            if not getattr(exc, "resolution_trace", None):
+                exc.resolution_trace = trace  # type: ignore[attr-defined]
+            raise
+        try:
+            size_bytes = _download_resolved(
+                second, file_path, on_progress,
+                cookies_from_browser=cookies_from_browser, cookie_use=cookie_use, cancellation_event=cancellation_event,
+            )
+        except VideoSourceCancelled:
+            raise
+        except Exception as second_exc:
+            logger.warning("fallback download of %s failed too: %s", resolved.source_url, _failure_detail(second_exc))
+            chosen = list(second.resolution_trace or [])
+            trace = [*chosen[:-1], {**{k: v for k, v in chosen[-1].items() if k != "detail"}, "status": "failed", "stage": "download",
+                                    "reason": video_source_failure_reason(second_exc)}]
+            exc.resolution_trace = trace  # type: ignore[attr-defined]
+            raise exc from second_exc
+        resolved.provider = second.provider
+        resolved.download_url = second.download_url
+        resolved.audio_url = None
+        resolved.resolution_trace = second.resolution_trace
+        return size_bytes
+
+
+def _fallback_site(resolved: ResolvedVideo) -> str | None:
+    if resolved.provider == "yt-dlp" and is_bilibili_url(resolved.source_url):
+        return "bilibili"
+    if resolved.provider == "miuistore":
+        return "douyin"
+    return None
+
+
+def _download_fallback_may_help(error: Exception) -> bool:
+    text = str(error)
+    if text.startswith(("磁盘空间不够", "链接视频过大")) or "试看片段" in text:
+        return False
+    return video_source_failure_reason(error) != "too_large"
+
+
+def _download_resolved(
     resolved: ResolvedVideo,
     file_path: Path,
     on_progress: ProgressCallback | None,

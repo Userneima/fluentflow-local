@@ -54,7 +54,7 @@ def test_a_douyin_link_never_reaches_yt_dlp(monkeypatch, cookies):
     resolved = vs.resolve_video("https://v.douyin.com/abc/", cookies_from_browser=cookies)
 
     assert resolved.provider == "miuistore"
-    assert resolved.resolution_trace == [{"provider": "miuistore", "status": "selected"}]
+    assert resolved.resolution_trace == [{"provider": "miuistore", "status": "selected", "path": "main"}]
 
 
 def test_a_douyin_link_the_resolver_cannot_read_is_explained_without_login_talk(monkeypatch):
