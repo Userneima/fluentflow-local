@@ -419,3 +419,21 @@ def test_when_the_fallbacks_file_fails_after_the_main_path_could_not_resolve_the
     assert [(s["provider"], s["status"], s.get("stage")) for s in caught.value.resolution_trace] == [
         ("miuistore", "failed", None), (fallbacks.DOUYIN_PROVIDER, "failed", "download"),
     ]
+
+
+@pytest.mark.parametrize("limit", ["disk", "length"])
+def test_a_limit_of_our_own_on_a_video_only_the_fallback_found_keeps_both_paths_in_the_record(monkeypatch, sites, tmp_path, limit):
+    monkeypatch.setattr(vs, "_resolve_with_miuistore_attempt", lambda *_a, **_k: (None, "no_downloadable_media"))
+    if limit == "disk":
+        _downloads(monkeypatch, failing={"snssdk.com"}, error=vs.link_needs_more_disk_message(10_000_000, 1_000_000))
+        kwargs, message = {}, "磁盘空间不够"
+    else:
+        _downloads(monkeypatch, failing=set())
+        kwargs, message = {"duration_limit_seconds": 30}, "视频时长过长"
+
+    with pytest.raises(RuntimeError, match=message) as caught:
+        vs.download_video_source(DOUYIN, video_dir=tmp_path, **kwargs)
+
+    assert [(s["provider"], s["status"], s.get("stage")) for s in caught.value.resolution_trace] == [
+        ("miuistore", "failed", None), (fallbacks.DOUYIN_PROVIDER, "failed", "download"),
+    ]

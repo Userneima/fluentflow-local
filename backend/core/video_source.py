@@ -2728,13 +2728,14 @@ def _download_media(
     except VideoSourceCancelled:
         raise
     except Exception as exc:
-        if resolved.main_failure and _download_fallback_may_help(exc):
+        if resolved.main_failure:
             # The fallback's own file failed after the main path could not
-            # resolve the link: the user hears the main path's message.
-            trace = list(resolved.resolution_trace or [])
-            if trace:
-                trace[-1] = {**{k: v for k, v in trace[-1].items() if k != "detail"}, "status": "failed",
-                             "stage": "download", "reason": video_source_failure_reason(exc)}
+            # resolve the link. A limit of our own speaks for itself; any
+            # other failure is told in the main path's message.
+            trace = _fallback_download_failed_trace(resolved, exc)
+            if not _download_fallback_may_help(exc):
+                exc.resolution_trace = trace  # type: ignore[attr-defined]
+                raise
             raise VideoSourceResolutionError(resolved.main_failure, trace) from exc
         site = _fallback_site(resolved)
         if site is None or not _download_fallback_may_help(exc):
@@ -2785,6 +2786,15 @@ def _fallback_site(resolved: ResolvedVideo) -> str | None:
     if resolved.provider == "miuistore":
         return "douyin"
     return None
+
+
+def _fallback_download_failed_trace(resolved: ResolvedVideo, exc: BaseException) -> list[dict]:
+    """The trace of a video the fallback found, its last step marked failed at download."""
+    trace = list(resolved.resolution_trace or [])
+    if trace:
+        trace[-1] = {**{k: v for k, v in trace[-1].items() if k != "detail"}, "status": "failed",
+                     "stage": "download", "reason": video_source_failure_reason(exc)}
+    return trace
 
 
 def _download_fallback_may_help(error: Exception) -> bool:
@@ -2919,9 +2929,14 @@ def download_video_source(
                 size_bytes = file_path.stat().st_size
             elif media_type == "video":
                 caption_label = CAPTION_UNAVAILABLE_LABELS.get(caption_source or "", "字幕")
-                _check_limits_before_download(
-                    resolved, duration_limit_seconds=duration_limit_seconds, video_dir=video_dir,
-                )
+                try:
+                    _check_limits_before_download(
+                        resolved, duration_limit_seconds=duration_limit_seconds, video_dir=video_dir,
+                    )
+                except Exception as limit_exc:
+                    if resolved.main_failure:
+                        limit_exc.resolution_trace = _fallback_download_failed_trace(resolved, limit_exc)  # type: ignore[attr-defined]
+                    raise
                 try:
                     size_bytes = _download_media(
                         resolved,
