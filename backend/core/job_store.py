@@ -1554,7 +1554,8 @@ def latest_note_model(channel: str, *, db_path: Path | str = DEFAULT_DB_PATH) ->
             " AND json_extract(result_json, '$.visual_note.model') <> ''",
             (channel,),
         ).fetchall()
-    latest: tuple[datetime, str] | None = None
+    newest_at: datetime | None = None
+    newest_model = ""
     for model, finished in rows:
         try:
             moment = datetime.fromisoformat(str(finished))
@@ -1562,9 +1563,9 @@ def latest_note_model(channel: str, *, db_path: Path | str = DEFAULT_DB_PATH) ->
             continue
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
-        if latest is None or moment > latest[0]:
-            latest = (moment, str(model))
-    return latest[1] if latest else ""
+        if newest_at is None or moment > newest_at:
+            newest_at, newest_model = moment, str(model)
+    return newest_model
 
 
 def insert_model_answer(

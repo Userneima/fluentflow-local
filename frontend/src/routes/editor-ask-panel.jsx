@@ -249,11 +249,11 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
     }, [open]);
 
     // Follow a streaming answer only while the reader is at the bottom: once
-    // they scroll up to read, the answer keeps growing below without pulling
-    // the list away from them (owner, 2026-12-17). A new question brings the
-    // list back to the bottom.
+    // they scroll up to read, the answer keeps growing below and lands in the
+    // list without pulling it away from them (owner, 2026-12-17). Sending a
+    // question brings the list back to the bottom.
     const followRef = useRef(true);
-    const turnCountRef = useRef(0);
+    const wasAnsweringRef = useRef(false);
     const onListScroll = useCallback(() => {
         const list = listRef.current;
         if (list) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -261,8 +261,8 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
     useEffect(() => {
         const list = listRef.current;
         if (!list) return;
-        if (turns.length > turnCountRef.current) followRef.current = true;
-        turnCountRef.current = turns.length;
+        if (answering && !wasAnsweringRef.current) followRef.current = true;
+        wasAnsweringRef.current = Boolean(answering);
         if (followRef.current) list.scrollTop = list.scrollHeight;
     }, [turns, answering]);
 
