@@ -183,19 +183,35 @@ SANDBOX_UV_CACHE="${H}/Library/Application Support/FluentFlow/cache/uv"
 KEPT_UV_CACHE="${HOME}/Library/Caches/FluentFlow-install-check/uv"
 if [[ -d "$KEPT_UV_CACHE" ]]; then
 	mkdir -p "$(dirname "$SANDBOX_UV_CACHE")"
-	cp -cR "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE" 2>/dev/null || cp -R "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE"
-	echo "Python 包从上次留下的下载缓存起步（${KEPT_UV_CACHE}）"
+	# Another check may be swapping the kept copy right now; then this one downloads.
+	if cp -cR "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE" 2>/dev/null \
+		|| { rm -rf "$SANDBOX_UV_CACHE"; cp -R "$KEPT_UV_CACHE" "$SANDBOX_UV_CACHE" 2>/dev/null; }; then
+		echo "Python 包从上次留下的下载缓存起步（${KEPT_UV_CACHE}）"
+	else
+		rm -rf "$SANDBOX_UV_CACHE"
+		echo "上次留下的下载缓存没拷成，这次从头下载"
+	fi
 fi
 keep_uv_cache() {
 	[[ -d "$SANDBOX_UV_CACHE" ]] || return 0
 	mkdir -p "$(dirname "$KEPT_UV_CACHE")"
-	chmod -R u+w "${KEPT_UV_CACHE}.new" "$KEPT_UV_CACHE" 2>/dev/null || true
-	rm -rf "${KEPT_UV_CACHE}.new"
-	if cp -cR "$SANDBOX_UV_CACHE" "${KEPT_UV_CACHE}.new" 2>/dev/null || cp -R "$SANDBOX_UV_CACHE" "${KEPT_UV_CACHE}.new"; then
-		chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
-		rm -rf "$KEPT_UV_CACHE"
-		mv "${KEPT_UV_CACHE}.new" "$KEPT_UV_CACHE"
+	# Several checks may run at once on different ports: each copies into a folder
+	# of its own, and only the one holding the lock swaps its copy in. A lock left
+	# by a check killed mid-swap is dropped after ten minutes.
+	local staging lock="${KEPT_UV_CACHE}.lock"
+	staging="$(mktemp -d "${KEPT_UV_CACHE}.new.XXXXXXXX")" || return 0
+	if cp -cR "$SANDBOX_UV_CACHE" "${staging}/uv" 2>/dev/null \
+		|| { rm -rf "${staging}/uv"; cp -R "$SANDBOX_UV_CACHE" "${staging}/uv"; }; then
+		find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null || true
+		if mkdir "$lock" 2>/dev/null; then
+			chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
+			rm -rf "$KEPT_UV_CACHE"
+			mv "${staging}/uv" "$KEPT_UV_CACHE"
+			rmdir "$lock"
+		fi
 	fi
+	chmod -R u+w "$staging" 2>/dev/null || true
+	rm -rf "$staging"
 }
 
 step "1/4 从头装 ${FROM_V}" install
