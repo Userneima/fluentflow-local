@@ -210,9 +210,19 @@ keep_uv_cache() {
 	UV_CACHE_LOCK_HELD=1
 	if cp -cR "$SANDBOX_UV_CACHE" "$staging" 2>/dev/null \
 		|| { rm -rf "$staging"; cp -R "$SANDBOX_UV_CACHE" "$staging"; }; then
-		chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
-		rm -rf "$KEPT_UV_CACHE"
-		mv "$staging" "$KEPT_UV_CACHE"
+		# The old copy is set aside, not deleted, until the new one is in place:
+		# a sandbox on another disk makes mv a copy that can fail.
+		chmod -R u+w "$KEPT_UV_CACHE" "${KEPT_UV_CACHE}.old" 2>/dev/null || true
+		rm -rf "${KEPT_UV_CACHE}.old"
+		[[ ! -e "$KEPT_UV_CACHE" ]] || mv "$KEPT_UV_CACHE" "${KEPT_UV_CACHE}.old"
+		if mv "$staging" "$KEPT_UV_CACHE" 2>/dev/null; then
+			rm -rf "${KEPT_UV_CACHE}.old"
+		else
+			chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
+			rm -rf "$KEPT_UV_CACHE"
+			[[ ! -e "${KEPT_UV_CACHE}.old" ]] || mv "${KEPT_UV_CACHE}.old" "$KEPT_UV_CACHE"
+			echo "下载缓存这次没保存：移不过去，留着上次那份"
+		fi
 	fi
 	rmdir "$lock"
 	UV_CACHE_LOCK_HELD=0
