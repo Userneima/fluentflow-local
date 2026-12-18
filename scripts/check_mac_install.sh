@@ -213,6 +213,8 @@ keep_uv_cache() {
 		# The old copy is set aside, not deleted, until the new one is in place:
 		# a sandbox on another disk makes mv a copy that can fail.
 		chmod -R u+w "$KEPT_UV_CACHE" "${KEPT_UV_CACHE}.old" 2>/dev/null || true
+		# A save interrupted between the two moves left only the set-aside copy.
+		[[ -e "$KEPT_UV_CACHE" || ! -e "${KEPT_UV_CACHE}.old" ]] || mv "${KEPT_UV_CACHE}.old" "$KEPT_UV_CACHE"
 		rm -rf "${KEPT_UV_CACHE}.old"
 		[[ ! -e "$KEPT_UV_CACHE" ]] || mv "$KEPT_UV_CACHE" "${KEPT_UV_CACHE}.old"
 		if mv "$staging" "$KEPT_UV_CACHE" 2>/dev/null; then
