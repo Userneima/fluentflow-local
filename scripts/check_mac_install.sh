@@ -66,10 +66,12 @@ if [[ "$FROM_COMMIT" == "$TO_COMMIT" ]]; then
 fi
 
 SANDBOX=""
+UV_CACHE_LOCK_HELD=0
 DIR=""
 cleanup() {
 	local status=$?
 	[[ -n "$SANDBOX" ]] || return 0
+	[[ "$UV_CACHE_LOCK_HELD" -eq 0 ]] || rmdir "${KEPT_UV_CACHE}.lock" 2>/dev/null || true
 	# The services the steps started and this run recorded (a failed step can
 	# leave one running), each only while it still runs from the sandbox.
 	[[ -z "$DIR" ]] || record_service
@@ -195,23 +197,25 @@ fi
 keep_uv_cache() {
 	[[ -d "$SANDBOX_UV_CACHE" ]] || return 0
 	mkdir -p "$(dirname "$KEPT_UV_CACHE")"
-	# Several checks may run at once on different ports: each copies into a folder
-	# of its own, and only the one holding the lock swaps its copy in. A lock left
-	# by a check killed mid-swap is dropped after ten minutes.
-	local staging lock="${KEPT_UV_CACHE}.lock"
-	staging="$(mktemp -d "${KEPT_UV_CACHE}.new.XXXXXXXX")" || return 0
-	if cp -cR "$SANDBOX_UV_CACHE" "${staging}/uv" 2>/dev/null \
-		|| { rm -rf "${staging}/uv"; cp -R "$SANDBOX_UV_CACHE" "${staging}/uv"; }; then
-		find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null || true
-		if mkdir "$lock" 2>/dev/null; then
-			chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
-			rm -rf "$KEPT_UV_CACHE"
-			mv "${staging}/uv" "$KEPT_UV_CACHE"
-			rmdir "$lock"
-		fi
-	fi
-	chmod -R u+w "$staging" 2>/dev/null || true
+	# Several checks may run at once on different ports: each copies inside its own
+	# sandbox (removed with it), and only the one holding the lock swaps its copy
+	# in; cleanup releases a lock this run still holds. A lock nobody releases
+	# (the check was killed outright) is reported, never taken over.
+	local staging="${SANDBOX}/uv-cache-keep" lock="${KEPT_UV_CACHE}.lock"
 	rm -rf "$staging"
+	if ! mkdir "$lock" 2>/dev/null; then
+		echo "下载缓存这次没保存：另一次检查正在保存；没有别的检查在跑就删掉 ${lock}"
+		return 0
+	fi
+	UV_CACHE_LOCK_HELD=1
+	if cp -cR "$SANDBOX_UV_CACHE" "$staging" 2>/dev/null \
+		|| { rm -rf "$staging"; cp -R "$SANDBOX_UV_CACHE" "$staging"; }; then
+		chmod -R u+w "$KEPT_UV_CACHE" 2>/dev/null || true
+		rm -rf "$KEPT_UV_CACHE"
+		mv "$staging" "$KEPT_UV_CACHE"
+	fi
+	rmdir "$lock"
+	UV_CACHE_LOCK_HELD=0
 }
 
 step "1/4 从头装 ${FROM_V}" install
