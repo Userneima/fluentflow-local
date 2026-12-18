@@ -127,6 +127,13 @@ def isolate_local_auth_env(monkeypatch):
     # "wants" a note, so the same test passes on one machine and fails on the
     # next; tests that need a channel set it themselves.
     monkeypatch.delenv("FLUENTFLOW_VISUAL_NOTE_CHANNEL", raising=False)
+    # The phone page's publish token in a developer .env let a test's note go to
+    # the live site: a saved result with a Feishu link schedules a publish 20 s
+    # later on a thread no test patches, so long full runs left 16 blank pages
+    # titled 「一篇」 there (2026-12-15, 12-17). Tests that publish set a fake
+    # token themselves and talk to an address that is never served.
+    monkeypatch.delenv("FLUENTFLOW_REVIEW_TOKEN", raising=False)
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_URL", "https://review.test")
 
 
 @pytest.fixture(autouse=True)

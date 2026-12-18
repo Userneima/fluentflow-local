@@ -569,6 +569,12 @@ def test_a_task_that_was_not_exported_is_never_sent_to_the_page(monkeypatch):
     assert calls == ["exported"]
 
 
+def test_a_test_run_never_reaches_the_live_phone_page():
+    """A developer .env holds the real token; tests must not publish with it."""
+    assert rp.enabled() is False
+    assert rp._base() == "https://review.test"
+
+
 def test_without_a_token_nothing_goes_out(monkeypatch):
     monkeypatch.delenv("FLUENTFLOW_REVIEW_TOKEN", raising=False)
 
