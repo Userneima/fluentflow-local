@@ -570,7 +570,11 @@ def test_a_task_that_was_not_exported_is_never_sent_to_the_page(monkeypatch):
 
 
 def test_a_test_run_never_reaches_the_live_phone_page():
-    """A developer .env holds the real token; tests must not publish with it."""
+    """A developer .env holds the real token; tests must not publish with it,
+    not even from a timer that fires between two tests."""
+    import os
+
+    assert os.environ.get("FLUENTFLOW_REVIEW_TOKEN") == ""
     assert rp.enabled() is False
     assert rp._base() == "https://review.test"
 

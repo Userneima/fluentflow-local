@@ -23,6 +23,16 @@ from dotenv import dotenv_values
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
+# The phone page's publish token in a developer .env let a test's note go to
+# the live site: a saved result with a Feishu link schedules a publish 20 s
+# later on a thread no test patches, so long full runs left 16 blank pages
+# titled 「一篇」 there (2026-12-15, 12-17; decision 6.145). Set for the whole
+# run, before any backend import, so ``load_dotenv(override=False)`` keeps the
+# empty value and a timer firing between tests (after a test's own fake token is
+# restored) still finds none. Tests that publish set a fake token themselves.
+os.environ["FLUENTFLOW_REVIEW_TOKEN"] = ""
+os.environ["FLUENTFLOW_REVIEW_URL"] = "https://review.test"
+
 # Env var -> location under the data root, mirroring backend/core/runtime_paths.py
 #. Local-only paths are intentionally listed here: hosted account, OSS and
 # desktop-sync stores do not exist in this repository.
@@ -127,13 +137,6 @@ def isolate_local_auth_env(monkeypatch):
     # "wants" a note, so the same test passes on one machine and fails on the
     # next; tests that need a channel set it themselves.
     monkeypatch.delenv("FLUENTFLOW_VISUAL_NOTE_CHANNEL", raising=False)
-    # The phone page's publish token in a developer .env let a test's note go to
-    # the live site: a saved result with a Feishu link schedules a publish 20 s
-    # later on a thread no test patches, so long full runs left 16 blank pages
-    # titled 「一篇」 there (2026-12-15, 12-17). Tests that publish set a fake
-    # token themselves and talk to an address that is never served.
-    monkeypatch.delenv("FLUENTFLOW_REVIEW_TOKEN", raising=False)
-    monkeypatch.setenv("FLUENTFLOW_REVIEW_URL", "https://review.test")
 
 
 @pytest.fixture(autouse=True)
