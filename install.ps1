@@ -428,6 +428,8 @@ if (-not $env:FLUENTFLOW_INSTALL_DIR) {
         if ($Running) {
             Write-Host "FluentFlow is running from $Running; updating that install (set FLUENTFLOW_INSTALL_DIR to install elsewhere)."
             $Existing = $Running
+        } elseif (-not (Test-Path (Join-Path $LegacyDir "backend\local_main.py"))) {
+            Write-Host "For an existing custom install, use the update command on its page or set FLUENTFLOW_INSTALL_DIR, especially if the port changed only in .env."
         }
     }
 }
@@ -897,6 +899,17 @@ try {
             return $Have -ne $ExpectedApiBase
         }
         $Registered = $false
+        function Update-RegisteredPort($Tool, $Scope, [string[]]$Extra) {
+            $Helper = Join-Path $Dir "scripts\update_mcp_port.py"
+            if ($Scope -and (Test-Path -LiteralPath $Helper)) {
+                & $Python $Helper $Scope $McpScript $Port @Extra
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "${Tool}: updated the port to $Port and kept the other settings."
+                    return
+                }
+            }
+            Write-Host "${Tool}: kept the existing entry. Set its FLUENTFLOW_API_BASE to http://127.0.0.1:$Port."
+        }
         if (Get-Command claude -ErrorAction SilentlyContinue) {
             $Described = Invoke-FluentFlowTool claude @("mcp", "get", "fluentflow-local")
             $ExistingEntry = if ($Described.Code -eq 0) { $Described.Output } else { "" }
@@ -906,13 +919,10 @@ try {
             $ClaudeApiBase = [regex]::Match($ExistingEntry, '(?m)^\s*FLUENTFLOW_API_BASE=(\S*)').Groups[1].Value
             $ThisCopy = $ExistingEntry -and $ExistingEntry.IndexOf($McpScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
             if ($ThisCopy -and (Test-FluentFlowApiBaseDiffers $ClaudeApiBase)) {
-                $Scope = "user"
+                $Scope = ""
                 $ScopeLine = @($ExistingEntry -split "`n" | Where-Object { $_ -match 'claude mcp remove fluentflow-local -s ' }) | Select-Object -Last 1
                 if ($ScopeLine -match '-s\s+([A-Za-z]+)') { $Scope = $Matches[1] }
-                Invoke-FluentFlowTool claude @("mcp", "remove", "--scope", $Scope, "fluentflow-local") | Out-Null
-                $Added = Invoke-FluentFlowTool claude (@("mcp", "add", "--scope", "user", "fluentflow-local") + $ClaudeEnv + @("--", $Python, $McpScript))
-                if ($Added.Code -eq 0) { Write-Host "Claude Code: the port is now $Port; registered fluentflow-local again." }
-                else { Write-Host "Claude Code: registration failed ($($Added.Output.Trim())); run: claude mcp add --scope user fluentflow-local $($ClaudeEnv -join ' ') -- `"$Python`" `"$McpScript`"" }
+                Update-RegisteredPort "Claude Code" $Scope @()
             } elseif ($ThisCopy) {
                 Write-Host "Claude Code: fluentflow-local is already registered (this copy); left as it is."
             } elseif ($ExistingEntry -and -not $Starts) {
@@ -943,26 +953,28 @@ try {
             }
             $Stale = $false
             $PortChanged = $false
-            if ($Section -and $Section.IndexOf($McpScript, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            if ($Section -and $Section.Replace('\\', '\').IndexOf($McpScript, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 # codex mcp add --env writes a [mcp_servers.fluentflow-local.env] table;
                 # a hand-written entry may say env = { FLUENTFLOW_API_BASE = "..." }.
                 $EnvTable = [regex]::Match($Toml, '(?ms)^\[mcp_servers\.fluentflow-local\.env\]\s*$.*?(?=^\[|\z)').Value
                 $CodexApiBase = [regex]::Match($EnvTable + "`n" + $Section, 'FLUENTFLOW_API_BASE\s*=\s*["'']([^"'']*)').Groups[1].Value
                 $PortChanged = Test-FluentFlowApiBaseDiffers $CodexApiBase
             }
-            if ($Section -and $Section.IndexOf($McpScript, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            if ($Section -and $Section.Replace('\\', '\').IndexOf($McpScript, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
                 # Only a target that can be read and is gone counts: an entry this
                 # cannot read may be another install's.
                 $Target = [regex]::Match($Section, '(?m)^\s*args\s*=\s*\[\s*"([^"]*)"').Groups[1].Value
                 if ($Target -and -not (Test-Path -LiteralPath $Target)) { $Stale = $true }
             }
-            if ($Section -and -not $Stale -and -not $PortChanged) {
+            if ($PortChanged) {
+                Update-RegisteredPort "Codex" "codex" @("--config", $CodexConfig)
+            } elseif ($Section -and -not $Stale) {
                 Write-Host "Codex: fluentflow-local is already registered (this copy, or another install that still exists); left as it is."
             } else {
-                if ($Stale -or $PortChanged) { Invoke-FluentFlowTool codex @("mcp", "remove", "fluentflow-local") | Out-Null }
+                if ($Stale) { Invoke-FluentFlowTool codex @("mcp", "remove", "fluentflow-local") | Out-Null }
                 $Added = Invoke-FluentFlowTool codex (@("mcp", "add", "fluentflow-local") + $CodexEnv + @("--", $Python, $McpScript))
                 if ($Added.Code -eq 0) {
-                    $What = if ($PortChanged) { "the port is now $Port; registered again" } elseif ($Stale) { "the old one started files that are gone; registered again" } else { "registered fluentflow-local" }
+                    $What = if ($Stale) { "the old one started files that are gone; registered again" } else { "registered fluentflow-local" }
                     Write-Host "Codex: $What."
                 } else {
                     Write-Host "Codex: could not register automatically ($($Added.Output.Trim())); add these lines to $CodexConfig :"

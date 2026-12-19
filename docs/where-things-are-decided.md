@@ -6,6 +6,7 @@ others will need gets a line here in the same change.
 `tests/test_where_things_are_decided.py` checks that every file named here
 exists and that no other file judges whether a task is still busy.
 
+- Updating a Claude Code or Codex registration in place when only its port changes: `scripts/update_mcp_port.py`
 - Which OpenCode registration belongs to this installation and how JSONC comments survive edits: `scripts/opencode_mcp_config.py`
 - Whether a task is still working, on what, and whether it is finished: `backend/core/task_activity.py`
 - YouTube login read failures and verification: `backend/core/video_source.py`; whether and where to open a verification video: `backend/core/youtube_verification.py`

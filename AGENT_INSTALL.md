@@ -94,6 +94,8 @@ Success is exit code 0 and a last line starting with `✓` (Windows: "FluentFlow
 is installed"). On failure the last lines say what went wrong and what to do; fix that
 and run the same command again. It keeps what is already installed.
 
+On port changes keep existing scopes, approvals and environment settings. If an older bundle lacks the port helper or the entry cannot be verified, the installer leaves it intact and prints the FLUENTFLOW_API_BASE to set.
+
 When none of `claude`, `codex` or `opencode` is found, the script prints the command to register
 as an MCP server. When you are another agent (Gemini CLI, Cursor, or anything else that runs MCP
 servers), register yourself as well, under the name `fluentflow-local`: the command is

@@ -457,3 +457,62 @@ def test_uninstall_warns_about_jsonc_without_python(tmp_path):
     result = _uninstall(tmp_path, app, "--dry-run")
     assert "请手动删掉" in result.stdout
     assert config.exists()
+
+
+@pytest.mark.parametrize("scope", ["local", "user", "project"])
+def test_claude_port_update_stays_in_scope_and_keeps_environment(tmp_path, scope):
+    script = tmp_path / "fluentflow_mcp_server.py"
+    script.touch()
+    entry = {"command": PY, "args": [str(script)], "env": {"OPTION": "kept"}}
+    section = {"mcpServers": {oc.NAME: entry}}
+    config = {"projects": {str(tmp_path.resolve()): section}} if scope == "local" else section
+    config["untouched"] = {"other": True}
+    path = tmp_path / (".mcp.json" if scope == "project" else ".claude.json")
+    path.write_text(json.dumps(config))
+    result = subprocess.run([sys.executable, str(ROOT / "scripts/update_mcp_port.py"), scope, str(script), "8200"],
+                            cwd=tmp_path, env={**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path)},
+                            capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    entry["env"][oc.API_BASE] = "http://127.0.0.1:8200"
+    assert json.loads(path.read_text()) == config
+
+
+@pytest.mark.parametrize("env", [
+    "",
+    'env = { OPTION = "kept" }',
+    'env = { FLUENTFLOW_API_BASE = "http://127.0.0.1:8111", OPTION = "kept" }',
+    '[mcp_servers.fluentflow-local.env]\nOPTION = "kept"',
+    '[mcp_servers.fluentflow-local.env]\nFLUENTFLOW_API_BASE = "http://127.0.0.1:8111"',
+])
+def test_codex_port_update_preserves_timeout_comments_and_approvals(tmp_path, env):
+    from scripts import update_mcp_port
+
+    script = tmp_path / "fluentflow_mcp_server.py"
+    script.touch()
+    source = (f'[mcp_servers.fluentflow-local]\nargs = [{json.dumps(str(script))}]\n'
+              f'startup_timeout_sec = 30 # keep this\n{env}\n'
+              '[mcp_servers.fluentflow-local.tools.example]\napproval_mode = "prompt"\n'
+              '[mcp_servers.other.env]\nFLUENTFLOW_API_BASE = "elsewhere"\n')
+    path = tmp_path / "config.toml"
+    path.write_bytes(source.replace("\n", "\r\n").encode())
+    update_mcp_port.update(path, "codex", script, 8200)
+    update_mcp_port.update(path, "codex", script, 8000)
+    content = path.read_bytes().decode()
+    assert 'startup_timeout_sec = 30 # keep this\r\n' in content
+    assert 'approval_mode = "prompt"' in content
+    assert 'FLUENTFLOW_API_BASE = "elsewhere"' in content
+    assert content.count("http://127.0.0.1:8000") == 1
+    assert "8200" not in content and "8111" not in content
+    if "OPTION" in env:
+        assert 'OPTION = "kept"' in content
+
+
+def test_port_change_cannot_replace_another_install(tmp_path):
+    from scripts import update_mcp_port
+
+    path = tmp_path / "config.toml"
+    original = b'[mcp_servers.fluentflow-local]\nargs = ["/other/fluentflow_mcp_server.py"]\n'
+    path.write_bytes(original)
+    with pytest.raises(ValueError):
+        update_mcp_port.update(path, "codex", tmp_path / "fluentflow_mcp_server.py", 8200)
+    assert path.read_bytes() == original

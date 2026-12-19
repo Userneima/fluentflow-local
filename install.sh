@@ -288,6 +288,8 @@ if [[ -z "$DIR" && ! -f "${HOME}/fluentflow-local/backend/local_main.py" ]]; the
 		DIR="$found"
 	elif [[ "$code" -eq 2 ]]; then
 		echo "正在运行的 FluentFlow 是 git 检出（${found}），不接管它：那份用 git pull 更新。这次装到默认位置 ${HOME}/fluentflow-local（要装到别处就设 FLUENTFLOW_INSTALL_DIR）。"
+	else
+		echo "将在默认位置安装。若要更新自选目录中的版本，请用页面的更新命令，或设置 FLUENTFLOW_INSTALL_DIR（只在 .env 改过端口时也要指定）。"
 	fi
 fi
 DIR="${DIR:-${HOME}/fluentflow-local}"
@@ -763,18 +765,20 @@ claude_target_of() {
 	target="$(printf '%s' "$args" | sed -n 's#.*[[:space:]]\(/.*fluentflow_mcp_server\.py\)[[:space:]]*$#\1#p')"
 	[[ -n "$target" ]] && printf '%s' "$target"
 }
+# Older release bundles have no helper. Never discard host settings to change one port.
+update_registered_port() {
+	local host="$1" scope="$2" helper="${DIR}/scripts/update_mcp_port.py"
+	shift 2
+	if [[ -n "$scope" && -f "$helper" ]] && "$VENV_PY" "$helper" "$scope" "$MCP_SCRIPT" "$PORT" "$@"; then
+		echo "${host}：已把 fluentflow-local 的端口改成 ${PORT}，其他设置不变。"
+	else
+		echo "${host}：保留了原注册。请把 fluentflow-local 的 FLUENTFLOW_API_BASE 改为 http://127.0.0.1:${PORT}。"
+	fi
+}
 if command -v claude >/dev/null 2>&1; then
 	described="$(claude mcp get fluentflow-local 2>/dev/null || true)"
 	if [[ -n "$described" && "$described" == *"${MCP_SCRIPT}"* ]] && api_base_differs "$(claude_api_base_of "$described")"; then
-		# 这一份的注册，但端口换过了：留着它，agent 会去连旧端口。
-		scope="$(claude_scope_of "$described" || true)"
-		[[ -n "$scope" ]] || scope=user
-		claude mcp remove --scope "$scope" fluentflow-local >/dev/null 2>&1 || true
-		if claude mcp add --scope user fluentflow-local ${MCP_ENV[@]+"${MCP_ENV[@]}"} -- "$VENV_PY" "$MCP_SCRIPT" >/dev/null; then
-			echo "Claude Code：端口改成了 ${PORT}，已重新注册 fluentflow-local。"
-		else
-			echo "Claude Code：注册失败，可以手动运行：claude mcp add --scope user fluentflow-local ${MCP_ENV[*]:-} -- \"${VENV_PY}\" \"${MCP_SCRIPT}\""
-		fi
+		update_registered_port "Claude Code" "$(claude_scope_of "$described" || true)"
 	elif [[ -n "$described" && "$described" == *"${MCP_SCRIPT}"* ]]; then
 		echo "Claude Code：已注册过 fluentflow-local（这一份），保持不动。"
 	elif [[ -n "$described" ]]; then
@@ -816,13 +820,7 @@ if command -v codex >/dev/null 2>&1; then
 	section=""
 	[[ -f "$CODEX_CONFIG" ]] && section="$(awk '/^\[mcp_servers\.fluentflow-local\][[:space:]]*$/ { on = 1; next } /^\[/ { on = 0 } on' "$CODEX_CONFIG")"
 	if [[ "$section" == *"${MCP_SCRIPT}"* ]] && api_base_differs "$(codex_api_base_of "$CODEX_CONFIG")"; then
-		codex mcp remove fluentflow-local >/dev/null 2>&1 || true
-		if codex mcp add fluentflow-local ${CODEX_ENV[@]+"${CODEX_ENV[@]}"} -- "$VENV_PY" "$MCP_SCRIPT" >/dev/null 2>&1; then
-			echo "Codex：端口改成了 ${PORT}，已重新注册 fluentflow-local。"
-		else
-			echo "Codex：没能自动注册，把下面几行加进 ${CODEX_CONFIG}："
-			echo "$CODEX_TOML"
-		fi
+		update_registered_port Codex codex --config "$CODEX_CONFIG"
 	elif [[ -n "$section" ]] && ! codex_entry_is_stale "$section"; then
 		echo "Codex：已注册过 fluentflow-local（这一份，或另一份还在的安装），保持不动。"
 	elif [[ -n "$section" ]] && codex_entry_is_stale "$section"; then
