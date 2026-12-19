@@ -27,6 +27,7 @@ import inspect
 import json
 import os
 import re
+import traceback
 import uuid
 from pathlib import Path
 from urllib.parse import urlencode
@@ -117,8 +118,22 @@ def test_the_pages_note_rewrite_of_a_copied_task_is_refused(copy_of, no_network,
     assert job_store.get_job(old)["result"]["summary_markdown"] == "# old note\n\nold body\n"
 
 
-def test_a_note_rewrite_of_a_task_made_in_the_copy_still_works(copy_of, no_network):
+def test_a_note_rewrite_of_a_task_made_in_the_copy_still_works(copy_of, no_network, monkeypatch):
     """The form read for the check above still reaches the route whole."""
+    from backend.routers import local_note_regen
+
+    # The route translates exceptions into a friendly HTTP response. Keep the
+    # failing call sites for Windows CI, without logging arguments or locals.
+    failure_sites = []
+    friendly = local_note_regen._friendly_error
+
+    def trace_failure(error):
+        for frame in traceback.extract_tb(error.__traceback__):
+            failure_sites.append(f"{Path(frame.filename).name}:{frame.lineno} in {frame.name}")
+        failure_sites.append(type(error).__name__)
+        return friendly(error)
+
+    monkeypatch.setattr(local_note_regen, "_friendly_error", trace_failure)
     copy_of()
     new = uuid.uuid4().hex
     job_store.upsert_job(task_id=new, status="completed", client_id=LOCAL_OWNER_ID, summary_status="completed",
@@ -126,7 +141,7 @@ def test_a_note_rewrite_of_a_task_made_in_the_copy_still_works(copy_of, no_netwo
                                  "summary_markdown": "# new\n\nbody\n"})
     response = TestClient(_app()).post("/regenerate-summary", headers=OWNER, data={
         "transcript": "大家好，今天讲测试副本。" * 20, "task_id": new})
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200, "\n".join([response.text, *failure_sites])
     assert response.json()["task_id"] == new
 
 
