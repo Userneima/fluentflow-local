@@ -15,7 +15,7 @@ and ``opencode mcp add --global`` of 2.4.1):
   deprecated.
 
 Only the ``fluentflow-local`` entry is ever written or removed; everything else in
-the file is kept as it was. A file that is not plain JSON (comments, a typo) is
+the file is kept as it was. Comments in opencode.jsonc are kept. An ambiguous or invalid file is
 never rewritten: the lines to add are printed instead.
 
 Exit codes: 0 done (or nothing to do), 2 left alone on purpose (another install's
@@ -130,8 +130,8 @@ def entry_script(entry: dict[str, Any]) -> str | None:
     return scripts[-1] if scripts else None
 
 
-def _same_path(a: str, b: str) -> bool:
-    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+def _canonical(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
 
 
 def merge_entry(config: dict[str, Any], python: str, script: str, api_base: str | None, layout: str,
@@ -157,12 +157,14 @@ def merge_entry(config: dict[str, Any], python: str, script: str, api_base: str 
         target = entry_script(entry)
         if target is None:
             return config, "unreadable_entry"
-        if _same_path(target, script):
+        if _canonical(target) == _canonical(script):
             old = entry
         elif exists(target):
             return config, "other_install"
         else:
             replacing = True
+    if "environment" in old and not isinstance(old["environment"], dict):
+        return config, "unsupported_shape"
     entry = copy.deepcopy(old)
     entry["type"] = "local"
     entry["command"] = [python, script]
@@ -208,7 +210,7 @@ def remove_entry(config: dict[str, Any], repo: str) -> tuple[dict[str, Any], boo
     ``repo``; entries pointing elsewhere (another install) stay."""
     new = copy.deepcopy(config)
     removed = False
-    prefix = os.path.normcase(os.path.normpath(repo)) + os.sep
+    prefix = _canonical(repo) + os.sep
     mcp = new.get("mcp")
     if not isinstance(mcp, dict):
         return config, False
@@ -221,10 +223,92 @@ def remove_entry(config: dict[str, Any], repo: str) -> tuple[dict[str, Any], boo
         if not isinstance(entry, dict):
             continue
         target = entry_script(entry)
-        if target and os.path.normcase(os.path.normpath(target)).startswith(prefix):
+        if target and _canonical(target).startswith(prefix):
             del holder[NAME]
             removed = True
     return (new, True) if removed else (config, False)
+
+
+# Mask comments and trailing commas without moving the decoder's offsets.
+_JSONC = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*.*?\*/', re.S)
+
+
+def _mask_comments(source: str) -> str:
+    return _JSONC.sub(lambda m: m[0] if m[0].startswith('"') else ' ' * len(m[0]), source)
+
+
+def _plain(source: str) -> str:
+    masked = _mask_comments(source)
+
+    def strip_trailing(match):
+        if match[0] == ',' and not masked[:match.start()].rstrip().endswith(('{', '[', ',')):
+            return ' '
+        return match[0]
+
+    return re.sub(r'"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])',
+                  strip_trailing, masked)
+
+
+def _unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def _update_jsonc(source: str, before: dict, after: dict) -> str:
+    """Patch individual object members. Keep comments even inside removed values."""
+    plain = _plain(source)
+    decoder = json.JSONDecoder(object_pairs_hook=_unique)
+    if decoder.decode(plain) != before:
+        raise ValueError("config changed")
+    edits = []
+
+    def skip(pos):
+        return re.compile(r'\s*').match(plain, pos).end()
+
+    def comments_in(start, end):
+        return ''.join(m[0] + ('\n' if m[0].startswith('//') else '')
+                       for m in _JSONC.finditer(source, start, end) if m[0].startswith('/'))
+
+    def patch(start, old, new):
+        pos = skip(start + 1)
+        previous_comma = None
+        for key, value in old.items():
+            _, end_key = decoder.raw_decode(plain, pos)
+            begin = skip(skip(end_key) + 1)
+            _, end = decoder.raw_decode(plain, begin)
+            comma = skip(end)
+            more = plain[comma] == ','
+            if key not in new:
+                # Keep all comment text, including comments inside the entry.
+                edits.append((pos, end, comments_in(pos, end)))
+                if more:
+                    edits.append((comma, comma + 1, ''))
+                elif previous_comma is not None:
+                    edits.append((previous_comma, previous_comma + 1, ''))
+                else:
+                    trailing = _mask_comments(source).find(',', end, comma)
+                    if trailing >= 0:
+                        edits.append((trailing, trailing + 1, ''))
+            elif value != new[key]:
+                if isinstance(value, dict) and isinstance(new[key], dict):
+                    patch(begin, value, new[key])
+                else:
+                    edits.append((begin, end, comments_in(begin, end) + json.dumps(new[key], ensure_ascii=False)))
+            previous_comma = comma
+            pos = skip(comma + 1)
+        added = {k: v for k, v in new.items() if k not in old}
+        if added:
+            text = json.dumps(added, ensure_ascii=False)[1:-1]
+            edits.append((start + 1, start + 1, text + (',' if old.keys() & new.keys() else '')))
+
+    patch(skip(0), before, after)
+    for start, end, text in sorted(set(edits), reverse=True):
+        source = source[:start] + text + source[end:]
+    if decoder.decode(_plain(source)) != after:
+        raise ValueError("cannot verify update")
+    return source
 
 
 def read_config(path: Path) -> dict[str, Any] | None:
@@ -232,21 +316,30 @@ def read_config(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        source = path.read_text(encoding="utf-8-sig")
+        data = json.loads(_plain(source) if path.suffix == ".jsonc" else source, object_pairs_hook=_unique)
     except (OSError, UnicodeDecodeError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
 
-def write_config(path: Path, config: dict[str, Any]) -> None:
+def write_config(path: Path, config: dict[str, Any], before=None) -> None:
     """Write next to the file and swap it in, keeping the file's permissions."""
+    text = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
+    if before is not None and read_config(path) != before:
+        raise ValueError("config changed")
+    if before is not None and path.exists() and path.suffix == ".jsonc":
+        raw = path.read_bytes()
+        text = _update_jsonc(raw.decode("utf-8-sig"), before, config)
+        if raw.startswith(b"\xef\xbb\xbf"):
+            text = "\ufeff" + text
     path = path.resolve()  # a symlinked config (dotfile managers) keeps its link
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else None
     fd, temp = tempfile.mkstemp(prefix=".opencode.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+            handle.write(text)
         if mode is not None:
             os.chmod(temp, mode)
         os.replace(temp, path)
@@ -270,7 +363,7 @@ def register(python: str, script: str, api_base: str | None) -> int:
     config = read_config(path)
     version = opencode_version()
     if config is None:
-        print(f"OpenCode：{path} 不是能直接改的 JSON（可能带注释），没有动它。把下面这段合进去：")
+        print(f"OpenCode：{path} 配置格式有误或有重复字段，没有动它。把下面这段合进去：")
         print(_snippet(python, script, api_base, layout_for(version, {})))
         return 2
     layout = layout_for(version, config)
@@ -287,7 +380,7 @@ def register(python: str, script: str, api_base: str | None) -> int:
         "unreadable_entry": f"OpenCode：{NAME} 已注册，但认不出它启动的是哪个脚本，不动它。",
     }
     if new is not config:
-        write_config(path, new)
+        write_config(path, new, config)
     print(messages[what])
     return 2 if what in ("other_install", "unreadable_entry") else 0
 
@@ -299,7 +392,7 @@ def unregister(repo: str, check: bool) -> int:
     config = read_config(path)
     if config is None:
         if path.exists() and NAME in path.read_text(encoding="utf-8", errors="replace"):
-            print(f"OpenCode：{path} 不是能直接改的 JSON，没有动它；请手动删掉里面的 {NAME}。")
+            print(f"OpenCode：{path} 配置无法确认，没有动它；如果指向本目录，请手动删掉里面的 {NAME}。")
             return 2
         return 1 if check else 0
     new, removed = remove_entry(config, repo)
@@ -309,7 +402,7 @@ def unregister(repo: str, check: bool) -> int:
         return 1 if check else 0
     if check:
         return 0
-    write_config(path, new)
+    write_config(path, new, config)
     print(f"已注销：OpenCode 里的 {NAME}")
     return 0
 
@@ -324,7 +417,10 @@ def main(argv: list[str] | None = None) -> int:
     drop = sub.add_parser("unregister")
     drop.add_argument("--repo", required=True)
     drop.add_argument("--check", action="store_true")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as error:
+        return 1 if error.code else 0
     # A Windows console in another code page cannot print every character of a
     # path: never fail the install over a message.
     if hasattr(sys.stdout, "reconfigure"):
@@ -336,4 +432,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as error:
+        print(f"OpenCode：无法安全更新配置，请检查文件权限和格式后重试（{error}）。")
+        sys.exit(1)

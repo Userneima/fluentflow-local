@@ -401,3 +401,59 @@ def test_a_half_made_desktop_app_is_removed_when_the_icon_script_fails():
     text = (ROOT / "launchers" / "macos" / "install-local-to-desktop.sh").read_text(encoding="utf-8")
     assert re.search(r"trap '[^']*\$status -ne 0 && \$MADE -eq 1 \]\]; then rm -rf \"\$DEST\"", text)
     assert text.index("MADE=1") < text.index('osacompile -o "$DEST"')
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks need extra rights on Windows")
+def test_jsonc_registration_updates_and_removes_via_alias_without_losing_comments(tmp_path):
+    folder = tmp_path / "config" / "opencode"
+    folder.mkdir(parents=True)
+    config = folder / "opencode.jsonc"
+    source = '\ufeff{\r\n // tools\r\n "mcp": {"servers": {/* keep */ "other": {"url":"https://example.org/*",},},},\r\n}\r\n'
+    config.write_bytes(source.encode())
+    app = tmp_path / "app"
+    app.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(app, target_is_directory=True)
+    path = str(_fake_opencode(tmp_path))
+    for root, port in [(app, "8000"), (alias, "8050")]:
+        result = _run(tmp_path, "register", "--python", PY, "--script", str(root / "fluentflow_mcp_server.py"),
+                      "--port", port, path=path)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "8050" in config.read_text()
+    args = ("unregister", "--repo", str(app))
+    assert _run(tmp_path, *args, "--check").returncode == 0
+    assert _run(tmp_path, *args).returncode == 0
+    assert config.read_bytes() == source.encode()
+
+
+def test_opencode_refuses_ambiguous_jsonc_and_distinguishes_bad_arguments(tmp_path):
+    folder = tmp_path / "config" / "opencode"
+    folder.mkdir(parents=True)
+    config = folder / "opencode.jsonc"
+    source = '{"mcp": {}, "mcp": {}}'
+    config.write_text(source)
+    assert _run(tmp_path, "register", "--python", PY, "--script", SCRIPT, path="").returncode == 2
+    assert config.read_text() == source
+    assert _run(tmp_path, "register").returncode == 1
+
+
+def test_jsonc_ignores_comment_and_comma_lookalikes_in_strings():
+    source = '{"url":"//x,} /*,]*/", "mcp":{"fluentflow-local":{/* details */} /* note, */,}}'
+    before = json.loads(oc._plain(source))
+    assert before["url"] == "//x,} /*,]*/"
+    after = {"url": before["url"], "mcp": {}}
+    changed = oc._update_jsonc(source, before, after)
+    assert "/* details */" in changed and "/* note, */" in changed
+    assert json.loads(oc._plain(changed)) == after
+
+
+@mac_only
+def test_uninstall_warns_about_jsonc_without_python(tmp_path):
+    app = _fake_code(tmp_path / "app")
+    folder = tmp_path / "home" / ".config" / "opencode"
+    folder.mkdir(parents=True)
+    config = folder / "opencode.jsonc"
+    config.write_text('{"mcp":{"fluentflow-local":{}}}')
+    result = _uninstall(tmp_path, app, "--dry-run")
+    assert "请手动删掉" in result.stdout
+    assert config.exists()

@@ -318,6 +318,15 @@ $OpenCodeHelper = Join-Path $Repo "scripts\opencode_mcp_config.py"
 if ((Test-Path -LiteralPath $OpenCodePython) -and (Test-Path -LiteralPath $OpenCodeHelper)) {
     & $OpenCodePython $OpenCodeHelper unregister --repo $Repo --check
     if ($LASTEXITCODE -eq 0) { [void]$McpRemovals.Add("OpenCode") }
+} else {
+    $ConfigRoot = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME ".config" }
+    foreach ($Name in @("opencode.json", "opencode.jsonc")) {
+        $ConfigFile = Join-Path (Join-Path $ConfigRoot "opencode") $Name
+        if ((Test-Path -LiteralPath $ConfigFile -PathType Leaf) -and
+            (Select-String -LiteralPath $ConfigFile -SimpleMatch "fluentflow-local" -Quiet -ErrorAction SilentlyContinue)) {
+            Write-Host "无法自动检查 OpenCode。如果 $ConfigFile 里的 fluentflow-local 指向本目录，请手动删掉那一条。"
+        }
+    }
 }
 
 if ($Targets.Count -eq 0 -and $McpRemovals.Count -eq 0) {
@@ -367,7 +376,7 @@ Write-Host "`n== 删除 =="
 foreach ($Tool in $McpRemovals) {
     if ($Tool -eq "OpenCode") {
         & $OpenCodePython $OpenCodeHelper unregister --repo $Repo
-        if ($LASTEXITCODE -ne 0) { Write-Host "OpenCode 没能自动注销，请删掉它配置（opencode.json）里的 fluentflow-local 那一条。" }
+        if ($LASTEXITCODE -ne 0) { Write-Host "OpenCode 没能自动注销，请删掉它配置（opencode.json 或 opencode.jsonc）里的 fluentflow-local 那一条。" }
     } elseif ($Tool -eq "Claude Code") {
         if ((Invoke-FluentFlowTool claude @("mcp", "remove", "--scope", $ClaudeScope, "fluentflow-local")).Code -eq 0) { Write-Host "已注销：Claude Code 里的 fluentflow-local" }
         else { Write-Host "Claude Code 注销失败，请手动运行：claude mcp remove --scope $ClaudeScope fluentflow-local" }

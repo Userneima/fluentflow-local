@@ -80,7 +80,7 @@ user on drive C. Then it builds the interface, starts the transcription model (1
 submitted before it is done shows "正在下载转录模型" and carries on once it is), generates the agent access token into `.env`, starts the app at `http://127.0.0.1:8000`,
 registers the MCP server `fluentflow-local` with Claude Code and Codex when their command
 line tools are on this machine and with OpenCode when it is installed (only that one entry of
-its `opencode.json` is written; a file that is not plain JSON is left alone and the lines to
+its `opencode.json` or existing `opencode.jsonc` is written, preserving JSONC comments. Invalid or ambiguous files are left alone and the lines to
 add are printed), each told the port when it is not 8000, and checks that server. A Desktop
 icon that cannot be made is only a warning; the install still registers the tools and starts
 the service. For a missing or failed transcription model, check `get_status` and use `download_speech_model` to start or retry when requested. Every download has a source in

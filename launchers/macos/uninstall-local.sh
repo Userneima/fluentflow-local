@@ -293,7 +293,7 @@ if [[ -x "$OPENCODE_PY" && -f "$OPENCODE_HELPER" ]]; then
 	if "$OPENCODE_PY" "$OPENCODE_HELPER" unregister --repo "$REPO" --check; then
 		mcp_removals+=("OpenCode")
 	fi
-elif grep -qs 'fluentflow-local' "${XDG_CONFIG_HOME:-${HOME}/.config}/opencode/opencode.json"; then
+elif grep -qs 'fluentflow-local' "${XDG_CONFIG_HOME:-${HOME}/.config}/opencode/opencode.json"{,c}; then
 	echo ""
 	echo "本目录的 Python 环境已经不在，没法替你改 OpenCode 的配置；如果里面的 fluentflow-local 指向本目录，请手动删掉那一条。"
 fi
@@ -400,7 +400,7 @@ for tool in "${mcp_removals[@]:-}"; do
 		;;
 	OpenCode)
 		"$OPENCODE_PY" "$OPENCODE_HELPER" unregister --repo "$REPO" ||
-			echo "OpenCode 没能自动注销，请删掉它配置（opencode.json）里的 fluentflow-local 那一条。"
+			echo "OpenCode 没能自动注销，请删掉它配置（opencode.json 或 opencode.jsonc）里的 fluentflow-local 那一条。"
 		;;
 	esac
 done

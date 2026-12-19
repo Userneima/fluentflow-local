@@ -332,7 +332,7 @@ FluentFlow Local 自带一个 MCP 服务（让 AI 工具直接调用本应用的
 `.env`（`FLUENTFLOW_ACCESS_TOKEN=` 那一行），后台服务和 MCP 服务都从这里读。
 
 1. 一条命令安装已经替你注册好了：Claude Code、Codex 有命令行就注册，装了 OpenCode 的写进它的
-   `opencode.json`（只动 `fluentflow-local` 这一条），端口不是 8000 时都带上地址。自己装的，打开应用左下角
+   `opencode.json` 或已有的 `opencode.jsonc`（保留注释，只动 `fluentflow-local` 这一条），端口不是 8000 时都带上地址。自己装的，打开应用左下角
    「菜单 → Agent 接入」，复制 Claude Code 或 Codex 的命令到终端运行一次。在这台电脑上
    不用填令牌，MCP 服务自己从 `.env` 读；面板顶部写着有没有 agent 连上。也可以直接照
    [AGENT_INSTALL.md](AGENT_INSTALL.md)「Run one command」一节最后那段的命令注册。
