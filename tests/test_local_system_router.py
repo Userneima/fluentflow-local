@@ -1,7 +1,10 @@
+import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.core import release_check
+from backend.routers import local_system
 from backend.routers.local_system import router
 
 
@@ -92,12 +95,6 @@ def test_runtime_config_names_this_checkout_and_its_interpreter(monkeypatch, tmp
 # key, say in plain Chinese whether it works: a wrong key, an empty account and
 # an unreachable server are three different things to go and fix. The check
 # uses the saved key and never echoes it back.
-
-import httpx
-import pytest
-
-from backend.routers import local_system
-
 
 def _fake_provider(monkeypatch, status=200, body=None, error=None):
     calls = []

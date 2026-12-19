@@ -23,7 +23,7 @@ from backend.core import job_store, review_note
 from scripts import fluentflow_mcp_server as mcp
 from scripts.fluentflow_mcp import core
 
-from tests.test_review_note import _HEADERS, ANSWER, STEM, _client, _folder, _task, home, no_browser  # noqa: F401
+from tests.test_review_note import _HEADERS, ANSWER, STEM, _client, _folder, _task, home, no_browser as no_browser  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

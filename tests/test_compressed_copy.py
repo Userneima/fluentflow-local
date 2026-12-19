@@ -15,13 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from backend.core import local_intake_flow as flow
-from backend.routers import local_processing as lp
 from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 from tests.test_task_steps import FLOW_SECONDS
 

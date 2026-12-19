@@ -481,7 +481,7 @@ def test_a_citation_written_loosely_is_read_and_an_invented_one_is_dropped(tmp_p
     text = review_note.expand_sources("〔S1，0:40〕 〔S2 0:20–0:30〕 〔S999〕 〔S2,第二段〕", table)
 
     assert f"[[{STEM}#一、为什么要扩容|第一章]] 0:40" in text
-    assert f"第一章（一）]] 0:20" in text
+    assert "第一章（一）]] 0:20" in text
     assert "S999" not in text and "第二段" not in text and "出处待核" not in text
 
     # A new note citing a chapter out of habit: the citation is dropped, no warning.

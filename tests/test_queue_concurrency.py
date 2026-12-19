@@ -10,7 +10,6 @@ import asyncio
 
 import pytest
 
-from backend.routers import local_processing as lp
 from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 
 

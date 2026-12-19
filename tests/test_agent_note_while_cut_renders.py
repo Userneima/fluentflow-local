@@ -40,7 +40,7 @@ from backend.core import cut_timeline, debreath_job as dj, job_store as js, surv
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 from backend.routers.agent_v1 import agent_material, common, tasks
 from backend.routers.local_agent import router as agent_router
-from test_visual_note_job import CUT_LIST, SEGMENTS, TASK, _fake_extractor, job_store, no_ambient_key  # noqa: F401
+from test_visual_note_job import CUT_LIST, SEGMENTS, TASK, _fake_extractor, job_store as job_store, no_ambient_key  # noqa: F401
 
 
 def _rendering(state: dict, original) -> None:

@@ -52,7 +52,7 @@ import pytest
 
 import backend.core.agent_note as an
 import backend.core.visual_note_job as vn
-from test_visual_note_job import TASK, _fake_extractor, job_store, no_ambient_key  # noqa: F401
+from test_visual_note_job import TASK, _fake_extractor, job_store as job_store, no_ambient_key  # noqa: F401
 
 LINE = "这一句讲的是最小二乘法的推导过程和它的前提条件，误差平方和对参数求导后令其为零。"
 

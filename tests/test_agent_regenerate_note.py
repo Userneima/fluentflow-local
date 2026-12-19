@@ -24,7 +24,6 @@ from backend.core import job_store, visual_note_job
 from backend.core.local_request_scope import LOCAL_OWNER_ID
 import backend.routers.local_agent as local_agent
 from backend.routers.agent_v1 import common
-import backend.routers.local_job_visual_note as local_job_visual_note
 from backend.core import task_reruns
 
 _TOKEN = "regen-token"

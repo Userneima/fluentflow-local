@@ -496,7 +496,6 @@ def test_export_preserves_edit_saved_during_remote_call(monkeypatch, agent_stack
 
 
 def _export_stack(monkeypatch, agent_stack, task_id, preferences):
-    import backend.routers.local_feishu_export as feishu_export
 
     job_store.upsert_job(
         task_id=task_id, status="completed", client_id=LOCAL_OWNER_ID,
@@ -554,7 +553,6 @@ def test_agent_export_request_values_win_over_settings(monkeypatch, agent_stack)
 
 @pytest.mark.parametrize("cli_signed_in,expected", [(True, "lark_cli"), (False, "lark_openapi")])
 def test_agent_export_without_any_choice_is_auto(monkeypatch, agent_stack, cli_signed_in, expected):
-    import backend.routers.local_feishu_export as feishu_export
 
     seen = _export_stack(monkeypatch, agent_stack, f"t-auto-{expected}", {})
     monkeypatch.setattr(lark_export_target, "lark_cli_ready", lambda: cli_signed_in)

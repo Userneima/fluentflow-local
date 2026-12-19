@@ -22,7 +22,6 @@ writing by default; most users drive FluentFlow from Codex):
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import pytest
 
@@ -31,7 +30,7 @@ from backend.core import job_store, review_note
 from scripts import fluentflow_mcp_server as mcp
 from scripts.fluentflow_mcp import core
 
-from tests.test_review_note import ANSWER, BASE, STEM, FakeChat, _folder, _legacy, _task, home, no_browser  # noqa: F401
+from tests.test_review_note import ANSWER, BASE, STEM, FakeChat, _folder, _legacy, _task, home, no_browser as no_browser  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

@@ -24,7 +24,7 @@ import backend.core.visual_note_job as vn
 from backend.core import note_coverage, note_skills
 from backend.core.ai_prompts import _CHAPTER_EVIDENCE_SYSTEM, _CHAPTER_NOTE_SYSTEM, _CHAPTER_OUTLINE_SYSTEM
 from backend.core.claude_vision import VisualNoteDraft
-from test_visual_note_job import TASK, _fake_extractor, job_store, no_ambient_key  # noqa: F401
+from test_visual_note_job import TASK, _fake_extractor, job_store as job_store, no_ambient_key  # noqa: F401
 
 
 def _points_reply(*points: tuple[str, bool]) -> str:

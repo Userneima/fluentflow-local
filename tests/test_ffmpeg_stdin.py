@@ -143,7 +143,7 @@ def test_extract_stt_wav_closes_stdin(tmp_path, monkeypatch):
 
 def test_macos_launcher_starts_service_without_terminal_stdin():
     text = (ROOT / "launchers/macos/FluentFlowLocal.command").read_text(encoding="utf-8")
-    line = next(l for l in text.splitlines() if l.startswith("exec ") and "uvicorn" in l)
+    line = next(row for row in text.splitlines() if row.startswith("exec ") and "uvicorn" in row)
     assert "</dev/null" in line
 
 

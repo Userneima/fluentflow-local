@@ -25,7 +25,7 @@ import backend.core.visual_note_job as vn
 from backend.core import note_skills
 from backend.core.result_artifacts import artifact_target_path
 from backend.core.result_schema import NOTE_FROM_AGENT
-from test_visual_note_job import TASK, _fake_extractor, job_store, no_ambient_key  # noqa: F401
+from test_visual_note_job import TASK, _fake_extractor, job_store as job_store, no_ambient_key  # noqa: F401
 
 # Inside the fixture's kept span (0-10s and 20-100s), long enough that the check applies.
 LONG_SEGMENTS = [
@@ -151,7 +151,6 @@ def test_mcp_exposes_both_tools():
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     import fluentflow_mcp_server as mcp
-    from scripts.fluentflow_mcp import core
 
     names = {tool["name"] for tool in mcp.TOOL_DEFINITIONS}
     assert {"get_agent_note_material", "save_agent_note"} <= names
@@ -176,7 +175,6 @@ def test_mcp_server_reads_the_token_the_installer_wrote(monkeypatch, tmp_path):
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-    import fluentflow_mcp_server as mcp
     from scripts.fluentflow_mcp import core
 
     (tmp_path / ".env").write_text("FOO=1\nFLUENTFLOW_ACCESS_TOKEN=abc123\n", encoding="utf-8")

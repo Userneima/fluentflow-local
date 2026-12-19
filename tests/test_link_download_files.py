@@ -207,7 +207,6 @@ def _clean_client():
 
 
 def test_an_older_link_task_stops_keeping_its_video_twice(_clean_client):
-    from backend.routers import local_processing as lp
     from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 
     task = _old_link_task("kept-twice", download_bytes=b"same video", own_bytes=b"same video")
@@ -219,7 +218,6 @@ def test_an_older_link_task_stops_keeping_its_video_twice(_clean_client):
 
 
 def test_an_older_download_that_differs_from_the_tasks_copy_is_kept(_clean_client):
-    from backend.routers import local_processing as lp
     from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 
     task = _old_link_task("kept-twice-differs", download_bytes=b"the whole video", own_bytes=b"cut off")

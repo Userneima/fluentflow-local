@@ -20,7 +20,6 @@ import uuid
 
 import pytest
 
-import backend.core.lark_cli_exporter as cli
 import backend.core.lark_cli_run as lark_cli_run
 from backend.core import job_store, note_spacing, review_note_feishu as rnf
 from tests.test_feishu_chapter_update import DOC, FakeDoc, _flag, _ok

@@ -75,7 +75,7 @@ def _task(source: Path | None, note: str = "") -> str:
     return task_id
 
 
-NOTE = f"# 第八周\n\n要点。\n\n![画面](/jobs/{{task}}/artifacts/frame?file=ts_0130_1.jpg)\n"
+NOTE = "# 第八周\n\n要点。\n\n![画面](/jobs/{task}/artifacts/frame?file=ts_0130_1.jpg)\n"
 
 
 def test_everything_lands_in_one_folder_beside_the_recording(tmp_path, pdfs):
@@ -332,7 +332,6 @@ def _link_task(title: str, source_name: str = "source.mp4", note: str = "") -> s
     stored = _source_storage_dir() / task_id
     stored.mkdir(parents=True, exist_ok=True)
     (stored / source_name).write_bytes(b"downloaded video")
-    job = job_store.get_job(task_id)
     job_store.upsert_job(task_id=task_id, status="completed", metadata={
         "video_source_url": "https://youtu.be/abc", "display_title": title,
     })

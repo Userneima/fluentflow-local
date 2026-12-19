@@ -158,7 +158,7 @@ def test_the_recording_is_cut_once_and_the_transcript_moves_onto_the_cut(task, m
     answer = ('{"keep_gaps": [{"id": 2, "reason": "讲者让大家读表格"}],'
               ' "remove": [{"from": 50.5, "to": null, "reason": "说完拜拜后多录的"}]}')
 
-    record = survey_cut.survey_and_cut(task["id"], chat=(_says(answer), "fake"))
+    survey_cut.survey_and_cut(task["id"], chat=(_says(answer), "fake"))
 
     result = job_store.get_job(task["id"])["result"]
     state = result["debreath"]

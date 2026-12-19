@@ -36,7 +36,6 @@ import pytest
 
 from backend.core import job_store, task_activity, task_steps
 from backend.routers.agent_v1 import common
-from backend.routers import local_processing as lp
 from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 
 _GUARD_PATH = Path(__file__).resolve().parents[1] / "launchers" / "macos" / "count_active_jobs.py"

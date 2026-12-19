@@ -48,7 +48,7 @@ jobs:
       - run: pip install -r requirements-local.txt
       - run: pip install pytest pytest-timeout pylint ruff
       # Rule selection (E and F) and the per-file exceptions live in pyproject.toml.
-      - run: python3 -m ruff check backend/ scripts/
+      - run: python3 -m ruff check backend/ scripts/ tests/
       - run: python3 -m pylint backend/ --errors-only --disable=import-error,no-member
       # -rs prints every skip with its reason, so a suite that silently skipped
       # half its media tests is visible in the log.

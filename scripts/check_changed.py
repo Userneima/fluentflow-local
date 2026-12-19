@@ -95,7 +95,7 @@ def check(paths: set[str], dirty: set[str], installers: bool) -> None:
         tests.add("tests/test_agent_surface.py")
     if backend:
         extra = sorted(p for p in paths if p.startswith("launchers/") and p.endswith(".py") and Path(p).is_file())
-        run(PYTHON, "-m", "ruff", "check", "backend/", "scripts/", *extra)
+        run(PYTHON, "-m", "ruff", "check", "backend/", "scripts/", "tests/", *extra)
         tests.update(related_pytests(paths))
     if paths & {"scripts/dev_worktree.py", "scripts/isolated_frontend.py", "scripts/prepare_test_copy.py", "backend/core/test_copy.py"}:
         tests.update({"tests/test_test_copy.py", "tests/test_test_copy_page.py", "tests/test_test_copy_writes.py",

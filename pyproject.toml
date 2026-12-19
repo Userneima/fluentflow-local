@@ -19,7 +19,7 @@ timeout = 120
 line-length = 120
 
 [tool.ruff.lint]
-# CI runs `ruff check backend/ scripts/`, which takes this selection: errors
+# CI runs `ruff check backend/ scripts/ tests/`, which takes this selection: errors
 # and dead names. Line length is a style question pylint does not ask either,
 # so E501 is left out; a `--select` on the command line would put it back.
 select = ["E", "F"]

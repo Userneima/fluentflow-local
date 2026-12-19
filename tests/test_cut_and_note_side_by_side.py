@@ -28,7 +28,6 @@ import pytest
 
 import backend.core.visual_note_job as vn
 from backend.core import cut_timeline
-from backend.routers import local_processing as lp
 from backend.core import task_flow as tf, task_queue as tq, task_submission as ts  # noqa: F401
 from tests.test_task_steps import FLOW_SECONDS
 from test_visual_note_job import TASK, job_store, no_ambient_key, vn_result  # noqa: F401
