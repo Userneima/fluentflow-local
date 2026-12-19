@@ -30,6 +30,23 @@ def _install(monkeypatch, answers=None):
     return calls
 
 
+def test_omitting_cut_leaves_the_length_decision_to_the_backend(monkeypatch):
+    from backend.core.short_recording import CUT_ABOVE_SECONDS
+
+    calls = _install(monkeypatch)
+    mcp.submit_local_media("/tmp/demo.mp4")
+    mcp.submit_video_link("https://example.com/v")
+    mcp.submit_local_folder("/tmp/demo")
+    submissions = [payload for method, _, payload in calls if method == "POST"]
+    assert len(submissions) == 3
+    assert all("cut" not in payload["options"] for payload in submissions)
+    schema = {tool["name"]: tool for tool in mcp.TOOL_DEFINITIONS}
+    for name in ("submit_local_media", "submit_video_link", "submit_local_folder"):
+        cut = schema[name]["inputSchema"]["properties"]["cut"]
+        assert "default" not in cut  # Clients must not fill in an explicit cut request.
+        assert f"{CUT_ABOVE_SECONDS // 60} minutes" in cut["description"]
+
+
 def test_submission_says_who_judges_the_cut(monkeypatch):
     calls = _install(monkeypatch, {"/agent/v1/tasks": {"ok": True, "task_id": "t1"}})
     mcp.submit_local_media("/Users/me/meeting.mov")
