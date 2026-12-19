@@ -215,3 +215,69 @@ def test_the_powershell_command_keeps_such_a_folder_literal(monkeypatch, tmp_pat
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(folder)
     assert not (tmp_path / "pwned").exists()
+
+
+@pytest.mark.skipif(release_check.os.name == "nt", reason="macOS update command")
+@pytest.mark.parametrize("download,expected,code", [
+    ("echo incomplete; exit 28", "bundled", 0),
+    ("exit 0", "bundled", 0),
+    ("echo 'echo remote; exit 7'", "remote", 7),
+])
+def test_update_falls_back_only_on_download_failure(tmp_path, monkeypatch, download, expected, code):
+    folder = tmp_path / "a 'folder $(touch unexpected)"
+    folder.mkdir()
+    monkeypatch.setattr(release_check, "PROJECT_ROOT", folder)
+    (folder / "install.sh").write_text('test "$FLUENTFLOW_LOCAL_PORT" = 8199 || exit 11\necho bundled\n')
+    curl = tmp_path / "curl"
+    curl.write_text("#!/bin/sh\n" + download + "\n")
+    curl.chmod(0o755)
+    result = subprocess.run(["bash", "-c", release_check.update_command(port=8199)], cwd=tmp_path,
+                            env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path)},
+                            capture_output=True, text=True)
+    assert result.returncode == code, result.stderr
+    assert result.stdout.strip() == expected
+    assert not (tmp_path / "unexpected").exists()
+
+
+@pytest.mark.parametrize("one_folder", [True, False])
+def test_windows_update_uses_the_bundled_installer_at_the_right_level(tmp_path, one_folder):
+    import shutil
+
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        pytest.skip("PowerShell unavailable")
+    folder = tmp_path / "test 'home $(echo unexpected)"
+    app = folder / "app" if one_folder else folder
+    app.mkdir(parents=True)
+    (app / "install.ps1").write_text('Write-Output "bundled $env:FLUENTFLOW_LOCAL_PORT"')
+    command = release_check._windows_update(str(folder), 8199, one_folder)
+    # Execute the generated child command in this isolated PowerShell with
+    # the download function replaced, so it can never install a real release.
+    stub = """
+function Invoke-RestMethod { throw 'offline' }
+function powershell { Invoke-Expression $args[-1] }
+"""
+    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", stub + command],
+                            capture_output=True, text=True, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "bundled 8199"
+
+
+def test_page_and_agent_update_the_same_nondefault_port(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.routers import local_system
+    from backend.routers.agent_v1 import cut_and_sources
+
+    monkeypatch.setattr(release_check, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "release-test")
+    monkeypatch.setenv("FLUENTFLOW_RELEASE_CHECK", "0")
+    app = FastAPI()
+    app.include_router(local_system.router)
+    app.include_router(cut_and_sources.router)
+    client = TestClient(app, base_url="http://127.0.0.1:8137")
+    page = client.get("/release-check").json()
+    agent = client.get("/agent/v1/release-check", headers={"x-fluentflow-access-token": "release-test"}).json()
+    assert page["update_command"] == agent["update_command"]
+    assert "8137" in page["update_command"]
+    assert "FLUENTFLOW_LOCAL_PORT" in page["update_command"]

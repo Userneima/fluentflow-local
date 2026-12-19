@@ -440,7 +440,7 @@ def test_no_link_tasks_is_an_empty_list(client):
 # ── release check ───────────────────────────────────────────────────────────
 
 def test_the_release_check_answers_version_and_update_command(client, monkeypatch):
-    monkeypatch.setattr(release_check, "status", lambda: {
+    monkeypatch.setattr(release_check, "status", lambda *, port: {
         "current": "0.1.12", "latest": "0.1.13", "update_available": True,
         "update_command": "cd '/tmp/app' && git pull", "checkout": "git",
     })
@@ -453,7 +453,7 @@ def test_the_release_check_answers_version_and_update_command(client, monkeypatc
 
 
 def test_an_unknown_latest_says_why_and_is_not_an_error(client, monkeypatch):
-    monkeypatch.setattr(release_check, "status", lambda: {
+    monkeypatch.setattr(release_check, "status", lambda *, port: {
         "current": "0.1.12", "latest": None, "update_available": False,
         "update_command": "install", "checkout": "release", "enabled": True, "reason": "unreachable",
     })

@@ -92,7 +92,7 @@ cut report is still asking about, and closing that judge's reminders for good),
 `hand_cut_to_fluentflow` (stop waiting for this conversation's cut judgement and
 let FluentFlow decide), `check_video_cookies` (whether a browser's cookies can
 download a link), `list_link_jobs` (links submitted from the page or by an agent, newest first),
-`check_release` (whether a newer version is out, with its update command), and
+`check_release` (whether a newer version is out, with the update command for this folder and port), and
 `stop_service` (only with nothing running; after it, call no FluentFlow tool —
 that starts the service again).
 

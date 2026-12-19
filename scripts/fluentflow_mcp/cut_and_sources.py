@@ -133,7 +133,7 @@ def list_link_jobs(
 @tool(
     description=("Whether a newer FluentFlow is out, and how to update this copy: current (the version "
         "running now), latest (the newest release known; null when it is not known), update_available, "
-        "update_command (run it to update; the folder is quoted), checkout (release = the install "
+        "update_command (run it to update; releases include the folder, port and bundled installer fallback), checkout (release = the install "
         "command run again, git = a developer's checkout, updated with git pull), enabled (whether "
         "FluentFlow checks on its own) and reason, which says why latest is null: off (the check is "
         "turned off), test_run (a test run with the fake model fetches nothing), checking (the first read "

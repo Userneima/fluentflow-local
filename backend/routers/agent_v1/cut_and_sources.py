@@ -121,10 +121,10 @@ def list_link_jobs(request: Request, limit: int = 50) -> dict[str, Any]:
 
 
 @router.get("/release-check")
-def check_release() -> dict[str, Any]:
+def check_release(request: Request) -> dict[str, Any]:
     """Whether a newer FluentFlow is out, and the command that updates this
     copy (``release_check.status``; it never waits on the network)."""
-    return {"ok": True, **release_check.status()}
+    return {"ok": True, **release_check.status(port=common._port(request))}
 
 
 @router.post("/service/stop")

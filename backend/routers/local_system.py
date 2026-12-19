@@ -7,7 +7,7 @@ import sys
 from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 
 from backend.core.local_config import (
     LOCAL_PREFERENCE_FIELDS,
@@ -33,7 +33,7 @@ from backend.core.schema_versions import EVENT_SCHEMA_VERSION
 from backend.core.speaker_diarization import diarization_status
 from backend.core.versioning import get_app_version, version_payload
 from backend.core.edition_identity import identity_payload
-from backend.core.local_request_scope import agent_access_status
+from backend.core.local_request_scope import agent_access_status, request_port
 from backend.core import speech_model_download
 from backend.core.workflow_status import workflow_status
 from backend.core.local_entry_guards import text_model_in_use
@@ -83,11 +83,11 @@ def version() -> dict[str, Any]:
 
 
 @router.get("/release-check")
-def release_check() -> dict[str, Any]:
+def release_check(request: Request) -> dict[str, Any]:
     """Whether a newer release is out (``release_check``): the page offers it."""
     from backend.core import release_check as check
 
-    return check.status()
+    return check.status(port=request_port(request))
 
 
 @router.get("/credentials/status")

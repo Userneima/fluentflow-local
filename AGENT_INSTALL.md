@@ -275,7 +275,7 @@ button), run the install command again (on Windows: the same `FLUENTFLOW_INSTALL
 a directory outside the install. When the folder is not passed, the installer asks the
 running service where its code is and updates that copy, so an install in a folder the user
 chose is not joined by a second copy in the default place. That works only while the service
-is running; with it stopped, pass `FLUENTFLOW_INSTALL_DIR`. A service answering from a git
+is running on the port the installer checks (default 8000). For custom locations pass `FLUENTFLOW_INSTALL_DIR` or use `update_command`, which includes the current port and uses the bundled installer with npmmirror support if fetching the script from GitHub fails. A service answering from a git
 checkout is not taken over: the installer says so and installs the release into the default
 place. It sees the install, downloads the newest release beside it, keeps
 `.env`, the tasks, settings and models, stops the service, swaps the code in, adds what the

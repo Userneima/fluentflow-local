@@ -18,6 +18,11 @@ AGENT_ACCESS_TOKEN_ENV = "FLUENTFLOW_ACCESS_TOKEN"
 AGENT_ACCESS_HEADER = "x-fluentflow-access-token"
 
 
+def request_port(request: Request) -> int:
+    """The port this request reached, which is the one the service listens on."""
+    return request.url.port or (443 if request.url.scheme == "https" else 80)
+
+
 def require_local_agent_access(request: Request) -> None:
     """Design contract: local Agent/API access uses an explicit local access
     token and stays DISABLED until one is configured. Not a substitute for the

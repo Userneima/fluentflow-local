@@ -97,7 +97,7 @@ def powershell_literal(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def update_command() -> str | None:
+def update_command(*, port: int = 8000) -> str | None:
     """The command that updates this copy, written out with its folder.
 
     The install command run without a folder installs into the default place;
@@ -112,12 +112,30 @@ def update_command() -> str | None:
             return ('cd {0}; git pull; powershell -NoProfile -ExecutionPolicy Bypass '
                     '-File ".\\launchers\\windows\\setup-local.ps1"').format(powershell_literal(folder))
         return 'cd {0} && git pull && bash launchers/macos/setup-local.sh'.format(shell_literal(folder))
+    if not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("Invalid service port")
     if os.name == "nt":
-        return ('$env:FLUENTFLOW_INSTALL_DIR = {0}; powershell -ExecutionPolicy Bypass '
-                '-Command "irm https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.ps1 | iex"'
-                ).format(powershell_literal(folder))
-    return ('FLUENTFLOW_INSTALL_DIR={0} bash -c "$(curl -fsSL '
-            'https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.sh)"').format(shell_literal(folder))
+        return _windows_update(folder, port, Path(PROJECT_ROOT) != install_folder())
+    # Only a failed download falls back. Never run a second installer when
+    # setup itself failed. The bundled script already selects npmmirror.
+    command = (
+        'if script=$(curl -fsSL --max-time 20 https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.sh) '
+        '&& [ -n "$script" ]; then exec bash -c "$script"; '
+        'else exec bash "$FLUENTFLOW_INSTALL_DIR/install.sh"; fi'
+    )
+    return f"FLUENTFLOW_LOCAL_PORT={port} FLUENTFLOW_INSTALL_DIR={shell_literal(folder)} bash -c {shell_literal(command)}"
+
+
+def _windows_update(folder: str, port: int, one_folder: bool) -> str:
+    bundled = "app/install.ps1" if one_folder else "install.ps1"
+    command = (
+        "try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop "
+        "https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.ps1 } catch { $s = $null }; "
+        "if (-not $s) { $s = Get-Content -Raw -Encoding UTF8 -ErrorAction Stop "
+        f"-LiteralPath (Join-Path $env:FLUENTFLOW_INSTALL_DIR {bundled}) }}; Invoke-Expression $s"
+    )
+    return (f"$env:FLUENTFLOW_INSTALL_DIR = {powershell_literal(folder)}; $env:FLUENTFLOW_LOCAL_PORT = '{port}'; "
+            f"powershell -NoProfile -ExecutionPolicy Bypass -Command {powershell_literal(command)}")
 
 
 def _fetch_latest() -> str | None:
@@ -156,7 +174,7 @@ def _refresh() -> None:
             _state["failed"] = True
 
 
-def status(*, now: float | None = None) -> dict[str, Any]:
+def status(*, port: int = 8000, now: float | None = None) -> dict[str, Any]:
     """The running version, the newest one known, whether to offer it, and how
     this copy is updated.
 
@@ -191,7 +209,7 @@ def status(*, now: float | None = None) -> dict[str, Any]:
         "current": current,
         "latest": latest,
         "update_available": is_newer(latest, current),
-        "update_command": update_command(),
+        "update_command": update_command(port=port),
         "checkout": "git" if is_git_checkout() else "release",
         "enabled": checking,
         "reason": reason,

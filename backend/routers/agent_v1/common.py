@@ -27,7 +27,7 @@ from backend.core.event_logger import log_event  # noqa: F401 - route modules ca
 from backend.core.job_store import NOTE_BASIS_FIELDS, get_job, upsert_job
 from backend.core.local_agent_package import build_agent_task_package
 from backend.core.local_entry_guards import friendly_error, local_ai_kwargs
-from backend.core.local_request_scope import request_client_id
+from backend.core.local_request_scope import request_client_id, request_port as _port  # noqa: F401
 from backend.core.result_artifacts import _attach_result_artifacts
 from backend.core.storage_paths import _artifact_storage_dir
 
@@ -46,11 +46,6 @@ def _truthy_json(value: Any) -> bool:
 
 def _local_client_scope(request: Request) -> Optional[str]:
     return request_client_id(request) or "anonymous"
-
-
-def _port(request: Request) -> int:
-    """The port this request reached, which is the one the service listens on."""
-    return request.url.port or (443 if request.url.scheme == "https" else 80)
 
 
 def _changes_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
