@@ -97,6 +97,14 @@ logger = logging.getLogger(__name__)
 
 
 
+def _system_load() -> tuple[float, float, float] | None:
+    """Host load over 1, 5 and 15 minutes, when the OS reports it."""
+    try:
+        return os.getloadavg()
+    except (AttributeError, OSError):
+        return None
+
+
 def _model_used(source: Any) -> str | None:
     """``mlx-community/whisper-large-v3-turbo`` -> ``large-v3-turbo``; a local
     model folder (``.../models/large-v3``, with backslashes on Windows) -> its name."""
@@ -1330,6 +1338,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
                         stt_provider_label=stt_provider_label(stt_provider_value),
                         audio_output_format=audio_output_format,
                         audio_output_size_mb=path_size_mb(out_audio),
+                        system_load_avg=_system_load(),
                         stt_audio_take=stt_audio_take,
                         presence_deficit_db=(voice_presence or {}).get("presence_deficit_db"),
                     ),
