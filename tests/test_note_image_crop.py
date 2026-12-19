@@ -123,13 +123,23 @@ def test_two_selections_are_two_files(artifacts):
     assert_color(colors(frames(TASK) / bottom["file"], (50, 25)), YELLOW)
 
 
-def test_two_requests_at_once_leave_one_whole_picture(artifacts):
+def test_two_requests_at_once_leave_one_whole_picture(artifacts, monkeypatch):
+    writes = []
+    replace = nic.os.replace
+
+    def publish(src, dst):
+        if Path(dst).parent == frames(TASK):
+            writes.append(Path(dst).name)
+        return replace(src, dst)
+
+    monkeypatch.setattr(nic.os, "replace", publish)
     four_corners("note_0001.jpg", (400, 200))
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         answers = list(pool.map(lambda _: nic.crop(TASK, "note_0001.jpg", [0.25, 0.25, 0.75, 0.75]), range(4)))
 
     assert len({answer["file"] for answer in answers}) == 1
+    assert writes == [answers[0]["file"], nic.RECORD_NAME]
     assert [path.name for path in cut_files()] == [answers[0]["file"]]
     with Image.open(frames(TASK) / answers[0]["file"]) as picture:
         assert picture.size == (200, 100)

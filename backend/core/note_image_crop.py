@@ -118,12 +118,14 @@ def crop(task_id: str, src: str, box: Any) -> dict[str, Any]:
     stamp = _stamp(data)
     target_name = _cut_name(base_name, pixels, stamp)
     target = _frames_dir(task_id) / target_name
-    record = _records(task_id).get(target_name)
-    # A reused cut must still show this picture: a task rewritten from new
-    # frames can keep the same file names with different pictures under them.
-    if not target.is_file() or not record or record.get("stamp") != stamp:
-        _encode(io.BytesIO(data), pixels, target, suffix)
-    _remember(task_id, target_name, base_name, pixels, width, height, stamp)
+    # A second request can arrive before the first image has a record.
+    # Keep the check and publication together so it reuses the finished cut.
+    with _RECORD_LOCK:
+        records = _records(task_id)
+        record = records.get(target_name)
+        if not target.is_file() or not record or record.get("stamp") != stamp:
+            _encode(io.BytesIO(data), pixels, target, suffix)
+            _remember(task_id, target_name, base_name, pixels, width, height, stamp, records)
     return {"ok": True, "file": target_name, "url": _url(task_id, target_name)}
 
 
@@ -280,7 +282,8 @@ def _write_atomic(target: Path, write) -> None:
 
 
 def _origin(task_id: str, name: str) -> tuple[str, tuple[float, float, float, float] | None]:
-    entry = _records(task_id).get(name)
+    with _RECORD_LOCK:
+        entry = _records(task_id).get(name)
     if entry is None:
         return name, None
     return entry["base"], entry["box"]
@@ -322,6 +325,7 @@ def _remember(
     width: int,
     height: int,
     stamp: str,
+    records: dict[str, dict[str, Any]],
 ) -> None:
     box = [
         round(pixels[0] / width, 4),
@@ -329,12 +333,10 @@ def _remember(
         round(pixels[2] / width, 4),
         round(pixels[3] / height, 4),
     ]
-    with _RECORD_LOCK:
-        records = _records(task_id)
-        records[name] = {"base": base_name, "box": box, "stamp": stamp}
-        path = _frames_dir(task_id) / RECORD_NAME
-        text = json.dumps(records, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        _write_atomic(path, lambda temp: temp.write_text(text, encoding="utf-8"))
+    records[name] = {"base": base_name, "box": box, "stamp": stamp}
+    path = _frames_dir(task_id) / RECORD_NAME
+    text = json.dumps(records, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    _write_atomic(path, lambda temp: temp.write_text(text, encoding="utf-8"))
 
 
 def _plain_name(name: str) -> bool:
