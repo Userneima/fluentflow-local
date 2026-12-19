@@ -96,6 +96,8 @@ Success is exit code 0 and a last line starting with `✓` (Windows: "FluentFlow
 is installed"). On failure the last lines say what went wrong and what to do; fix that
 and run the same command again. It keeps what is already installed.
 
+For OpenCode, check the connection in the same running instance after startup. An empty list from a fresh standalone process can be premature. If the skill is absent, use `get_status` and follow `first_use.guide_path` when onboarding is due.
+
 On port changes keep existing scopes, approvals and environment settings. If an older bundle lacks the port helper or the entry cannot be verified, the installer leaves it intact and prints the FLUENTFLOW_API_BASE to set.
 
 When none of `claude`, `codex` or `opencode` is found, the script prints the command to register
