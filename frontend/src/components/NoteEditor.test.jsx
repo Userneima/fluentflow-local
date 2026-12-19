@@ -464,6 +464,16 @@ describe('enlarging a screenshot from the note', () => {
         apiFetch.mockImplementation(() => Promise.resolve({ok: true, status: 200, json: async () => ({})}));
     });
 
+    it('reports a failed picture and clears the message on the next one', () => {
+        const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
+        fireEvent.click(pictures(container)[0]);
+        fireEvent.error(shown());
+        expect(screen.getByText('这张图打不开')).toBeTruthy();
+        fireEvent.keyDown(document.body, {key: 'ArrowRight'});
+        expect(screen.queryByText('这张图打不开')).toBeNull();
+        expect(shown().alt).toBe('第二张');
+    });
+
     it('opens the picture that was pressed, keeping the note’s crop', () => {
         const {container} = render(<NoteEditor markdown={NOTE_WITH_THREE} taskId="t1" onChange={vi.fn()}/>);
         expect(screen.queryByTestId('note-image-viewer')).toBeNull();

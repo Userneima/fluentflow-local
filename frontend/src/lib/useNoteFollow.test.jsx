@@ -28,8 +28,9 @@ import {POLL_MS, useNoteFollow} from './useNoteFollow.js';
 vi.mock('./noteReadingPlace.js', () => ({
     noteReadingStorage: () => null,
     readReadingPlace: vi.fn(() => null),
+    writeReadingPlace: vi.fn(),
 }));
-import {readReadingPlace} from './noteReadingPlace.js';
+import {readReadingPlace, writeReadingPlace} from './noteReadingPlace.js';
 
 const NOTE = ['## 八、讨论', '', '讨论的话。', '', '## 九、决定', '', '决定的话。', '', '## 十、待办', '', '待办的话。'].join('\n');
 const hashOf = (markdown, heading) => noteSections(markdown).find((s) => s.heading === heading).bodyHash;
@@ -134,6 +135,20 @@ describe('useNoteFollow', () => {
         const {result} = setup();
         await settle();
         expect(result.current.following).toBe(false);
+    });
+
+    it('keeps the saved line when the header switch is the only interaction before leaving', async () => {
+        let place = {line: 9, offset: -4, following: false};
+        readReadingPlace.mockImplementation(() => place);
+        writeReadingPlace.mockImplementation((_, id, value) => { if (id === 't1') place = value; });
+        const {result, unmount} = setup();
+        await settle();
+        act(() => result.current.toggle());
+        unmount();
+        expect(place).toEqual({line: 9, offset: -4, following: true});
+        const reopened = setup();
+        await settle();
+        expect(reopened.result.current.following).toBe(true);
     });
 
     it('reads the place of the task it is opened on, not the one opened before', async () => {

@@ -27,6 +27,8 @@ from __future__ import annotations
 import io
 import json
 
+import pytest
+
 import backend.core.review_page as rp
 from backend.core import job_store
 
@@ -513,6 +515,18 @@ def test_material_that_cannot_be_read_does_not_clear_the_page(monkeypatch):
     result = job_store.get_job(task)["result"]
     assert result["review_page"] == PAGE, "the page he already has keeps its clips"
     assert "读不到" in result["review_page_error"]
+
+
+def test_nothing_to_review_clears_an_earlier_error_without_publishing(monkeypatch):
+    monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
+    monkeypatch.setattr(rp, "items", lambda *args: ([], ""))
+    monkeypatch.setattr(rp.urllib.request, "urlopen", lambda *args, **kwargs: pytest.fail("unexpected upload"))
+    task = "review-test-no-doubts"
+    job_store.upsert_job(task_id=task, status="completed", result={
+        "summary_markdown": "# A note", "lark_response": EXPORTED, "review_page_error": "offline",
+    })
+    assert rp.publish(task) is None
+    assert not job_store.get_job(task)["result"].get("review_page_error")
 
 
 def test_a_failure_is_kept_on_the_task_and_changes_nothing_else(monkeypatch):

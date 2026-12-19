@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {alsoAt, matchRows, normalizeRows, noteSections, rowHolds, sectionAt, spanProgress} from './noteFollow.js';
-import {noteReadingStorage, readReadingPlace} from './noteReadingPlace.js';
+import {noteReadingStorage, readReadingPlace, writeReadingPlace} from './noteReadingPlace.js';
 
 // The editor page's side of the note following playback (decision 6.37,
 // on in every editor, decision 6.56). Reads the section times every POLL_MS while
@@ -135,11 +135,19 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
         editPausedRef.current = false;
         setFollowing(true);
     }, []);
+    // A header click need not move the editor. Keep an existing reading
+    // position, but never invent one just because playback started.
+    const rememberSwitch = useCallback((on) => {
+        const storage = noteReadingStorage();
+        const place = readReadingPlace(storage, taskId);
+        if (place && place.following !== on) writeReadingPlace(storage, taskId, {...place, following: on});
+    }, [taskId]);
     const resume = useCallback(() => {
+        rememberSwitch(true);
         editPausedRef.current = false;
         setFollowing(true);
         setRevealToken((value) => value + 1);
-    }, []);
+    }, [rememberSwitch]);
     const seekSection = useCallback((seconds, rowId) => {
         if (rowId) {
             pinnedRef.current = rowId;
@@ -167,7 +175,11 @@ export const useNoteFollow = ({enabled, taskId, noteReady, markdown, playingCut,
         following,
         activeKey,
         alsoKeys,
-        toggle: () => (following ? pause() : resume()),
+        toggle: () => {
+            if (!following) return resume();
+            rememberSwitch(false);
+            pause();
+        },
         resume,
         editorProps: enabled ? {rows, activeKey, alsoKeys, following, revealToken, progress, onSeek: seekSection, onFindOriginal, canFind, onUserScroll: pause, onUserEdit: pauseForEdit, onEditLeave: leaveEdit} : null,
     };

@@ -215,6 +215,8 @@ const EditorHeader = ({
     // Why the page is not whole (a place without audio, the last publish
     // failing); the sentence comes from the backend ready to read.
     const reviewError = result?.review_page_error ? String(result.review_page_error) : '';
+    // Older tasks also stored the normal "no doubts" outcome as an error.
+    const unpublished = !reviewUrl && reviewError && reviewError !== '这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。';
     const autoExportError = !larkDocUrl && result?.lark_error ? String(result.lark_error) : '';
     // Two different things shared one pill. A note that failed is 笔记没生成; a
     // note the task was never asked to write (skipped, or no model key) is not
@@ -243,7 +245,9 @@ const EditorHeader = ({
                     : autoExportError
                         // Nothing on this page redoes the export; the reason is on hover.
                         ? {tone: 'error', label: lang === 'zh' ? '自动导出到飞书没成功' : 'The automatic Feishu export failed', title: autoExportError, onClick: null}
-                        : null;
+                        : unpublished
+                            ? {tone: 'warning', label: lang === 'zh' ? '存疑核对页未发布' : 'Review page not published', title: reviewError, onClick: null}
+                            : null;
     return (
         <div data-testid="editor-header" className="flex h-10 shrink-0 items-center gap-3">
             <nav className="flex min-w-0 items-center gap-1.5 text-[13px] leading-none">

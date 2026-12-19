@@ -563,7 +563,7 @@ def _publish(task_id: str, result: dict[str, Any], runner: Any = None) -> dict[s
                 _record(task_id, review_page_error=f"存疑核对页这次没发：{missing}，已有页面保持原样。下次会再试。")
                 return None
             if not built and not known.get("id") and not draft.get("id") and not doubts:
-                _record(task_id, review_page_error="这篇没有可核对的存疑（笔记里没有标「存疑」的地方），没发核对页。")
+                _record(task_id, review_page_error=None)
                 return None
             if doubts and not any(entry.get("audio") for entry in built) and (known.get("id") or draft.get("id")):
                 # Every clip failed while a page with clips is already up: that

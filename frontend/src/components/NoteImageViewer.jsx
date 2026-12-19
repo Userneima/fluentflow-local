@@ -20,6 +20,7 @@ const copy = (lang) => (lang === 'zh' ? {
     showWhole: '看原图',
     showCrop: '看裁剪后的',
     label: '查看图片',
+    failed: '这张图打不开',
 } : {
     close: 'Close',
     previous: 'Previous image',
@@ -27,11 +28,13 @@ const copy = (lang) => (lang === 'zh' ? {
     showWhole: 'Show full image',
     showCrop: 'Show cropped region',
     label: 'View image',
+    failed: 'Could not load this image',
 });
 
 const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose}) => {
     const text = copy(lang);
     const [index, setIndex] = useState(openedAt);
+    const [failed, setFailed] = useState(false);
     const [whole, setWhole] = useState(false);
     // The size this picture takes on screen once it is measured: the region
     // shown fits the window in both directions, keeping the picture's shape.
@@ -84,6 +87,7 @@ const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose
     const step = (delta) => {
         const next = index + delta;
         if (next < 0 || next > last || next === index) return;
+        setFailed(false);
         setIndex(next);
         setWhole(false);
         setSize(null);
@@ -155,9 +159,12 @@ const NoteImageViewer = ({lang = 'zh', images = [], index: openedAt = 0, onClose
                         stage is only as tall as its content (the picture is
                         absolutely placed, so 0px) and nothing ever shows. */}
                     <div ref={stageRef} data-testid="note-image-viewer-stage" onMouseDown={onBackdrop} className="flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-                        <div className="relative overflow-hidden" style={size ? {width: `${size.width}px`, height: `${size.height}px`} : {width: '100%', height: '100%'}}>
+                        {failed && <span role="status" className="text-sm text-white">{text.failed}</span>}
+                        <div hidden={failed} className="relative overflow-hidden" style={size ? {width: `${size.width}px`, height: `${size.height}px`} : {width: '100%', height: '100%'}}>
                             <img
+                                key={index}
                                 ref={imageRef}
+                                onError={() => setFailed(true)}
                                 src={image.src}
                                 alt={image.alt}
                                 draggable={false}

@@ -409,6 +409,15 @@ describe('the slim header', () => {
         expect(button.getAttribute('title')).toContain('https://review.example/n/abc');
     });
 
+    it('shows the reason before a first review link exists', async () => {
+        const reason = '存疑核对页没发出去。下次导出或改笔记时会再试。';
+        const result = withFolder({review_page_error: reason});
+        jobs.t1 = {task_id: 't1', result};
+        mount('/editor', result);
+        expect((await screen.findByTestId('editor-header-status')).title).toBe(reason);
+        expect(screen.queryByTestId('review-page-link')).toBeNull();
+    });
+
     it('says why the review page is not whole when hovering it', async () => {
         const reason = '存疑核对页已发，但第 2 处没找到对应的话（页面上这几处没有音频）；下次会再试。';
         const result = withFolder({review_page: {url: 'https://review.example/n/abc'}, review_page_error: reason});
