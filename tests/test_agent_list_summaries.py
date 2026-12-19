@@ -163,3 +163,19 @@ def test_the_answer_keeps_the_fields_the_order_and_the_filters(client):
     # The cap and has_more are the page's list's too.
     body = client.get("/agent/v1/tasks", headers=_HEADERS, params={"query": marker, "limit": 2}).json()
     assert len(body["tasks"]) == 2 and body["has_more"] is True
+
+
+@pytest.mark.parametrize("suffix", ["short", "long" * 150])
+def test_find_a_short_source_without_reading_the_transcript(client, suffix):
+    link = "https://example.org/" + suffix
+    task = _task(title="duration-example", metadata={"video_source_url": link},
+                 result={"audio_duration_seconds": 90})
+    rows = client.get("/agent/v1/tasks", headers=_HEADERS, params={"query": "duration-example"}).json()["tasks"]
+    row = next(r for r in rows if r["task_id"] == task)
+    assert row["minutes"] == 1.5
+    if suffix == "short":
+        assert row["link"] == link
+    else:
+        assert row["link_omitted"] and "link" not in row
+    detail = client.get(f"/agent/v1/tasks/{task}", headers=_HEADERS).json()["task"]
+    assert detail["link"] == link and detail["minutes"] == row["minutes"]

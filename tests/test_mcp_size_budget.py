@@ -169,10 +169,12 @@ def test_list_tasks_bounds_long_problem_reasons_without_changing_the_record(long
     try:
         for task_id in ids:
             job_store.upsert_job(task_id=task_id, client_id=OWNER, status="failed", error_reason=error,
-                                 source_filename=f"{marker}.mp4")
+                                 source_filename=f"{marker}.mp4", result={"audio_duration_seconds": 90},
+                                 metadata={"video_source_url": "https://example.org/" + "x" * 100})
         answer = mcp._call_tool("list_tasks", {"query": marker, "limit": 100, "problem": True})
         assert not answer.get("isError")
         text = answer["content"][0]["text"]
+        assert text.count("link_omitted") == 100
         assert text.count("下载失败。") == text.count("problem_reason_truncated") == 100
         assert len(text) <= HOST_INLINE_CHARS
         assert job_store.get_job(ids[0])["error_reason"] == error

@@ -24,7 +24,7 @@ from backend.core.local_request_scope import (
 from backend.core.edition_identity import INTAKE_REJECTION
 from backend.core.workflow_status import workflow_status
 from backend.core.task_submission import local_path_options, queue_local_media_file
-from backend.core.link_submission import allow_duplicate_requested, submit_video_source_job
+from backend.core.link_submission import allow_duplicate_requested, link_of, submit_video_source_job
 from backend.routers.agent_v1 import common
 from backend.routers.agent_v1.common import (
     AGENT_NOTE_NEXT,
@@ -329,13 +329,17 @@ def list_agent_tasks(
     ordered = task_records.sort_records([job for job, _title, _note_title in matched])
     titles = {str(job.get("task_id")): (title, note_title) for job, title, note_title in matched}
     rows = []
-    for job in ordered:
+    for job in ordered[:cap]:
         task_id = str(job.get("task_id"))
         title, note_title = titles[task_id]
         entry = problems.get(task_id, {})
         reason = str(entry.get("reason") or "")
+        link = link_of(job)
+        minutes = common._minutes(job)
         rows.append({
             "task_id": job.get("task_id"),
+            **({"minutes": minutes} if minutes is not None else {}),
+            **({"link": link} if link and len(link) <= 128 else {"link_omitted": True} if link else {}),
             "title": title,
             "note_title": note_title,
             "created_at": job.get("created_at"),
@@ -351,7 +355,7 @@ def list_agent_tasks(
             # So an agent can tell 「他说不管了」 from 「本来就没问题」.
             "problem_dismissed": bool(entry.get("dismissed_at")),
         })
-    return {"ok": True, "tasks": rows[:cap], "has_more": len(rows) > cap}
+    return {"ok": True, "tasks": rows, "has_more": len(ordered) > cap}
 
 
 @router.get("/tasks/{task_id}")
@@ -370,6 +374,7 @@ def get_agent_task(request: Request, task_id: str) -> dict[str, Any]:
             "done": _task_done(job),
             # 15 or less: a short recording (``short_recording``).
             "minutes": common._minutes(job),
+            "link": link_of(job) or None,
             "agent_cut": _agent_cut_brief(job),
             # Which step it is on, which failed or were stopped, and where
             # resume_task carries it on from.

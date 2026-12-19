@@ -11,7 +11,7 @@ from .submit import _SPEAKER_DIARIZATION_SCHEMA
 
 
 @tool(
-    description=("Read lightweight task status from FluentFlow. done is true only once every step "
+    description=("Read lightweight task status from FluentFlow. link is the submitted video URL when known. done is true only once every step "
         "after the transcript has ended too (cut, note, compressed copy, Feishu export); "
         "note_pending says the note is still to come. activity names the step it is on, the steps "
         "that failed or were stopped (stopped=true reads 已停下), and resume_from, the step "

@@ -4,6 +4,7 @@ versions, and replacing passages of a note by their exact text.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from . import core
@@ -238,6 +239,7 @@ def apply_note_rule(
         "user said 不管了 about (it stays in the list otherwise). Pinned ones come "
         "before the rest after the live tasks, as on the page. Returns task_id, title, note_title, "
         "created_at, status, has_note, note_chars, studied, pinned, problem (counts now), "
+        "minutes when measured, link for video links (link_omitted=true for long URLs or large replies; get_task has the full link), "
         "problem_reason (up to 100 characters; problem_reason_truncated=true if shortened), problem_auto_solved_by (the later task that "
         "came out done, or null), problem_dismissed (the user said 不管了); at most 100 a call, and "
         "has_more=true when more match (narrow the query or add a filter)."),
@@ -270,10 +272,17 @@ def list_tasks(
     for name, value in (("has_note", has_note), ("studied", studied), ("pinned", pinned), ("problem", problem)):
         if value is not None:
             params[name] = "true" if value else "false"
-    return core._agent_request(
+    answer = core._agent_request(
         "GET", "/agent/v1/tasks?" + urlencode(params),
         api_base=api_base, client_id=client_id,
     )
+    # Preserve the full set of matching task IDs within the host's inline
+    # budget. A URL is useful only in full and is available from get_task.
+    if len(json.dumps(answer, ensure_ascii=False)) > 50_000:
+        for row in answer.get("tasks", []):
+            if row.pop("link", None):
+                row["link_omitted"] = True
+    return answer
 
 
 

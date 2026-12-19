@@ -28,6 +28,8 @@ over you. Do not first wait for another model to fail.
 Submission defaults are `intelligence="agent"`, `cut_judge="agent"`, `skip_summary=true`.
 When the user only wants the transcript, submit with `cut=false`: nothing is cut and you
 are not asked to judge a cut.
+When selecting a recording, `list_tasks` includes measured minutes and source links. Use `get_task` for a link omitted from the list.
+
 A recording of 30 minutes or less (`minutes` in `wait_task` and `get_task`) is not cut
 either: nothing waits for your judgement. A short one (15 minutes or less) also gets its note
 by the note skill's 「短录像」 section. Pass `cut=true` only when the user wants one cut all the same.
