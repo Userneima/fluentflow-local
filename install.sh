@@ -396,14 +396,18 @@ ff_use_system_proxy() {
 	[[ -n "${HTTPS_PROXY:-}${HTTP_PROXY:-}${https_proxy:-}${http_proxy:-}" ]] && return 0
 	# 赋空值：只声明不赋值的 local，bash 5（Homebrew 装的常排在 PATH 前面）在 set -u 下一读就报「unbound variable」，没开代理时安装会停在这里；系统自带的 bash 3.2 不报。
 	local info host="" port=""
-	info="$(scutil --proxy 2>/dev/null)" || return 0
-	if [[ "$(printf '%s\n' "$info" | awk '/ HTTPSEnable :/ {print $3}')" == 1 ]]; then
-		host="$(printf '%s\n' "$info" | awk '/ HTTPSProxy :/ {print $3}')"
-		port="$(printf '%s\n' "$info" | awk '/ HTTPSPort :/ {print $3}')"
-	elif [[ "$(printf '%s\n' "$info" | awk '/ HTTPEnable :/ {print $3}')" == 1 ]]; then
-		host="$(printf '%s\n' "$info" | awk '/ HTTPProxy :/ {print $3}')"
-		port="$(printf '%s\n' "$info" | awk '/ HTTPPort :/ {print $3}')"
-	fi
+	# Only the outer dictionary applies globally. __SCOPED__ can repeat
+	# these keys for one network interface, even before the global entries.
+	info="$(scutil --proxy 2>/dev/null | awk '
+		$NF == "{" { depth++; next }
+		$1 == "}" { depth--; next }
+		depth == 1 && $2 == ":" { value[$1] = $3 }
+		END {
+			if (value["HTTPSEnable"] == "1") print value["HTTPSProxy"], value["HTTPSPort"]
+			else if (value["HTTPEnable"] == "1") print value["HTTPProxy"], value["HTTPPort"]
+		}
+	')" || return 0
+	read -r host port <<<"$info"
 	[[ -n "$host" && -n "$port" ]] || return 0
 	export HTTP_PROXY="http://${host}:${port}" HTTPS_PROXY="http://${host}:${port}" NO_PROXY="127.0.0.1,localhost,::1"
 	echo "用系统设置里的代理：${HTTPS_PROXY}"

@@ -231,6 +231,18 @@ _BASHES = sorted({b for b in ("/bin/bash", "/opt/homebrew/bin/bash", "/usr/local
             "<dictionary> {\n  HTTPSEnable : 1\n  HTTPSPort : 7890\n  HTTPSProxy : 127.0.0.1\n}\n",
             "http://127.0.0.1:7890",
         ),
+        (
+            "<dictionary> {\n  __SCOPED__ : <dictionary> {\n    en0 : <dictionary> {\n"
+            "      HTTPSEnable : 1\n      HTTPSProxy : scoped.invalid\n      HTTPSPort : 8888\n"
+            "    }\n  }\n  HTTPSProxy : global.invalid\n  HTTPSPort : 9000\n  HTTPSEnable : 1\n}\n",
+            "http://global.invalid:9000",
+        ),
+        (
+            "<dictionary> {\n  __SCOPED__ : <dictionary> {\n    en0 : <dictionary> {\n"
+            "      HTTPEnable : 1\n      HTTPProxy : scoped.invalid\n      HTTPPort : 8888\n"
+            "    }\n  }\n}\n",
+            "",
+        ),
     ],
 )
 def test_the_mac_scripts_read_the_system_proxy_under_set_u(tmp_path, scutil_output, expected):
@@ -293,7 +305,7 @@ def test_initial_release_requests_inherit_system_proxy(tmp_path, scheme):
     """Exercise the installer before the repository or its helpers are available."""
     scutil = tmp_path / "scutil"
     scutil.write_text(
-        f"#!/bin/sh\necho '  {scheme}Proxy : 127.0.0.1\n  {scheme}Port : 7890\n  {scheme}Enable : 1'\n"
+        f"#!/bin/sh\necho '<dictionary> {{\n  {scheme}Proxy : 127.0.0.1\n  {scheme}Port : 7890\n  {scheme}Enable : 1\n}}'\n"
     )
     scutil.chmod(0o755)
     curl = tmp_path / "curl"
