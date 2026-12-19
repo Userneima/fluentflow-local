@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 
 from backend.core.frontend_paths import local_frontend_index_path
@@ -66,9 +67,8 @@ def _data_dir_writable() -> tuple[bool, str]:
     root = app_data_root()
     try:
         root.mkdir(parents=True, exist_ok=True)
-        probe = root / ".fluentflow-write-check"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink()
+        with tempfile.NamedTemporaryFile(dir=root, prefix=".fluentflow-write-check-") as probe:
+            probe.write(b"ok")
         return True, f"数据目录可写：{root}"
     except OSError as exc:
         return False, f"数据目录不可写（{root}）：{exc}。可用 FLUENTFLOW_DATA_DIR 指定其他目录。"
@@ -76,8 +76,8 @@ def _data_dir_writable() -> tuple[bool, str]:
 
 def _ffmpeg_install_hint() -> str:
     if sys.platform.startswith("win"):
-        return "未找到 ffmpeg：重新运行安装脚本（launchers\\windows\\setup-local.ps1）会自动下载；也可以自己安装（例如 winget install Gyan.FFmpeg），然后重新打开启动器。"
-    return "未找到 ffmpeg：请先安装（macOS 执行 brew install ffmpeg）。"
+        return "重新运行安装脚本（launchers\\windows\\setup-local.ps1）会自动下载；也可以自己安装（例如 winget install Gyan.FFmpeg），然后重新打开启动器。"
+    return "请先安装 ffmpeg（macOS 执行 brew install ffmpeg）。"
 
 
 def _transcription_checks() -> list[ReadinessCheck]:
@@ -158,7 +158,7 @@ def run_readiness_checks() -> list[ReadinessCheck]:
         ok=bool(ffmpeg),
         required=True,
         detail=(f"已找到：{ffmpeg}" if ffmpeg
-                else _ffmpeg_install_hint()),
+                else f"未找到 ffmpeg：{_ffmpeg_install_hint()}"),
     ))
 
     ffprobe = shutil.which("ffprobe")
@@ -167,7 +167,7 @@ def run_readiness_checks() -> list[ReadinessCheck]:
         ok=bool(ffprobe),
         required=True,
         detail=(f"已找到：{ffprobe}" if ffprobe
-                else f"未找到 ffprobe：随 ffmpeg 一起安装（{_ffmpeg_install_hint()}）"),
+                else f"未找到 ffprobe：它随 ffmpeg 一起安装。{_ffmpeg_install_hint()}"),
     ))
 
     fw = _module_available("faster_whisper")

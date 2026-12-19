@@ -352,7 +352,7 @@ def test_every_place_the_code_writes_in_the_data_folder_is_registered():
     found = {**_script_data_children(), **_python_data_children()}
     # The scan sees the parts it should (guards the scan itself).
     assert {"fluentflow_jobs.sqlite", "sources", "bin", "tools", "logs", "yt_dlp_last_update",
-            ".fluentflow-write-check", "note_skills"} <= set(found)
+            "note_skills"} <= set(found)
     missing = {name: where for name, where in found.items() if not _is_registered(name)}
     assert not missing, f"add these to {REGISTRY.relative_to(ROOT)}: {missing}"
 
@@ -362,7 +362,7 @@ def test_the_sqlite_companions_and_temporary_files_are_registered():
                  ".recommended_models.json.ab12.tmp"):
         assert _is_registered(name), name
     # A backup the user named after the task store is theirs, not SQLite's.
-    for name in ("mine.txt", "Documents", "fluentflow_notes_backup",
+    for name in (".fluentflow-write-check", "mine.txt", "Documents", "fluentflow_notes_backup",
                  "fluentflow_jobs.sqlite.bak-20261126", "fluentflow_jobs.sqlite-backup"):
         assert not _is_registered(name), name
 

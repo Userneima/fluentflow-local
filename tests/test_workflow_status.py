@@ -17,6 +17,8 @@ Requirements (decision 6.24, owner 2026-10-22):
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -247,18 +249,57 @@ def test_a_failed_download_says_why_and_offers_it_again(no_models, monkeypatch):
     assert "Connection refused" in item["text"]["zh"]
 
 
-def test_a_missing_required_component_blocks_submitting(no_models, monkeypatch):
-    from backend.core.local_readiness import ReadinessCheck
+@pytest.mark.parametrize("link", [False, True])
+def test_readiness_preserves_existing_files(tmp_path, monkeypatch, link):
+    root = tmp_path / "data"
+    root.mkdir()
+    old = root / ".fluentflow-write-check"
+    original = tmp_path / "original" if link else old
+    original.write_bytes(b"keep")
+    if link:
+        try:
+            old.symlink_to(original)
+        except OSError:
+            pytest.skip("Cannot create symlinks here")
+    monkeypatch.setattr(ws.local_readiness, "app_data_root", lambda: root)
+    assert ws.local_readiness._data_dir_writable()[0]
+    assert list(root.iterdir()) == [old]
+    assert old.is_symlink() == link
+    assert original.read_bytes() == b"keep"
 
-    missing = ReadinessCheck(name="ffmpeg", ok=False, required=True, detail="未找到 ffmpeg：请先安装（macOS 执行 brew install ffmpeg）。")
-    probe = ReadinessCheck(name="ffprobe", ok=False, required=True, detail="未找到 ffprobe：随 ffmpeg 一起安装。")
-    monkeypatch.setattr(ws, "_missing_components", lambda: [missing, probe])
+
+def test_readiness_reports_unusable_data_directory(tmp_path, monkeypatch):
+    path = tmp_path / "file"
+    path.write_bytes(b"keep")
+    monkeypatch.setattr(ws.local_readiness, "app_data_root", lambda: path)
+    ok, detail = ws.local_readiness._data_dir_writable()
+    assert not ok and "FLUENTFLOW_DATA_DIR" in detail
+    assert path.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize(("platform", "hint"), [("win32", "setup-local.ps1"), ("darwin", "brew install ffmpeg")])
+@pytest.mark.parametrize("missing", [{"ffmpeg", "ffprobe"}, {"ffprobe"}, {"ffmpeg"}])
+def test_a_missing_required_component_blocks_submitting(no_models, monkeypatch, tmp_path, platform, hint, missing):
+    readiness = ws.local_readiness
+    monkeypatch.setattr(readiness, "app_data_root", lambda: tmp_path)
+    monkeypatch.setattr(readiness, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(readiness, "shutil", SimpleNamespace(which=lambda name: None if name in missing else name))
+    monkeypatch.setattr(readiness, "_transcription_checks", lambda: [])
+    monkeypatch.setattr(readiness, "_module_available", lambda name: True)
+    monkeypatch.setattr(readiness, "_av_conflict", lambda: None)
+    monkeypatch.setattr(readiness, "inspect_windows_gpu_runtime", lambda: SimpleNamespace(ready=True))
+    failures = readiness.failed_required_checks(readiness.run_readiness_checks())
+    assert {check.name for check in failures} == missing
+    monkeypatch.setattr(ws, "_missing_components", lambda: failures)
     overview = ws.workflow_status()
-    # ffprobe comes with ffmpeg: one line says both.
-    assert [item["id"] for item in overview["attention"] if item.get("blocks_submit")] == ["missing-ffmpeg"]
-    item = next(item for item in overview["attention"] if item["id"] == "missing-ffmpeg")
-    assert item["blocks_submit"] is True
-    assert "brew install ffmpeg" in item["text"]["zh"]
+    [item] = [item for item in overview["attention"] if item.get("blocks_submit")]
+    component = "ffmpeg" if "ffmpeg" in missing else "ffprobe"
+    assert item["id"] == f"missing-{component}"
+    assert item["blocks_download"] is True
+    assert hint in item["text"]["zh"]
+    assert f"未找到 {component}" in item["text"]["zh"]
+    if "ffmpeg" not in missing:
+        assert "未找到 ffmpeg" not in item["text"]["zh"]
     assert _step(overview, "transcription")["level"] == "attention"
 
 
