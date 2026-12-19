@@ -876,8 +876,7 @@ async def _write_text_note(
     """Stage 3: the text model writes the note, then picks screenshots for the
     places it asked for them. Raises when the note itself fails; a failure in
     the screenshots only leaves ``visual_evidence_error``. ``on_text_written``
-    hears of the note's text before the screenshots are picked, so a stop
-    during the picking still records the note as written."""
+    receives the draft before screenshots are picked. It is not yet saved."""
     task_id_value = ctx.task_id_value
     loop = ctx.loop
     source_type = ctx.source_type

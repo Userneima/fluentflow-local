@@ -109,3 +109,32 @@ def test_a_summary_status_already_set_is_not_overwritten(ctx, recorded):
     report = outcome.TerminalReport(ctx=ctx, current_stage="summary", summary_status="skipped")
     outcome.report_failed(report, RuntimeError("boom"))
     assert report.summary_status == "skipped"
+
+
+@pytest.mark.parametrize("stage", ["summary", "export"])
+def test_cancelling_before_the_final_save_keeps_the_transcript_without_claiming_a_note(
+    ctx, tmp_path, monkeypatch, stage,
+):
+    from functools import partial
+
+    from backend.core import job_store
+
+    db = tmp_path / "jobs.db"
+    save = partial(job_store.upsert_job, db_path=db)
+    transcript = {"transcript_text": "Hello", "summary_markdown": ""}
+    save(task_id=ctx.task_id_value, status="running", summary_status="pending", result=transcript)
+    events = []
+    monkeypatch.setattr(outcome, "upsert_job", save)
+    monkeypatch.setattr(outcome, "log_event", lambda **event: events.append(event))
+
+    outcome.report_cancelled(outcome.TerminalReport(
+        ctx=ctx, current_stage=stage, summary_md="Unsaved draft", summary_status="completed",
+    ))
+
+    job = job_store.get_job(ctx.task_id_value, db_path=db)
+    assert job["status"] == "cancelled"
+    assert job["result"]["transcript_text"] == "Hello"
+    assert job["result"]["summary_markdown"] == ""
+    assert job["summary_status"] == "pending"
+    assert events[-1]["summary_length"] == 0
+    assert events[-1]["metadata"]["summary_status"] == "pending"

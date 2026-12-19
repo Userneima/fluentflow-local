@@ -118,6 +118,10 @@ def report_cancelled(report: TerminalReport) -> None:
     )
     _stop_stt_process(report)
     source_duration = report.duration_sec or report.duration_estimate_sec
+    # The final result is saved only after screenshots and optional export.
+    # Until then the stored result still contains just the transcript.
+    unsaved = report.summary_status == "completed"
+    summary_status = "pending" if unsaved else report.summary_status
     _log_task_completed(
         task_id=ctx.task_id_value,
         started_at=ctx.task_started_at,
@@ -129,8 +133,8 @@ def report_cancelled(report: TerminalReport) -> None:
         ),
         source_file_size_mb=ctx.source_file_size_mb,
         transcript_length=_text_len(report.transcript_text),
-        summary_length=_text_len(report.summary_md),
-        summary_status=report.summary_status,
+        summary_length=0 if unsaved else _text_len(report.summary_md),
+        summary_status=summary_status,
         lark_requested=ctx.do_lark,
         lark_success=report.lark_success,
         stt_provider=ctx.stt_provider_value,
@@ -144,7 +148,7 @@ def report_cancelled(report: TerminalReport) -> None:
         source_type=ctx.source_type,
         source_filename=ctx.source_filename,
         source_file_size_mb=ctx.source_file_size_mb,
-        summary_status=report.summary_status,
+        summary_status=summary_status,
         error_reason="client_disconnect",
     )
 
