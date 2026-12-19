@@ -94,7 +94,7 @@ Apple 芯片的 Mac 上，Python 依赖按 `requirements-local.lock.macos-arm64.
 
 转录模型（1.5 到 3 GB）在后台下载，安装不等它：装完就能打开页面，下完之前提交的录像在任务里显示
 「正在下载转录模型」，下完自动接着转。进度写在数据目录的 `logs/model-download.log`；没下成时第一次转录会再下，
-也可以手动运行 `scripts/stt_model.py fetch --mirror` 从镜像补下。打开页面时首页会说模型在不在下；还没开始下的，首页自己开始下，没下成的写出原因，点「重新下载」再试。
+也可以手动运行 `scripts/stt_model.py fetch --mirror` 从镜像补下。打开页面时首页会说模型在不在下；还没开始下的，首页自己开始下，没下成的写出原因，点「重新下载」再试，也可以让 agent 帮你重试。
 
 ### Windows
 

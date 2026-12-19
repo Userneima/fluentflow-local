@@ -15,7 +15,7 @@ from backend.core import agent_correction, job_store, note_section_times, proble
 from backend.core.local_entry_guards import claim_task_id
 from backend.core import model_usage, task_activity
 from backend.core import agent_cut, agent_note, local_folder_intake, transcript_note
-from backend.core import first_use
+from backend.core import first_use, speech_model_download
 from backend.core import speaker_diarization as speaker_diarization_core
 from backend.core.local_request_scope import (
     request_is_localhost,
@@ -243,13 +243,22 @@ async def create_agent_task(
     raise HTTPException(status_code=400, detail=INTAKE_REJECTION)
 
 
+@router.post("/speech-model/download")
+def download_speech_model() -> dict[str, Any]:
+    """Start or retry the configured local transcription model download."""
+    return speech_model_download.start()
+
+
 @router.get("/status")
 def agent_workflow_status() -> dict[str, Any]:
     """Who does each step for a task an agent submits, and what needs the
     person: the same list Settings shows (decision 6.24), in Chinese."""
     overview = workflow_status(for_agent=True)
     return {
-        "attention": [item["text"]["zh"] for item in overview["attention"]],
+        "attention": [
+            item["text"]["zh"] + (" 可调用 download_speech_model。" if item.get("action") == "download_speech_model" else "")
+            for item in overview["attention"]
+        ],
         "steps": [{"step": step["title"]["zh"], "now": step["summary"]["zh"]} for step in overview["steps"]],
         # Model calls that belong to no task (the key check, the note style,
         # a call whose thread lost its task): a task's own are in get_task.

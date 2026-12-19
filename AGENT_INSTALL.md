@@ -83,7 +83,7 @@ line tools are on this machine and with OpenCode when it is installed (only that
 its `opencode.json` is written; a file that is not plain JSON is left alone and the lines to
 add are printed), each told the port when it is not 8000, and checks that server. A Desktop
 icon that cannot be made is only a warning; the install still registers the tools and starts
-the service. Every download has a source in
+the service. For a missing or failed transcription model, check `get_status` and use `download_speech_model` to start or retry when requested. Every download has a source in
 China: the script tries the original host for a few seconds and switches to the mirror
 when it is unreachable or slow. Node.js, Windows' Python installer and FFmpeg, the speaker
 models and the npm code package are checked against fixed checksums; pip packages and the

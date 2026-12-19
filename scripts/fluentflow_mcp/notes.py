@@ -26,6 +26,17 @@ def get_status(api_base: str | None = None, client_id: str | None = None) -> dic
 
 
 @tool(
+    description=("Start or retry the configured local transcription model download in the background "
+        "when the user wants it. It may transfer several GB. No new download if already ready or downloading. "
+        "Returns model, ready, downloading and error. Use get_status to check later. If it fails, check "
+        "network access and free disk space before retrying."),
+    input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},
+)
+def download_speech_model(api_base: str | None = None, client_id: str | None = None) -> dict[str, Any]:
+    return core._agent_request("POST", "/agent/v1/speech-model/download", api_base=api_base, client_id=client_id)
+
+
+@tool(
     description=("Record the guided first use (the skill's 第一次使用) as it goes, so another conversation picks "
         "it up: need = the option the user picked (1 to 6) or their own words for \"other\"; material = the "
         "file path or link they gave (\"\" clears it); done=true after the first delivery, or when they say "

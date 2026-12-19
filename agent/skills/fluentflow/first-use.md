@@ -107,6 +107,8 @@ Submit by their choice, with the skill's defaults otherwise:
 - 5: the default cut; write no note: deliver when `wait_task` returns `done=true`.
 - 6: whatever you told them in step 2.
 
+If the user wants to start or retry a missing transcription model download, use `download_speech_model` (1.5–3 GB), then check `get_status`. If it failed, check the reported cause before retrying.
+
 Then one line. `get_status` `first_use.speech_model_ready=false`, or a `wait_task` answer
 with `task.downloading_model=true` before you said it (then say this line once, then):
 

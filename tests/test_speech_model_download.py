@@ -126,3 +126,45 @@ def test_two_pages_starting_together_start_one_download(monkeypatch):
         if thread.name == "speech-model-download":
             thread.join(5)
     assert calls == [PLAN.repo_id]
+
+
+def test_agent_download_requires_access_and_shares_a_running_page_download(monkeypatch):
+    from backend.local_main import create_local_app
+    from scripts import fluentflow_mcp_server as mcp
+    from scripts.fluentflow_mcp import core
+
+    monkeypatch.setenv("FLUENTFLOW_ACCESS_TOKEN", "test-model-token")
+    monkeypatch.setattr(local_stt_assets, "is_downloaded", lambda plan: False)
+    calls = []
+    gate = threading.Event()
+
+    def ensure(plan):
+        calls.append(plan.repo_id)
+        gate.wait(5)
+        return Path("/model.bin")
+
+    monkeypatch.setattr(local_stt_assets, "ensure_downloaded", ensure)
+    client = TestClient(create_local_app())
+    headers = {"x-fluentflow-access-token": "test-model-token"}
+
+    def bridge(method, path, **kwargs):
+        response = client.request(method, path, headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    monkeypatch.setattr(core, "_agent_request", bridge)
+    try:
+        assert client.post("/agent/v1/speech-model/download").status_code == 401
+        assert not smd.status()["downloading"]
+        smd._state[PLAN.repo_id] = "failed"
+        smd._errors[PLAN.repo_id] = "offline"
+        assert any("download_speech_model" in line for line in mcp.get_status()["attention"])
+        assert mcp.download_speech_model()["downloading"]
+        assert client.post("/speech-model/download").json()["downloading"]
+        assert mcp.download_speech_model()["error"] == ""
+    finally:
+        gate.set()
+        for thread in threading.enumerate():
+            if thread.name == "speech-model-download":
+                thread.join(5)
+    assert calls == [PLAN.repo_id]
