@@ -6,6 +6,8 @@ others will need gets a line here in the same change.
 `tests/test_where_things_are_decided.py` checks that every file named here
 exists and that no other file judges whether a task is still busy.
 
+- Matching a failed task to its latest failure event: `backend/core/event_logger.py`. Fields safe for agent diagnostics: `backend/core/local_agent_package.py`.
+
 - Updating a Claude Code or Codex registration in place when only its port changes: `scripts/update_mcp_port.py`
 - Which OpenCode registration belongs to this installation and how JSONC comments survive edits: `scripts/opencode_mcp_config.py`
 - Disabling ONNX Runtime reporting before its native module loads: `backend/core/onnx_quiet.py`

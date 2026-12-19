@@ -779,3 +779,40 @@ def test_the_diagnosis_says_why_there_is_no_playback_audio(agent_stack):
     assert "磁盘满了" in missing["detail"]
     assert missing["error"] == "write error: No space left on device"
     assert client.get("/agent/v1/tasks/has-audio/diagnosis", headers=_HEADERS).json()["playback_audio"] is None
+
+
+def test_diagnosis_classifies_only_the_current_failure_without_exposing_event_text(agent_stack, tmp_path, monkeypatch):
+    from backend.core import event_logger
+
+    db = tmp_path / "events.sqlite"
+    monkeypatch.setattr(event_logger, "DEFAULT_DB_PATH", db)
+    client = TestClient(_app())
+    task = dict(task_id="fetch", client_id=LOCAL_OWNER_ID, stage="fetch", error_reason="下载失败")
+    job_store.upsert_job(**task, status="failed", db_path=agent_stack["jobs_db"])
+
+    def diagnose():
+        response = client.get("/agent/v1/tasks/fetch/diagnosis", headers=_HEADERS)
+        assert response.status_code == 200
+        assert "private-value" not in response.text
+        return response.json()["failure_event"]
+
+    def fail(raw, **overrides):
+        fields = dict(task_id="fetch", stage="fetch", error_reason="下载失败")
+        fields.update(overrides)
+        assert event_logger.log_event(**fields, event_name="task_failed", success=False,
+                                      metadata={"raw_error": raw}, db_path=db)
+
+    assert diagnose() is None
+    fail("视频链接只允许使用公网 HTTP/HTTPS 端口 private-value")
+    fail("没有足够的空间", task_id="other")
+    assert diagnose() == {"code": "video_source_address_refused", "title": "视频地址不在允许范围", "retryable": False}
+    fail("private-value")
+    assert diagnose()["code"] == "unknown_error"
+    fail("private-value", stage="other")
+    assert diagnose() is None
+    assert event_logger.log_event(task_id="fetch", stage="fetch", error_reason="下载失败", event_name="task_failed",
+                                  success=False, metadata="invalid-json", db_path=db)
+    assert diagnose() is None
+    fail("视频链接只允许使用公网 HTTP/HTTPS 端口")
+    job_store.upsert_job(**task, status="completed", db_path=agent_stack["jobs_db"])
+    assert diagnose() is None

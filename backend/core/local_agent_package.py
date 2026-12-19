@@ -26,7 +26,7 @@ from backend.core.local_decision_log import build_decision_log
 from backend.core.local_error_diagnostics import diagnose_error
 from backend.core.local_processing_plan import build_processing_plan, ensure_processing_plan
 from backend.core.storage_paths import find_source_file
-from backend.core import agent_correction, note_section_times, task_activity
+from backend.core import agent_correction, event_logger, note_section_times, task_activity
 from backend.core.result_schema import canonical_display_segments
 from backend.core.tool_trace_core import build_tool_trace
 
@@ -96,6 +96,15 @@ LOCAL_AGENT_PACKAGE_POLICY = AgentPackagePolicy(
 )
 
 
+def failure_event_diagnosis(job: dict[str, Any]) -> dict[str, Any] | None:
+    raw = event_logger.current_failure_text(job)
+    if not raw:
+        return None
+    diagnosis = diagnose_error(raw, source_type=job.get("source_type") or "")
+    # Detail and next_action may quote the original exception or its arguments.
+    return {key: diagnosis[key] for key in ("code", "title", "retryable")}
+
+
 def note_generation_diagnosis(job: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     return _note_generation_diagnosis_core(job, result, diagnose_error=diagnose_error)
 
@@ -112,5 +121,6 @@ __all__ = [
     "AGENT_TASK_PACKAGE_VERSION",
     "LOCAL_AGENT_PACKAGE_POLICY",
     "build_agent_task_package",
+    "failure_event_diagnosis",
     "note_generation_diagnosis",
 ]

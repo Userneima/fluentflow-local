@@ -136,6 +136,8 @@ def get_task_package(
 
 @tool(
     description=("Explain task or note generation failure state in a machine-readable form. "
+        "failure_event classifies the current task failure from the latest matching event "
+        "(code, Chinese title, retryable), null if unavailable. No raw event text. "
         "playback_audio says why the editor has no audio of FluentFlow's own to play (the "
         "playback MP3 failed after transcription started; detail in Chinese for the user, "
         "error is ffmpeg's text), null when it was made."),

@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 
-from backend.core.local_agent_package import note_generation_diagnosis
+from backend.core.local_agent_package import failure_event_diagnosis, note_generation_diagnosis
 from backend.core.local_error_diagnostics import playback_audio_diagnosis
 from backend.core import task_actions
 from backend.core import agent_cut
@@ -81,6 +81,7 @@ def get_agent_task_diagnosis(request: Request, task_id: str) -> dict[str, Any]:
         "ok": True,
         "task_id": task_id,
         "note": note_generation_diagnosis(job, result),
+        "failure_event": failure_event_diagnosis(job),
         # Why the editor has no audio to play, when making it failed; null otherwise.
         "playback_audio": playback_audio_diagnosis(result),
     }

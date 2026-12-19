@@ -185,3 +185,27 @@ def list_task_events(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> lis
     except Exception as exc:  # pragma: no cover - defensive isolation
         logger.warning("Event read failed for %s: %s", task_id, exc)
         return []
+
+
+def current_failure_text(job: dict[str, Any]) -> str | None:
+    """For local classification only. Never send event metadata to a client."""
+    if job.get("status") != "failed" or not job.get("task_id"):
+        return None
+    try:
+        if not Path(DEFAULT_DB_PATH).is_file():
+            return None
+        with sqlite_connection(Path(DEFAULT_DB_PATH)) as conn:
+            row = conn.execute(
+                "SELECT stage, error_reason, metadata FROM events "
+                "WHERE task_id = ? AND event_name = 'task_failed' "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (job["task_id"],),
+            ).fetchone()
+        # Do not search further back for a matching error from an earlier run.
+        if not row or row[0] != job.get("stage") or row[1] != job.get("error_reason"):
+            return None
+        metadata = json.loads(row[2] or "{}")
+        raw = metadata.get("raw_error") if isinstance(metadata, dict) else None
+        return raw if isinstance(raw, str) and raw.strip() else None
+    except (OSError, sqlite3.Error, ValueError, TypeError, RecursionError):
+        return None

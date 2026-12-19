@@ -30,6 +30,8 @@ over you. Do not first wait for another model to fail.
 Submission defaults are `intelligence="agent"`, `cut_judge="agent"`, `skip_summary=true`.
 When the user only wants the transcript, submit with `cut=false`: nothing is cut and you
 are not asked to judge a cut.
+For a failed task, call `diagnose_task`. Its `failure_event` gives the error category, Chinese title and retryability without exposing event text. If null, use the existing task diagnosis. Do not read the event database.
+
 When selecting a recording, `list_tasks` includes measured minutes and source links. Use `get_task` for a link omitted from the list.
 
 A recording of 30 minutes or less (`minutes` in `wait_task` and `get_task`) is not cut
