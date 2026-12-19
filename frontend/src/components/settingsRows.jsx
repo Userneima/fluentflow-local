@@ -762,7 +762,7 @@ export const PyannoteTokenRow = ({state, keyGroup}) => {
 
 // Which Obsidian vault the editor's 导出 → Obsidian (and an agent's export)
 // writes into. Empty: the only vault, or the editor asks at the first export.
-// The vaults are the ones Obsidian itself lists (backend/core/obsidian_export.py).
+// An agent can save a vault with .obsidian before Obsidian lists it.
 export const ObsidianVaultRow = () => {
     const {lang} = useI18n();
     const zh = lang === 'zh';
@@ -789,8 +789,10 @@ export const ObsidianVaultRow = () => {
             setFailed(true);
         }
     };
-    const vaults = listed || [];
-    const known = vaults.some((vault) => vault.path === chosen);
+    const vaults = [...(listed || [])];
+    if (chosen && !vaults.some((vault) => vault.path === chosen)) {
+        vaults.push({path: chosen, name: chosen.split(/[\\/]/).filter(Boolean).pop() || chosen});
+    }
     return (
         <div data-testid="obsidian-vault-row" className={`flex items-start justify-between gap-3 ${cellBase}`}>
             <span className="min-w-0">
@@ -807,7 +809,7 @@ export const ObsidianVaultRow = () => {
             {vaults.length > 0 && (
                 <SelectField
                     label={zh ? 'Obsidian 库' : 'Obsidian vault'}
-                    value={known && vaults.length > 1 ? chosen : ''}
+                    value={vaults.length > 1 ? chosen : ''}
                     size="lg"
                     className="w-[168px] shrink-0"
                     options={[

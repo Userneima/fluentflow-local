@@ -52,6 +52,33 @@ _COLOURS = {"light-yellow": "yellow_bg", "light-green": "green_bg", "light-blue"
             "light-red": "red_bg", "light-purple": "purple_bg", "gray": "gray_bg"}
 
 
+# Notion extends automatic links into adjacent Chinese prose. Match only
+# addresses at that boundary, skipping existing Markdown and inline code.
+_INLINE = re.compile(
+    r"(?P<keep>(?P<ticks>`+).*?(?P=ticks)|!?\[[^\]]*\]\([^)]*\)|<[^>]+>)"
+    r"|(?<![a-z0-9_@./-])(?:"
+    r"(?P<package>@[a-z0-9_-]+(?:[./][a-z0-9_-]+)+(?:/…)?|@[a-z0-9_-]+/…)"
+    r"|(?P<url>(?:https?://(?:[a-z0-9-]+\.)+[a-z]{2,}"
+    r"|(?:[a-z0-9-]+\.)+(?:com|org|net|dev|io|ai|cn|app|co|me|so|icu))"
+    # A path may itself contain Chinese. Only split such URLs at punctuation.
+    r"(?:[/?#][a-z0-9_./%?&=+#~\u3400-\u9fff-]*(?![\u3400-\u9fff]))?))(?=[\u3000-\u303f\u3400-\u9fff，：；？！“”…（）])",
+    re.I | re.ASCII,
+)
+
+
+def _separate_addresses(line: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        if match["keep"]:
+            return match[0]
+        if match["package"]:
+            return f"`{match[0]}`"
+        url = match["url"]
+        target = url if "://" in url else "https://" + url
+        return f"[{url}]({target})"
+
+    return _INLINE.sub(replace, line)
+
+
 class NotionExportError(RuntimeError):
     def __init__(self, message: str, code: str) -> None:
         super().__init__(message)
@@ -133,7 +160,7 @@ def notion_markdown(task_id: str, note: str) -> tuple[str, list[dict[str, str]]]
     for line, in_code in out:
         if not in_code and not line.strip() and (not kept or not kept[-1].strip()):
             continue
-        kept.append(line)
+        kept.append(line if in_code else _separate_addresses(line))
     while kept and not kept[-1].strip():
         kept.pop()
     return "\n".join(kept), images

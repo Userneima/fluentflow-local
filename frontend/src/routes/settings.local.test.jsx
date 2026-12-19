@@ -558,6 +558,22 @@ describe('local settings page', () => {
         await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({obsidian_vault: '/v/b'}));
     });
 
+    it.each([
+        [[], 'C:\\Notes\\Study'],
+        [[{path: '/v/a', name: 'Work'}], '/v/Study'],
+    ])('shows the saved vault even when missing from the Obsidian list %j', async (vaults, chosen) => {
+        listObsidianVaults.mockResolvedValueOnce({vaults, chosen});
+        render(<Settings/>);
+        open('outputs');
+        const row = await screen.findByTestId('obsidian-vault-row');
+        await waitFor(() => expect(row.textContent).toContain('Study'));
+        if (vaults.length) {
+            fireEvent.click(screen.getByText('Study').closest('button'));
+            fireEvent.click(screen.getByRole('option', {name: 'Work'}));
+            await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({obsidian_vault: '/v/a'}));
+        }
+    });
+
     it('saves the Feishu folder to the service when the field is left', async () => {
         render(<Settings/>);
         open('outputs');

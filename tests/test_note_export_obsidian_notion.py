@@ -287,6 +287,17 @@ def test_a_recorded_notion_page_is_left_alone_and_the_next_export_makes_a_new_on
     assert "do not change existing_url" in package["next_steps"] and "notion-create-pages" in package["next_steps"]
 
 
+def test_notion_separates_bare_addresses_from_chinese_prose():
+    protected = "[pi.dev/packages](https://pi.dev/packages)和 `pi.dev/packages，例` <https://pi.dev> me@example.com"
+    note = f"看pi.dev/packages，画面上写着 @scope/pkg、@amaster.ai。\n{protected}\n> [!note] https://example.org看这里"
+    body, _ = notion_export.notion_markdown("t", note)
+    assert "看[pi.dev/packages](https://pi.dev/packages)，画面上写着 `@scope/pkg`、`@amaster.ai`。" in body
+    assert protected in body
+    path, _ = notion_export.notion_markdown("t", "https://example.org/中文，@scope/…、")
+    assert "[https://example.org/中文](https://example.org/中文)，`@scope/…`、" in path
+    assert "**[https://example.org](https://example.org)看这里**" in body
+
+
 def test_code_blocks_reach_notion_unchanged():
     body, images = notion_export.notion_markdown("t", "# T\n\n```md\n> [!note] x\n[[#a|b]]\n\n\n\nend\n```\n\n\n\nafter\n")
     assert "> [!note] x\n[[#a|b]]\n\n\n\nend" in body and images == [], "blank lines in code stay as written"
