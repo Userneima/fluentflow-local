@@ -309,3 +309,33 @@ def test_an_agent_finds_the_open_problems_with_the_reason(monkeypatch):
     assert by_id[old]["problem"] is False
     assert by_id[old]["problem_auto_solved_by"] == retried
     assert by_id[retried]["problem"] is False
+
+
+def test_incremental_poll_returns_earlier_failures_resolved_by_a_retry_of_a_retry():
+    first = _task(created="2026-11-01T10:00:00+08:00")
+    second = _task(created="2026-11-02T10:00:00+08:00", metadata={"retry_source_task_id": first})
+    unrelated = _task(created="2026-11-02T11:00:00+08:00")
+    third = _task(status="completed", created="2026-11-03T10:00:00+08:00",
+                  metadata={"retry_source_task_id": second}, result=dict(NOTE))
+    with sqlite3.connect(job_store.DEFAULT_DB_PATH) as conn:
+        conn.execute("UPDATE jobs SET updated_at = created_at WHERE task_id IN (?, ?, ?, ?)",
+                     (first, second, third, unrelated))
+    params = {"updated_since": "2026-11-03T09:00:00+08:00"}
+    rows = {row["task_id"]: row for row in _client().get("/jobs", params=params, headers=_HEADERS).json()["jobs"]}
+    assert third in rows and unrelated not in rows
+    for earlier in (first, second):
+        assert rows[earlier]["problem"]["resolved_by"] == third
+        assert not rows[earlier]["problem"]["open"]
+    assert len(_client().get("/jobs", params={**params, "limit": 1}, headers=_HEADERS).json()["jobs"]) == 1
+
+
+def test_retry_history_stops_at_a_conflicting_fingerprint_and_handles_a_cycle():
+    def row(key, origin, fingerprint, status):
+        return {"task_id": key, "status": status, "created_at": f"2026-11-0{key}T00:00:00+00:00",
+                "metadata": {"retry_source_task_id": origin, "original_fingerprint": fingerprint},
+                "result": dict(NOTE) if status == "completed" else {}}
+
+    rows = [row("1", "2", "original", "failed"), row("2", "1", "", "failed"),
+            row("3", "2", "replacement", "completed")]
+    result = problem_records.report(rows, {})
+    assert result["1"]["open"] and result["2"]["resolved_by"] == "3"

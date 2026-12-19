@@ -98,15 +98,23 @@ def get_jobs(
         else list_job_summaries(limit=limit_value, client_id=client_id, updated_since=updated_since,
                                 also_task_ids=writing)
     )
-    steps = task_steps.steps_of(str(job.get("task_id") or "") for job in jobs)
+    if not jobs:
+        return {"jobs": []}
     # 有问题 is judged over every record, not only the ones this answer
     # carries: whether a problem was solved by a later run needs the later run,
     # which an incremental poll or a capped list does not include
     # (``problem_records``).
     all_jobs = jobs if limit_value is None and not updated_since else list_job_summaries(limit=None, client_id=client_id)
-    all_steps = steps if all_jobs is jobs else task_steps.steps_of(str(job.get("task_id") or "") for job in all_jobs)
+    steps = task_steps.steps_of(str(job.get("task_id") or "") for job in all_jobs)
+    problems = problem_records.report(all_jobs, steps)
+    if updated_since and limit_value is None and not include_result:
+        # A later success resolves old failures without touching their stamps.
+        # Send those summaries in the same poll, preserving the list order.
+        changed = {job["task_id"] for job in jobs}
+        resolved = {key for key, item in problems.items() if item["resolved_by"] in changed}
+        if resolved - changed:
+            jobs = [job for job in all_jobs if job["task_id"] in changed or job["task_id"] in resolved]
     topics = study_topics.topics_for(jobs)
-    problems = problem_records.report(all_jobs, all_steps)
     no_problem = {"kind": "", "base": False, "open": False, "reason": "", "dismissed_at": "", "resolved_by": ""}
     return {"jobs": [
         {

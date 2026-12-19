@@ -324,6 +324,7 @@ def list_agent_tasks(
         task_id = str(job.get("task_id"))
         title, note_title = titles[task_id]
         entry = problems.get(task_id, {})
+        reason = str(entry.get("reason") or "")
         rows.append({
             "task_id": job.get("task_id"),
             "title": title,
@@ -335,7 +336,8 @@ def list_agent_tasks(
             "studied": task_records.is_studied(job),
             "pinned": task_records.is_pinned(job),
             "problem": bool(entry.get("open")),
-            "problem_reason": str(entry.get("reason") or ""),
+            "problem_reason": reason if len(reason) <= 100 else reason[:99] + "…",
+            **({"problem_reason_truncated": True} if len(reason) > 100 else {}),
             "problem_auto_solved_by": entry.get("resolved_by") or None,
             # So an agent can tell 「他说不管了」 from 「本来就没问题」.
             "problem_dismissed": bool(entry.get("dismissed_at")),

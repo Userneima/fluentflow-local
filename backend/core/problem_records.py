@@ -141,6 +141,11 @@ def _fingerprint(job: dict[str, Any]) -> str:
     return str(metadata.get("original_fingerprint") or "").strip()
 
 
+def _retry_parent(job: dict[str, Any]) -> str:
+    metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+    return str(metadata.get("retry_source_task_id") or "").strip()
+
+
 def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
     """Every identity this record's recording can be recognised by; two
     records of the same recording share at least one (see ``compatible``)."""
@@ -173,10 +178,29 @@ def source_keys(job: dict[str, Any]) -> tuple[str, ...]:
         keys.append("self:" + task_id)
     # A task the user retried says which task it came from: the strongest sign
     # of one recording, even when no path was kept.
-    origin = str(metadata.get("retry_source_task_id") or "").strip()
+    origin = _retry_parent(job)
     if origin:
         keys.append("self:" + origin)
     return tuple(dict.fromkeys(keys))
+
+
+def _retry_keys(job: dict[str, Any], outcomes: dict[str, dict[str, Any]]) -> Iterable[str]:
+    """Walk only explicit retry links within this user's records. Never
+    cross a replacement recording or loop on a malformed history."""
+    seen = {job["task_id"]}
+    parent = _retry_parent(job)
+    while parent in outcomes and parent not in seen:
+        previous = outcomes[parent]["job"]
+        if _fingerprints_conflict(job, previous):
+            break
+        seen.add(parent)
+        yield "self:" + parent
+        parent = _retry_parent(previous)
+
+
+def _fingerprints_conflict(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    left, right = _fingerprint(first), _fingerprint(second)
+    return bool(left and right and left != right)
 
 
 def compatible(first: dict[str, Any], second: dict[str, Any]) -> bool:
@@ -186,10 +210,7 @@ def compatible(first: dict[str, Any], second: dict[str, Any]) -> bool:
     file at one path can be a different recording after it was overwritten
     (and two files of one recording can live at different paths). Without
     both, any shared identity counts."""
-    left, right = _fingerprint(first), _fingerprint(second)
-    if left and right:
-        return left == right
-    return bool(set(source_keys(first)) & set(source_keys(second)))
+    return not _fingerprints_conflict(first, second) and bool(set(source_keys(first)) & set(source_keys(second)))
 
 
 def _when(value: Any) -> Optional[datetime]:
@@ -220,8 +241,8 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
             "job": job,
         }
     # Successful records by source key, so a problem can look for a later one
-    # of its own recording (``compatible`` decides; the fingerprint wins when
-    # both sides have one).
+    # of its own recording. Even an explicit retry cannot override conflicting
+    # fingerprints (a replacement file at the same path).
     successes: dict[str, list[tuple[datetime, str, dict[str, Any]]]] = {}
     for entry in outcomes.values():
         if entry["kind"] not in SUCCESS_KINDS:
@@ -229,7 +250,8 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
         when = _when(entry["job"].get("created_at"))
         if when is None:
             continue
-        for key in source_keys(entry["job"]):
+        keys = (*source_keys(entry["job"]), *_retry_keys(entry["job"], outcomes))
+        for key in dict.fromkeys(keys):
             successes.setdefault(key, []).append((when, entry["task_id"], entry["job"]))
     report: dict[str, dict[str, Any]] = {}
     for task_id, entry in outcomes.items():
@@ -241,7 +263,7 @@ def report(jobs: Iterable[dict[str, Any]], steps: Optional[dict[str, list[dict[s
             found_when: Optional[datetime] = None
             for key in source_keys(job):
                 for when, other_id, other in successes.get(key, []):
-                    if other_id == task_id or not compatible(job, other):
+                    if other_id == task_id or _fingerprints_conflict(job, other):
                         continue
                     if submitted is not None and when <= submitted:
                         continue

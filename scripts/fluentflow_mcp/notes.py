@@ -227,7 +227,7 @@ def apply_note_rule(
         "user said 不管了 about (it stays in the list otherwise). Pinned ones come "
         "before the rest after the live tasks, as on the page. Returns task_id, title, note_title, "
         "created_at, status, has_note, note_chars, studied, pinned, problem (counts now), "
-        "problem_reason (why, in the words its card shows), problem_auto_solved_by (the later task that "
+        "problem_reason (up to 100 characters; problem_reason_truncated=true if shortened), problem_auto_solved_by (the later task that "
         "came out done, or null), problem_dismissed (the user said 不管了); at most 100 a call, and "
         "has_more=true when more match (narrow the query or add a filter)."),
     input_schema={

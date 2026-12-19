@@ -160,3 +160,21 @@ def test_task_status_stays_light_on_a_long_recording(long_task):
     # meant as light status, so its budget is far below the host's limit.
     size = len(mcp._call_tool("get_task", {"task_id": long_task})["content"][0]["text"])
     assert size <= 6_000, f"get_task: {size} characters"
+
+
+def test_list_tasks_bounds_long_problem_reasons_without_changing_the_record(long_task):
+    marker = uuid.uuid4().hex[:8]
+    ids = [f"problem-{marker}-{i}" for i in range(100)]
+    error = "下载失败。" + "详细信息" * 150
+    try:
+        for task_id in ids:
+            job_store.upsert_job(task_id=task_id, client_id=OWNER, status="failed", error_reason=error,
+                                 source_filename=f"{marker}.mp4")
+        answer = mcp._call_tool("list_tasks", {"query": marker, "limit": 100, "problem": True})
+        assert not answer.get("isError")
+        text = answer["content"][0]["text"]
+        assert text.count("下载失败。") == text.count("problem_reason_truncated") == 100
+        assert len(text) <= HOST_INLINE_CHARS
+        assert job_store.get_job(ids[0])["error_reason"] == error
+    finally:
+        job_store.delete_jobs(ids)
