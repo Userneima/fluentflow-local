@@ -14,7 +14,9 @@ tells you whether to guide them: `first_use.should_onboard=true` (nothing done o
 machine yet), or the user says 「带我用一次 FluentFlow」. Then read `first-use.md` beside
 this file and follow it: the six options, the material, one expectation line, a delivery
 tied to what they chose, one thing to try by voice. `first_use.need` and `material` hold
-what they already told the install conversation, so do not ask again. Never guide a user
+previously recorded answers. Also use any replies in this conversation that have
+yet to be recorded. If a question is awaiting a reply, leave it pending across install
+completion. Never guide a user
 whose `should_onboard` is false unless they ask. `record_first_use` keeps the progress.
 
 ## Current agent first

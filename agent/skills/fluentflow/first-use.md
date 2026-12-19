@@ -13,8 +13,10 @@ with one line or one number; you do everything else.
   it), and `done=true` once step 5 is delivered. In the install conversation keep both in
   mind while the install runs and record them once it has finished (no tool call while
   the environment and the service are being set up).
-- `first_use.need` / `first_use.material` already set (the install conversation asked):
-  do not ask again; go on from the first step that is missing.
+- Before asking, check this conversation as well as `first_use.need` and
+  `first_use.material`. The install can finish before answers are recorded. Use the
+  user's latest reply for each answer. If step 2 is awaiting a reply, wait silently.
+  If they already sent the material, record it when ready and proceed to step 4.
 - The user skips the questions and just gives a file or a link: do not stop them. Record
   it as material with need 1 for a recording or a lesson, 2 for a Douyin, Bilibili or
   YouTube link, and go on to step 4.

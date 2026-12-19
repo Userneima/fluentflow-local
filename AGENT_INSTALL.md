@@ -10,6 +10,8 @@ Tell the user once, before you start, that the install downloads about 8 GB and 
 15 to 30 minutes. On Windows, ask one question first (below, which drive); then work
 without further questions about the install. On a new install, the two questions of
 "First use" (what they want it for, and a video to start with) are asked while it runs.
+Use ordinary chat for those questions, including in Codex. Skip the question picker
+and the installation summary during this walk-through.
 
 ## Windows: ask which drive
 
@@ -144,8 +146,12 @@ one-folder install does not read).
    stopped: take it as a request for a note. If the file never appears (an older release
    than these instructions), skip the walk-through.
 2. When the install has finished: read `<code>/agent/skills/fluentflow/SKILL.md` and call
-   `get_status` from the command line (below). With `first_use.should_onboard=true`, save
-   the answers with one `record_first_use` (`need`, `material`) and go on from step 4 of
+   `get_status` from the command line (below). With `first_use.should_onboard=true`, use
+   the answers already given in this conversation, even if status still shows empty
+   fields. If a question is pending, wait for its reply without sending it again.
+   If the user already supplied material, follow the guide’s shortcut to step 4.
+   Otherwise ask only a missing question that has never been asked.
+   Once the material is in hand, save the answers with one `record_first_use` (`need`, `material`) and go on from step 4 of
    `first-use.md`, every tool called from the command line. With `should_onboard=false`,
    or no `first_use` in the answer (an older release), there is no walk-through: material
    the user already gave is processed as an ordinary task, without the guide's lines.
@@ -158,7 +164,8 @@ instructions apply either way.
 
 ## Tell the user how to use it
 
-Say this, in the user's language:
+Only for installs without a walk-through, say this in the user's language.
+During a walk-through skip these bullets and use the command-line instructions below.
 
 - FluentFlow is installed; later it opens from the Desktop icon. You do not need them
   to open it before you work: the tools start the service themselves, without opening
