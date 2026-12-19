@@ -394,7 +394,10 @@ The MCP tools disappear from your next conversation.
 - **Not enough disk space** (a step fails with "No space left on device"; the install
   needs about 8 GB free): ask the user to free space, then run the command again.
 - **No network access to GitHub, PyPI, npm and their mirrors**: ask the user to connect
-  a network or a proxy, then run the command again.
+  a network or a proxy, then run the command again. Once running, the current Mac
+  installer uses the system HTTPS proxy or, if disabled, the HTTP proxy when no
+  HTTP(S) proxy environment variable is set. This cannot help the initial fetch of
+  the installer itself.
 - **Windows without winget, when Python or FFmpeg could not be downloaded** (the script
   says so): ask the user to install "App Installer" from the Microsoft Store.
 - **Videos that need a login** (some Bilibili and YouTube links): the user chooses a

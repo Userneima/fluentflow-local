@@ -392,15 +392,23 @@ ff_claim_updating_marker() {
 
 # 系统设置里的代理：curl 不看它。和 launchers/macos/fluentflow-env.sh 的
 # ff_use_system_proxy 同一条规则（那份这时还不在这台机器上）。
-if [[ -z "${HTTPS_PROXY:-}${HTTP_PROXY:-}${https_proxy:-}${http_proxy:-}" ]]; then
-	_proxy="$(scutil --proxy 2>/dev/null || true)"
-	_host="$(printf '%s\n' "$_proxy" | awk '/ HTTPSEnable : 1/ {on=1} on && / HTTPSProxy :/ {print $3}')"
-	_port="$(printf '%s\n' "$_proxy" | awk '/ HTTPSEnable : 1/ {on=1} on && / HTTPSPort :/ {print $3}')"
-	if [[ -n "$_host" && -n "$_port" ]]; then
-		export HTTP_PROXY="http://${_host}:${_port}" HTTPS_PROXY="http://${_host}:${_port}" NO_PROXY="127.0.0.1,localhost,::1"
-		echo "用系统设置里的代理：${HTTPS_PROXY}"
+ff_use_system_proxy() {
+	[[ -n "${HTTPS_PROXY:-}${HTTP_PROXY:-}${https_proxy:-}${http_proxy:-}" ]] && return 0
+	# 赋空值：只声明不赋值的 local，bash 5（Homebrew 装的常排在 PATH 前面）在 set -u 下一读就报「unbound variable」，没开代理时安装会停在这里；系统自带的 bash 3.2 不报。
+	local info host="" port=""
+	info="$(scutil --proxy 2>/dev/null)" || return 0
+	if [[ "$(printf '%s\n' "$info" | awk '/ HTTPSEnable :/ {print $3}')" == 1 ]]; then
+		host="$(printf '%s\n' "$info" | awk '/ HTTPSProxy :/ {print $3}')"
+		port="$(printf '%s\n' "$info" | awk '/ HTTPSPort :/ {print $3}')"
+	elif [[ "$(printf '%s\n' "$info" | awk '/ HTTPEnable :/ {print $3}')" == 1 ]]; then
+		host="$(printf '%s\n' "$info" | awk '/ HTTPProxy :/ {print $3}')"
+		port="$(printf '%s\n' "$info" | awk '/ HTTPPort :/ {print $3}')"
 	fi
-fi
+	[[ -n "$host" && -n "$port" ]] || return 0
+	export HTTP_PROXY="http://${host}:${port}" HTTPS_PROXY="http://${host}:${port}" NO_PROXY="127.0.0.1,localhost,::1"
+	echo "用系统设置里的代理：${HTTPS_PROXY}"
+}
+ff_use_system_proxy
 
 # --- 1. 代码 ----------------------------------------------------------------
 # 更新用到的旁边几个文件夹（.new .old .failed）：已经存在的，只有标记写着就是这个位置的

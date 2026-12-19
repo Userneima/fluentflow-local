@@ -285,3 +285,30 @@ def test_a_data_folder_set_in_the_environment_takes_no_old_settings(tmp_path, mo
 
     assert local_config.load_config() == {}
     assert not (tmp_path / "isolated" / "fluentflow_config.json").exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS bootstrap installer")
+@pytest.mark.parametrize("scheme", ["HTTP", "HTTPS"])
+def test_initial_release_requests_inherit_system_proxy(tmp_path, scheme):
+    """Exercise the installer before the repository or its helpers are available."""
+    scutil = tmp_path / "scutil"
+    scutil.write_text(
+        f"#!/bin/sh\necho '  {scheme}Proxy : 127.0.0.1\n  {scheme}Port : 7890\n  {scheme}Enable : 1'\n"
+    )
+    scutil.chmod(0o755)
+    curl = tmp_path / "curl"
+    curl.write_text(
+        '#!/bin/sh\nfor arg in "$@"; do\n'
+        '  case "$arg" in https://*) echo "$arg|$HTTPS_PROXY|$NO_PROXY" >> "$HOME/requests";; esac\n'
+        'done\nexit 7\n'
+    )
+    curl.chmod(0o755)
+    result = subprocess.run(
+        ["/bin/bash", str(ROOT / "install.sh")], cwd=tmp_path,
+        env={"HOME": str(tmp_path), "PATH": f"{tmp_path}:/usr/bin:/bin:/usr/sbin:/sbin"},
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode != 0  # Both release hosts are offline.
+    requests = (tmp_path / "requests").read_text().splitlines()
+    assert {row.split("/")[2] for row in requests} == {"github.com", "registry.npmmirror.com"}
+    assert all(row.endswith("|http://127.0.0.1:7890|127.0.0.1,localhost,::1") for row in requests)

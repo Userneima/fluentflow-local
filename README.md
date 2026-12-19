@@ -24,6 +24,8 @@ curl -fsSL https://raw.githubusercontent.com/Userneima/fluentflow-local/main/ins
 d=$(mktemp -d) && curl -fsSL https://registry.npmmirror.com/fluentflow-local/latest -o "$d/m.json" && curl -fsSL -o "$d/p.tgz" "$(plutil -extract dist.tarball raw -o - "$d/m.json")" && tar -xzf "$d/p.tgz" -C "$d" package && FLUENTFLOW_INSTALL_SOURCE="$d/package/source" bash "$d/package/install.sh" && rm -rf "$d"
 ```
 
+Mac 上，最新版安装脚本启动后会沿用命令行代理；没设置时会读取系统的 HTTPS 或 HTTP 代理。下载脚本本身仍需要命令行能访问对应地址。
+
 下面是分步安装的说明，一条命令装不上时再看。
 
 ![主界面](docs/images/home.png)
