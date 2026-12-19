@@ -221,7 +221,8 @@ def read_transcript(
     description=("Read a task's processing events, oldest first: what happened, when (at), which stage, "
         "how long it took (seconds), whether it worked (ok) and why it failed (error). That is what "
         "answers 「卡在哪、什么时候断的」 when the task failed or a step ended oddly, alongside get_task's "
-        "activity (the steps and their Chinese names). One page of up to 200 events comes back; "
+        "activity (the steps and their Chinese names). For agent cut decisions, see get_task agent_cut "
+        "and get_task_package step_timings, not the event log. One page of up to 200 events comes back; "
         "next_offset says where the next page starts (null on the last) and count is how many the task "
         "has — pass next_offset as offset to read on. Read-only; nothing changes."),
     input_schema={

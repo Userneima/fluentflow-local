@@ -111,7 +111,8 @@ def list_link_jobs(request: Request, limit: int = 50) -> dict[str, Any]:
     """The tasks submitted as video links, newest first
     (``link_submission.list_link_jobs``)."""
     cap = max(1, min(int(limit or 50), LINK_JOBS_MAX))
-    jobs = link_submission.list_link_jobs(limit=cap + 1, client_id=common._local_client_scope(request))
+    jobs = link_submission.list_link_jobs(limit=cap + 1, client_id=common._local_client_scope(request),
+                                          include_agent=True)
     return {
         "ok": True,
         "jobs": [link_submission.link_job_brief(job) for job in jobs[:cap]],

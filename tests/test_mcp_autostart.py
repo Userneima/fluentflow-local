@@ -668,3 +668,21 @@ def test_a_real_launcher_starting_a_real_service_is_waited_for(monkeypatch, tmp_
         assert pid_file.is_file(), "the launcher's service was reached and is still there"
     finally:
         _stop(pid_file)
+
+
+@pytest.mark.parametrize("body", [b"Internal Server Error", b"<html>bad gateway</html>", b"\xff"])
+def test_a_non_json_http_failure_neither_starts_nor_repeats_a_submission(monkeypatch, body):
+    import io
+
+    requests = []
+
+    def answer(request, timeout):
+        requests.append(request.get_method())
+        raise urllib.error.HTTPError(request.full_url, 500, "Error", {}, io.BytesIO(body))
+
+    monkeypatch.setattr("urllib.request.urlopen", answer)
+    monkeypatch.setattr(core, "_start_local_service", lambda *_: pytest.fail("a service answered"))
+    result = core._agent_request("POST", "/agent/v1/tasks", api_base=API, payload={})
+    assert requests == ["POST"]
+    assert result["status"] == 500 and "500" in result["error"]
+    assert "启动" not in result["error"]

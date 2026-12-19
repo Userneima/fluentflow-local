@@ -43,6 +43,7 @@ def _link_ids() -> list[str]:
         job["task_id"]
         for job in job_store.list_jobs(limit=None, client_id=LOCAL_OWNER_ID, include_result=False)
         if (job.get("metadata") or {}).get("route") == link_submission._ROUTE
+        or (job.get("metadata") or {}).get("agent_input_type") == "video_link"
     ]
 
 
@@ -111,3 +112,29 @@ def test_has_more_counts_the_link_tasks_left(client):
     assert len(first["jobs"]) == 50 and first["has_more"] is True
     assert {job["task_id"] for job in first["jobs"]} <= links, "本机任务不混进链接列表"
     assert len(every["jobs"]) == 60 and every["has_more"] is False
+
+
+def test_agent_link_list_counts_both_sources_before_paging_and_keeps_the_page_scope(client):
+    page_id = _link(age_days=2)
+    agent_id = f"agent-link-{uuid.uuid4().hex[:10]}"
+    metadata = {"route": "/agent/v1/tasks", "agent_input_type": "video_link",
+                "video_source_url": "https://example.com/agent"}
+    job_store.upsert_job(task_id=agent_id, status="completed", client_id=LOCAL_OWNER_ID, metadata=metadata)
+    _age(agent_id, 1)
+    other_id = agent_id + "-other"
+    job_store.upsert_job(task_id=other_id, status="completed", client_id="another-user", metadata=metadata)
+    local_id = agent_id + "-local"
+    job_store.upsert_job(task_id=local_id, status="completed", client_id=LOCAL_OWNER_ID,
+                         metadata={"route": "/agent/v1/tasks", "agent_input_type": "local_file"})
+    try:
+        first = client.get("/agent/v1/video-sources/jobs?limit=1", headers=_HEADERS).json()
+        assert first["jobs"][0]["task_id"] == agent_id and first["has_more"]
+        assert first["jobs"][0]["link"] == metadata["video_source_url"]
+        both = client.get("/agent/v1/video-sources/jobs?limit=2", headers=_HEADERS).json()
+        assert [job["task_id"] for job in both["jobs"]] == [agent_id, page_id]
+        assert not both["has_more"]
+        page = client.get("/video-sources/jobs").json()
+        assert [job["task_id"] for job in page["jobs"]] == [page_id]
+    finally:
+        job_store.delete_jobs([agent_id, local_id], client_id=LOCAL_OWNER_ID)
+        job_store.delete_jobs([other_id], client_id="another-user")

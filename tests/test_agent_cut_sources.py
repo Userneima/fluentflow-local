@@ -9,8 +9,7 @@ Requirements:
   refused once it is no longer waiting;
 - ``check_video_cookies`` answers whether a browser's login can be used, in a
   sentence, and refuses a browser the settings do not allow;
-- ``list_link_jobs`` lists the link tasks the page's link list keeps, and only
-  those;
+- ``list_link_jobs`` includes page and agent links, excluding local media;
 - ``check_release`` answers with the version, the newest known one and the
   update command;
 - ``stop_service`` is refused while a task runs (a note being written; not one
@@ -372,7 +371,7 @@ def _age(task_id: str, days: float) -> None:
         conn.execute("UPDATE jobs SET updated_at = ?, created_at = ? WHERE task_id = ?", (stamp, stamp, task_id))
 
 
-def test_the_link_list_keeps_link_tasks_only_as_the_page_does(client):
+def test_the_agent_and_page_lists_both_include_page_links_but_not_local_media(client):
     link_id = _link_task()
     plain_id = f"plain-{uuid.uuid4().hex[:10]}"
     job_store.upsert_job(
@@ -386,9 +385,9 @@ def test_the_link_list_keeps_link_tasks_only_as_the_page_does(client):
     listed = next(job for job in answer["jobs"] if job["task_id"] == link_id)
     assert listed["link"] == "https://example.com/v/1" and listed["progress"] == 40
     assert listed["title"] == "一节课" and listed["status"] == "running"
-    # The page's list is the same list.
+    # The page still includes its own links.
     page = client.get("/video-sources/jobs").json()
-    assert [job["task_id"] for job in page["jobs"]] == ids
+    assert link_id in [job["task_id"] for job in page["jobs"]]
 
 
 def test_a_link_still_downloading_is_named_from_what_it_was_submitted_with(client):
@@ -414,7 +413,7 @@ def test_the_link_list_is_newest_first(client):
 def test_the_link_list_caps_at_a_hundred_and_says_more_are_left(client, monkeypatch):
     monkeypatch.setattr(
         link_submission, "list_link_jobs",
-        lambda limit, client_id=None: [{"task_id": f"fake-{index}"} for index in range(limit)],
+        lambda limit, client_id=None, include_agent=False: [{"task_id": f"fake-{index}"} for index in range(limit)],
     )
 
     capped = client.get("/agent/v1/video-sources/jobs?limit=500", headers=_HEADERS).json()
@@ -425,7 +424,7 @@ def test_the_link_list_caps_at_a_hundred_and_says_more_are_left(client, monkeypa
 
 
 def test_the_last_page_does_not_say_there_is_more(client, monkeypatch):
-    monkeypatch.setattr(link_submission, "list_link_jobs", lambda limit, client_id=None: [{"task_id": "only"}])
+    monkeypatch.setattr(link_submission, "list_link_jobs", lambda limit, client_id=None, include_agent=False: [{"task_id": "only"}])
 
     answer = client.get("/agent/v1/video-sources/jobs", headers=_HEADERS).json()
 

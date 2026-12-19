@@ -29,13 +29,15 @@ def normalize_api_base(value: str | None) -> str:
     return text.rstrip("/") or DEFAULT_API_BASE
 
 
-def _parse_json_bytes(raw: bytes) -> dict[str, Any]:
+def _parse_json_bytes(raw: bytes, *, status: int) -> dict[str, Any]:
     if not raw:
         return {}
     try:
         parsed = json.loads(raw.decode("utf-8"))
-    except json.JSONDecodeError as exc:
-        raise FluentFlowApiError(f"Backend returned non-JSON response: {raw[:200]!r}") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        # A proxy or the ASGI server itself may return HTML or plain text.
+        # Keep the HTTP status; a missing status would trigger autostart.
+        raise FluentFlowApiError(f"HTTP {status}: 服务返回的内容不是 JSON。", status=status) from exc
     return parsed if isinstance(parsed, dict) else {"value": parsed}
 
 
@@ -69,9 +71,9 @@ def api_request(
     request = urllib.request.Request(url, data=body, method=method.upper(), headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return _parse_json_bytes(response.read())
+            return _parse_json_bytes(response.read(), status=getattr(response, "status", 200))
     except urllib.error.HTTPError as exc:
-        parsed = _parse_json_bytes(exc.read())
+        parsed = _parse_json_bytes(exc.read(), status=exc.code)
         raise FluentFlowApiError(_error_message(parsed, f"HTTP {exc.code}"), status=exc.code, payload=parsed) from exc
     except urllib.error.URLError as exc:
         raise FluentFlowApiError(f"Cannot reach FluentFlow backend at {url}: {exc.reason}") from exc
