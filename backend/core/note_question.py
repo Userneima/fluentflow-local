@@ -182,6 +182,7 @@ class Asked:
     stream: Stream | None
     """``None``: no model on this machine, the user's own agent answers."""
     model: str
+    passage_at: int | None = None
     segments: tuple[dict[str, Any], ...] = ()
     history: tuple[dict[str, Any], ...] = ()
     long: bool = False
@@ -221,7 +222,7 @@ def answered_by() -> str:
 
 
 def prepare(
-    job: dict[str, Any], *, question: Any, at: Any = None, passage: Any = "",
+    job: dict[str, Any], *, question: Any, at: Any = None, passage: Any = "", passage_at: Any = None,
     answerer: tuple[Stream | None, str] | None = None,
 ) -> Asked:
     """Check a question about ``job``'s recording, asked at ``at`` seconds into
@@ -242,13 +243,15 @@ def prepare(
     task_id = str(job.get("task_id") or "")
     stream, model_name = answerer if answerer is not None else _answerer()
     selected = str(passage or "").strip()[:MAX_PASSAGE]
+    if not selected or type(passage_at) is not int or not 0 <= passage_at <= 2**53 - 1:
+        passage_at = None
     asked_before = job_store.list_note_questions(task_id) if task_id else []
     lines = _lines(segments)
     long = note_question_long.is_long(len(_transcript(lines, _past_an_hour(lines))))
     system, user = (build_long_prompt if long else build_prompt)(
         segments=segments, question=question, at=moment, history=asked_before, passage=selected,
     )
-    return Asked(task_id=task_id, question=question, at=moment, passage=selected,
+    return Asked(task_id=task_id, question=question, at=moment, passage=selected, passage_at=passage_at,
                  system=system, user=user, stream=stream, model=model_name,
                  segments=tuple(segments), history=tuple(asked_before), long=long)
 
@@ -310,7 +313,8 @@ def answer(
     if not text:
         raise NoteQuestionError("模型回了空白，再问一次试试。")
     turn = job_store.insert_note_question(
-        asked.task_id, question=asked.question, at=asked.at, passage=asked.passage, answer=text, model=asked.model,
+        asked.task_id, question=asked.question, at=asked.at, passage=asked.passage,
+        passage_at=asked.passage_at, answer=text, model=asked.model,
     )
     if turn is None:
         raise NoteQuestionError("这条录像在回答时被删掉了，回答没有保存。")
@@ -338,7 +342,8 @@ def wait_for_agent(asked: Asked) -> dict[str, Any]:
     """Keep a question for the user's own agent to answer; the page shows it
     as waiting until the answer is saved (``save_agent_answer``)."""
     turn = job_store.insert_note_question(
-        asked.task_id, question=asked.question, at=asked.at, passage=asked.passage, answer="", model=AGENT,
+        asked.task_id, question=asked.question, at=asked.at, passage=asked.passage,
+        passage_at=asked.passage_at, answer="", model=AGENT,
     )
     if turn is None:
         raise NoteQuestionError("这条录像已经删掉了。")

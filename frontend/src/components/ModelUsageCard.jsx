@@ -8,7 +8,13 @@ import {surfaceCard} from '../lib/ui.js';
 // providers' published prices; a model without a price shows its tokens only,
 // and the Claude subscription is not billed per call.
 
-const callsText = (n, zh) => (zh ? `${n} 次调用` : `${n} ${n === 1 ? 'call' : 'calls'}`);
+const callsText = ({calls, stopped_calls: stopped}, zh) => {
+    const count = zh ? `${calls} 次调用` : `${calls} ${calls === 1 ? 'call' : 'calls'}`;
+    if (!stopped) return count;
+    return zh ? `${count} · 已停下 ${stopped} 次` : `${count} · ${stopped} stopped`;
+};
+
+const hasUsage = (usage) => usage.failed_calls + (usage.stopped_calls || 0) < usage.calls;
 
 const tokensText = (usage, zh) => {
     const input = fmtTokens(usage.input_tokens, zh ? 'zh' : 'en');
@@ -87,9 +93,9 @@ const StepRow = ({step, zh}) => {
             </div>
             <div className="min-w-0 text-[13px] leading-5 text-[#57585d] dark:text-white/[0.75]">
                 <p className="font-semibold">
-                    {[(step.models || []).join('、'), callsText(step.calls, zh)].filter(Boolean).join(' · ')}
+                    {[(step.models || []).join('、'), callsText(step, zh)].filter(Boolean).join(' · ')}
                 </p>
-                {step.failed_calls < step.calls && <p>{tokensText(step, zh)}</p>}
+                {hasUsage(step) && <p>{tokensText(step, zh)}</p>}
                 {step.failed_calls > 0 && <p className={failureClass}>{failureText(step, zh)}</p>}
                 {money && <p className="font-extrabold text-[#111111] dark:text-white">{money}</p>}
             </div>
@@ -111,7 +117,7 @@ const ModelUsageCard = ({usage, lang}) => {
                 {money && <p data-testid="usage-total-money" className="text-[15px] font-extrabold text-[#111111] dark:text-white">{money}</p>}
             </div>
             <p className="mt-1 text-[13px] font-semibold text-[#676970] dark:text-white/[0.70]">
-                {total.failed_calls < total.calls ? `${callsText(total.calls, zh)} · ${tokensText(total, zh)}` : callsText(total.calls, zh)}
+                {hasUsage(total) ? `${callsText(total, zh)} · ${tokensText(total, zh)}` : callsText(total, zh)}
             </p>
             {total.failed_calls > 0 && <p className={`mt-1 text-[13px] ${failureClass}`}>{failureText(total, zh)}</p>}
             {notes(total, zh).map((line) => (
@@ -146,8 +152,8 @@ export const OutsideTasksUsageLine = ({lang, usage: given}) => {
     const money = moneyText(total, zh);
     return (
         <p data-testid="usage-outside-tasks" className="px-5 py-3 text-[12px] font-semibold text-[#85868c] dark:text-white/[0.65]">
-            {zh ? '不属于哪条录像的模型调用' : 'Model calls outside any recording'}：{callsText(total.calls, zh)}（{kinds.join('、')}）
-            {total.failed_calls < total.calls ? ` · ${tokensText(total, zh)}` : ''}{money ? ` · ${money}` : ''}
+            {zh ? '不属于哪条录像的模型调用' : 'Model calls outside any recording'}：{callsText(total, zh)}（{kinds.join('、')}）
+            {hasUsage(total) ? ` · ${tokensText(total, zh)}` : ''}{money ? ` · ${money}` : ''}
         </p>
     );
 };

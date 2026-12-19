@@ -330,7 +330,7 @@ const AskPanel = ({lang, runtimeConfig, taskId, canAsk, clock, seek, canPlay, no
         const askedFor = taskId;
         let written = '';
         try {
-            const turn = await askAboutRecording(taskId, {question, at, passage}, {
+            const turn = await askAboutRecording(taskId, {question, at, passage, passageAt}, {
                 signal: controller.signal,
                 onText: (piece) => {
                     written += piece;

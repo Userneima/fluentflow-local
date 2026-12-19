@@ -455,7 +455,9 @@ def test_resubmitting_a_running_task_id_does_not_let_the_next_job_jump_the_queue
     async def scenario():
         assert await start("running-a") is True
         await _until(lambda: log == ["start:running-a"])
+        stop = tq.task_stop.event("running-a")
         assert await start("running-a") is False, "the same id is not started twice"
+        assert tq.task_stop.event("running-a") is stop
         assert await start("waiting-b") is True
         await _settle()
         assert log == ["start:running-a"], "b started beside a"
@@ -845,14 +847,15 @@ def test_two_submissions_keep_the_order_they_arrived_in(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_stop_pressed_while_the_steps_are_written_keeps_the_task_stopped(monkeypatch):
+@pytest.mark.parametrize("before_write", [True, False])
+def test_a_stop_pressed_while_the_steps_are_written_keeps_the_task_stopped(monkeypatch, before_write):
     """A task stopped between taking its place in line and starting its runner
     does not start afterwards: ``JOB_EVENTS.cancel`` finds no runner then, and
     a runner that started would clear the stop (``task_stop.begin``)."""
     from backend.core import task_actions, task_flow
     from backend.core import task_steps
 
-    task_id = "queue-stopped-while-planning"
+    task_id = f"queue-stopped-while-planning-{before_write}"
     upsert_job(task_id=task_id, status="queued", client_id=None, stage="queued", progress=0,
                metadata={task_flow.RESTART_RESUMED_KEY: {"step": task_steps.FETCH, "at": "2026-11-27T00:00:00"}})
     ran: list[str] = []
@@ -861,9 +864,12 @@ def test_a_stop_pressed_while_the_steps_are_written_keeps_the_task_stopped(monke
     real_plan = task_steps.plan_off_loop
 
     async def slow_plan(tid):
-        await real_plan(tid)
+        if not before_write:
+            await real_plan(tid)
         planning.set()
         await release.wait()
+        if before_write:
+            await real_plan(tid)
 
     monkeypatch.setattr(task_steps, "plan_off_loop", slow_plan)
 
@@ -875,6 +881,8 @@ def test_a_stop_pressed_while_the_steps_are_written_keeps_the_task_stopped(monke
         start = asyncio.ensure_future(tq._start_behind_queue(
             task_id=task_id, client_id=None, route="t", stage="x", chained_worker=worker))
         assert await _until_true(planning.is_set), "the steps were never written"
+        assert tq.queue_is_busy() and tq.queue_place(task_id)[0] == 1
+        assert await tq._still_ahead(task_id, tq._QUEUE_LINE[0]["event"])
         # The user presses 停止 now, while the queue still holds the plan write.
         await task_actions.stop_step(task_id, None)
         release.set()

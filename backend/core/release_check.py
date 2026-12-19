@@ -64,7 +64,7 @@ def is_git_checkout() -> bool:
     return (Path(PROJECT_ROOT) / ".git").exists()
 
 
-def install_folder() -> Path:
+def install_location() -> tuple[Path, str]:
     """The folder the user installed into.
 
     A Windows one-folder install keeps the code in ``<folder>\\app`` with the
@@ -75,8 +75,12 @@ def install_folder() -> Path:
     """
     root = Path(PROJECT_ROOT)
     if (root.parent / ".fluentflow-home").exists():
-        return root.parent
-    return root
+        return root.parent, ".fluentflow-home"
+    return root, "project_root"
+
+
+def install_folder() -> Path:
+    return install_location()[0]
 
 
 def shell_literal(value: str) -> str:
@@ -194,5 +198,5 @@ def status(*, now: float | None = None) -> dict[str, Any]:
     }
 
 
-__all__ = ["is_newer", "status", "update_command", "is_git_checkout", "enabled", "install_folder",
+__all__ = ["is_newer", "status", "update_command", "is_git_checkout", "enabled", "install_folder", "install_location",
            "shell_literal", "powershell_literal"]

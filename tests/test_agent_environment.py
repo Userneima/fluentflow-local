@@ -99,7 +99,8 @@ def _update(client, changes: dict) -> dict:
 
 # ── reading ─────────────────────────────────────────────────────────────────
 
-def test_the_folders_in_use_and_where_each_comes_from(client, env_file):
+def test_the_folders_in_use_and_where_each_comes_from(client, env_file, monkeypatch):
+    monkeypatch.setattr(release_check, "PROJECT_ROOT", env_file.parent / "code")
     answer = _environment(client)
 
     assert answer["ok"] is True
@@ -114,6 +115,7 @@ def test_the_folders_in_use_and_where_each_comes_from(client, env_file):
     assert answer["model_dir"]["hub_cache"]["in_effect"] == str(
         runtime_paths.default_huggingface_home() / "hub")
     assert answer["install_folder"]
+    assert answer["install_folder_source"] == "project_root"
     assert isinstance(answer["port"]["in_effect"], int)
     assert answer["port"]["default"] == 8000
     assert "安装脚本" in answer["port"]["change_with"]
@@ -333,6 +335,7 @@ def test_a_one_folder_install_moves_out_and_back_with_the_answer(client, env_fil
         monkeypatch.setattr(module, "PROJECT_ROOT", code)
     monkeypatch.setenv("FLUENTFLOW_HOME", str(home))
     assert release_check.install_folder() == home
+    assert _environment(client)["install_folder_source"] == ".fluentflow-home"
     env_file.write_text(
         f'FLUENTFLOW_DATA_DIR="{HOME_DATA}"\nHF_HOME="{HOME_MODELS}"\n', encoding="utf-8")
 
@@ -698,3 +701,40 @@ def test_the_mcp_tools_send_what_the_routes_name(monkeypatch):
     ]
     names = {tool["name"] for tool in mcp.TOOL_DEFINITIONS}
     assert {"get_environment", "update_environment"} <= names
+
+
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_folder_update_preserves_multiline_values_and_windows_newlines(client, env_file, tmp_path, quote):
+    prefix = f'\ufeffOTHER={quote}first\r\nFLUENTFLOW_DATA_DIR=inside\r\nlast{quote}\r\n# keep\r\n'
+    env_file.write_bytes((prefix + 'export FLUENTFLOW_DATA_DIR="old\r\nfolder"\r\nEND=1').encode())
+    target = tmp_path / "new data"
+    assert _update(client, {"data_dir": str(target)}).status_code == 200
+    line = runtime_paths.env_line("FLUENTFLOW_DATA_DIR", str(target.resolve()))
+    assert env_file.read_bytes() == (prefix + line + "\r\nEND=1").encode()
+    assert runtime_paths.read_env_file(env_file)["OTHER"] == "first\nFLUENTFLOW_DATA_DIR=inside\nlast"
+
+
+def test_unclosed_quote_cannot_swallow_a_new_folder_setting(client, env_file, tmp_path):
+    original = b'OTHER="not closed\r\n'
+    env_file.write_bytes(original)
+    answer = _update(client, {"model_dir": str(tmp_path / "models")})
+    assert answer.status_code == 400
+    assert env_file.read_bytes() == original
+
+
+@pytest.mark.skipif(not (shutil.which("pwsh") or shutil.which("powershell")), reason="needs PowerShell")
+def test_windows_launcher_reads_the_saved_folder(client, env_file, tmp_path):
+    target = tmp_path / "模型 cache's"
+    env_file.write_bytes(b"# test\r\n")
+    assert _update(client, {"model_dir": str(target)}).status_code == 200
+    helper = ROOT / "launchers" / "windows" / "fluentflow-env.ps1"
+    result = subprocess.run(
+        [shutil.which("pwsh") or shutil.which("powershell"), "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; . $env:TEST_HELPER; "
+         "[Console]::Write((Get-FluentFlowEnvFileValue $env:TEST_REPO HF_HOME))"],
+        env={**os.environ, "TEST_HELPER": str(helper), "TEST_REPO": str(tmp_path)},
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == str(target.resolve())
+    assert env_file.read_bytes().endswith(b"\r\n")

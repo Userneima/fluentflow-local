@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -101,34 +102,31 @@ def read_env_file(path: Path, *, expand: bool = True) -> dict[str, str]:
     except OSError:
         return {}
     values: dict[str, str] = {}
-    lines = text.splitlines()
-    index = 0
-    while index < len(lines):
-        match = _ENV_LINE.match(lines[index])
-        index += 1
-        if not match:
-            continue
-        raw = match.group(2)
-        # A quoted value may run over several lines, as python-dotenv reads it.
-        stripped = raw.strip()
-        if stripped[:1] in ("'", '"'):
-            while _quoted(stripped) is None and index < len(lines):
-                raw += "\n" + lines[index]
-                stripped = raw.strip()
-                index += 1
-        values[match.group(1)] = _env_value(raw, values, expand=expand)
+    for name, raw, _ in env_entries(text):
+        if name is not None:
+            values[name] = _env_value(raw, values, expand=expand)
     return values
 
 
-def env_line_key(line: str) -> str | None:
-    """The variable an assignment line sets (``export KEY=value`` included), else None.
-
-    The same pattern ``read_env_file`` matches, so a line is found here exactly
-    when the service would read it (writing back into ``.env`` needs that
-    agreement, or a writer adds a line beside the one already in effect).
-    """
-    match = _ENV_LINE.match(line)
-    return match.group(1) if match else None
+def env_entries(text: str, *, writing: bool = False) -> Iterator[tuple[str | None, str, str]]:
+    """Yield the key, raw value and exact source of each logical .env entry."""
+    lines = iter(text.splitlines(keepends=True))
+    for line in lines:
+        match = _ENV_LINE.match(line.rstrip("\r\n"))
+        if not match:
+            yield None, "", line
+            continue
+        name, raw = match.groups()
+        if raw.strip()[:1] in ("'", '"'):
+            while _quoted(raw.strip()) is None:
+                more = next(lines, None)
+                if more is None:
+                    if writing:
+                        raise ValueError(f"{name} 的引号没有闭合，请先补上引号。")
+                    break
+                line += more
+                raw += "\n" + more.rstrip("\r\n")
+        yield name, raw, line
 
 
 def env_line(name: str, value: str) -> str:

@@ -425,6 +425,10 @@ class Call:
             self.reported_cost_usd = float(cost)
 
 
+class StopStreaming(Exception):
+    """The reader deliberately stopped an answer, not a provider failure."""
+
+
 @contextmanager
 def call(provider: str, model: str, billing: str = KEY) -> Iterator[Call]:
     """Around one request at an exit: records it, answered or not. With the
@@ -446,6 +450,9 @@ def call(provider: str, model: str, billing: str = KEY) -> Iterator[Call]:
     started = time.perf_counter()
     try:
         yield record_of
+    except StopStreaming:
+        _record(record_of, at, time.perf_counter() - started, ok=False, error="已停下")
+        raise
     except BaseException as exc:
         _record(record_of, at, time.perf_counter() - started, ok=False, error=str(exc) or type(exc).__name__)
         raise
@@ -677,7 +684,7 @@ def cost(row: dict[str, Any]) -> tuple[str, float] | None:
 
 def _empty() -> dict[str, Any]:
     return {
-        "calls": 0, "failed_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
+        "calls": 0, "failed_calls": 0, "stopped_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
         "cost": {}, "unpriced_calls": 0, "subscription_calls": 0, "reported_cost_usd": None,
         "models": [], "failure": None, "fake_calls": 0,
     }
@@ -705,7 +712,9 @@ def failure_text(error: Any) -> str:
 
 def _add(total: dict[str, Any], row: dict[str, Any]) -> None:
     total["calls"] += 1
-    if not row.get("ok"):
+    if not row.get("ok") and row.get("error") in {"已停下", "StopStreaming"}:
+        total["stopped_calls"] += 1
+    elif not row.get("ok"):
         total["failed_calls"] += 1
         total["failure"] = failure_text(row.get("error"))
     for name in ("input_tokens", "cached_input_tokens", "output_tokens"):

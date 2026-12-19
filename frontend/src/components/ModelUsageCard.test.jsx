@@ -23,6 +23,14 @@ describe('ModelUsageCard', () => {
         expect(container.textContent).toBe('');
     });
 
+    it('distinguishes a stopped answer from a failed call', () => {
+        const total = usage({calls: 1, stopped_calls: 1});
+        const {container} = render(<ModelUsageCard lang="zh" usage={{total, steps: []}}/>);
+        expect(container.textContent).toContain('已停下 1 次');
+        expect(container.textContent).not.toContain('没成功');
+        expect(container.textContent).not.toContain('输入 0');
+    });
+
     it('leads with the total and gives each step its model, calls, tokens and money', () => {
         render(<ModelUsageCard lang="zh" usage={{
             total: usage({calls: 4, input_tokens: 120000, cached_input_tokens: 98000, output_tokens: 8000,

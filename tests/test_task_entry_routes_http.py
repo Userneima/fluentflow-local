@@ -99,21 +99,25 @@ def client(monkeypatch, pipeline):
     monkeypatch.setattr(tf, "JOB_EVENTS", lp.JOB_EVENTS)
     monkeypatch.setattr(ts, "JOB_EVENTS", lp.JOB_EVENTS)
     monkeypatch.setattr(lvs, "JOB_EVENTS", hub)
-    tq._QUEUE_RECENT.clear()
+    monkeypatch.setattr(tq, "_QUEUE_RECENT", [])
+    monkeypatch.setattr(tq, "_QUEUE_LINE", [])
     monkeypatch.setattr(lp, "preflight_media_file", lambda _path: _Passed())
     monkeypatch.setattr(ts, "preflight_media_file", lp.preflight_media_file)
 
-    async def no_resume(_task_ids):
+    async def no_resume(_task_ids=None):
         return 0
 
     monkeypatch.setattr(local_main, "resume_interrupted_jobs", no_resume)
+    # These recover independently of the ordinary step list. A cut can
+    # join the line after the batch has already started submitting files.
+    monkeypatch.setattr(tf, "resume_agent_cuts", no_resume)
+    monkeypatch.setattr(tf, "resume_agent_exports", lambda: 0)
     # Tasks other tests left with a step open are not carried on into this one.
     from backend.core import task_actions
 
     monkeypatch.setattr(task_actions, "stepped_tasks_cut_off", lambda: [])
     with TestClient(local_main.create_local_app()) as test_client:
         yield test_client
-    tq._QUEUE_RECENT.clear()
 
 
 def _wait_until_done(client: TestClient, task_id: str, seconds: float = 30.0) -> dict:

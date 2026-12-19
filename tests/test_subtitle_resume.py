@@ -596,3 +596,39 @@ def test_a_task_already_being_carried_on_is_left_to_its_runner(task_id, tmp_path
     assert job["status"] == "running"
     assert not (job.get("metadata") or {}).get(job_store.RESTART_INTERRUPTION_KEY)
     assert _statuses(task_id)[task_steps.FETCH] == task_steps.RUNNING
+
+
+def test_stop_again_while_the_resumed_subtitle_enters_the_queue(task_id, tmp_path, model, monkeypatch):
+    from backend.core import task_queue, task_stop
+
+    _in_place_task(task_id, tmp_path, status="cancelled")
+    _cut_off_writing_the_note(task_id)
+    task_steps.close_open(task_id, stopped=True)
+    task_stop.request(task_id)
+    entered, release = asyncio.Event(), asyncio.Event()
+    read = task_steps.steps_of_off_loop
+
+    async def pause_once(ids):
+        if not entered.is_set() and task_queue.queue_place(task_id)[0]:
+            entered.set()
+            await release.wait()
+        return await read(ids)
+
+    monkeypatch.setattr(task_steps, "steps_of_off_loop", pause_once)
+
+    async def scenario():
+        resume = asyncio.create_task(task_actions.resume_task(task_id, None))
+        assert await _until(entered.is_set)
+        await task_actions.stop_step(task_id, None)
+        release.set()
+        with pytest.raises(task_actions.Refused) as refused:
+            await resume
+        assert refused.value.code == "stopped"
+        assert _statuses(task_id)[task_steps.NOTE] == task_steps.STOPPED
+        assert not model
+        await task_actions.resume_task(task_id, None)
+        assert await _until(lambda: _ended(task_id) and job_store.get_job(task_id)["status"] != "queued")
+
+    asyncio.run(scenario())
+    output_folder._WORKER.submit(lambda: None).result(timeout=10)
+    _assert_finished_with_its_note(task_id, model)

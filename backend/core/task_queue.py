@@ -261,6 +261,21 @@ def leave_folder_submission(client_id: Optional[str], folder: Path | str) -> Non
         del _FOLDER_SUBMISSIONS[key]
 
 
+# From taking a place until the hub registers the runner. An unfinished
+# step write is still a live place, not a dead link for a waiter to repair.
+_STARTING: dict[str, asyncio.Event] = {}
+
+
+def entering_queue(task_id: str) -> bool:
+    return task_id in _STARTING
+
+
+def _live(link: dict[str, Any]) -> bool:
+    return not link["event"].is_set() and (
+        _STARTING.get(link["task_id"]) is link["event"] or JOB_EVENTS.is_running(str(link["task_id"]))
+    )
+
+
 def queue_place(task_id: str) -> tuple[int, int]:
     """Where this job stands in the live line: (its place, how many are in line).
 
@@ -269,7 +284,7 @@ def queue_place(task_id: str) -> tuple[int, int]:
     """
     _QUEUE_LINE[:] = [
         link for link in _QUEUE_LINE
-        if not link["event"].is_set() and JOB_EVENTS.is_running(str(link["task_id"]))
+        if _live(link)
     ]
     for place, link in enumerate(_QUEUE_LINE, start=1):
         if link["task_id"] == task_id:
@@ -294,14 +309,13 @@ def queue_is_busy() -> bool:
 
     For the entries that cannot join the chain — a manual de-breath or a note
     run on a finished task — and so refuse instead of starting beside it. Reads
-    the same two facts the chain itself reads: a link whose event is unset and
-    whose runner the hub still has. A link whose runner is gone without
+    the same two facts the chain itself reads: a link still being registered
+    or one whose runner the hub still has. A link whose runner is gone without
     releasing is the stale-chain case the waiters heal, and it is not busy.
     """
     return any(
         link["event"] is not None
-        and not link["event"].is_set()
-        and JOB_EVENTS.is_running(str(link["task_id"]))
+        and _live(link)
         for link in _QUEUE_RECENT
     )
 
@@ -373,34 +387,39 @@ async def _start_behind_queue(
     # the barrier and the record: two submissions arriving together keep the
     # order they arrived in (reading and writing their steps used to happen
     # without yielding, and a stop pressed meanwhile could not be seen).
-    stopped_before = task_stop.requested(task_id)
+    if entering_queue(task_id) or JOB_EVENTS.is_running(task_id):
+        return False
+    stop = task_stop.begin(task_id)
     previous = _queue_tail_barrier()
     done = _ChainLink(previous)
     _queue_tail_record(task_id, done)
-    if plan_steps and not (await task_steps.steps_of_off_loop([task_id])).get(task_id):
-        # Recorded from the moment the task is queued, so a restart before its
-        # turn carries it on in place (``task_actions.resume_after_restart``).
-        await task_steps.plan_off_loop(task_id)
-    if not stopped_before and task_stop.requested(task_id):
-        # Stopped while its steps were being read or written: no runner may
-        # start, and one would clear that stop (``task_stop.begin``). The stop
-        # closed its steps already; this run is over.
-        _queue_tail_forget(done)
-        done.set()
-        return False
-    started = await JOB_EVENTS.start(
-        task_id,
-        functools.partial(
-            run_worker_with_terminal_state,
-            task_id=task_id,
-            client_id=client_id,
-            hub=JOB_EVENTS,
-            route=route,
-            stage=stage,
-            gate=gate,
-            worker=functools.partial(chained_worker, previous, done),
-        ),
-    )
+    _STARTING[task_id] = done
+    started = False
+    try:
+        if plan_steps and not (await task_steps.steps_of_off_loop([task_id])).get(task_id):
+            await task_steps.plan_off_loop(task_id)
+        if stop.is_set():
+            # The stop may have closed the steps before plan() wrote them.
+            await task_steps.close_open_off_loop(task_id, stopped=True)
+            return False
+        started = await JOB_EVENTS.start(
+            task_id,
+            functools.partial(
+                run_worker_with_terminal_state,
+                task_id=task_id,
+                client_id=client_id,
+                hub=JOB_EVENTS,
+                route=route,
+                stage=stage,
+                gate=gate,
+                worker=functools.partial(chained_worker, previous, done),
+            ),
+        )
+    finally:
+        _STARTING.pop(task_id, None)
+        if not started:
+            _queue_tail_forget(done)
+            done.set()
     runner = JOB_EVENTS.runner_of(task_id) if started else None
     if runner is not None:
         # The link is released when the runner ends, however it ends: a worker
@@ -411,16 +430,6 @@ async def _start_behind_queue(
         # for good (review of 5d6a580). ``_ChainLink`` still waits out the job
         # ahead first.
         runner.add_done_callback(lambda _runner: done.set())
-    if not started:
-        # Nothing will run that worker (this task id is already running), so
-        # nothing will run its ``finally``. The link comes off the chain, so the
-        # next submission waits behind the job that really is working. A
-        # submission that already took this link as its barrier while the start
-        # was pending is released only when the job ahead of this one is
-        # (``_ChainLink``): releasing it at once told it the line was empty
-        # while that job still ran.
-        _queue_tail_forget(done)
-        done.set()
     return started
 
 
@@ -477,7 +486,7 @@ async def _still_ahead(previous_id: Optional[str], previous_event: asyncio.Event
     """Whether the job ahead still holds the line: its runner is alive, or it
     ended without waiting and its link is passing the place on
     (``_ChainLink``) — that link is set by its relay, which itself heals."""
-    if getattr(previous_event, "relaying", False):
+    if (previous_id and _STARTING.get(previous_id) is previous_event) or getattr(previous_event, "relaying", False):
         return True
     return bool(previous_id) and await JOB_EVENTS.has_running_task(previous_id)
 

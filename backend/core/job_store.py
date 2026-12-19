@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS note_questions (
     question TEXT NOT NULL,
     at_seconds REAL,
     passage TEXT,
+    passage_at INTEGER,
     answer TEXT NOT NULL,
     model TEXT
 );
@@ -271,6 +272,12 @@ def ensure_job_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite_connection(path) as conn:
         conn.executescript(SCHEMA_SQL)
+        if not any(row[1] == "passage_at" for row in conn.execute("PRAGMA table_info(note_questions)")):
+            try:
+                conn.execute("ALTER TABLE note_questions ADD COLUMN passage_at INTEGER")
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc):
+                    raise
         columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
         if "client_id" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN client_id TEXT")
@@ -1666,6 +1673,7 @@ def repair_truncated_display_titles(db_path: Path | str = DEFAULT_DB_PATH) -> in
 
 def insert_note_question(
     task_id: str, *, question: str, at: float | None, passage: str, answer: str, model: str,
+    passage_at: int | None = None,
     db_path: Path | str = DEFAULT_DB_PATH,
 ) -> dict[str, Any] | None:
     """One question asked while watching and its answer (``note_question``).
@@ -1675,14 +1683,14 @@ def insert_note_question(
     created = _now_iso()
     with sqlite_connection(Path(db_path)) as conn:
         cursor = conn.execute(
-            "INSERT INTO note_questions (created_at, task_id, question, at_seconds, passage, answer, model)"
-            " SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM jobs WHERE task_id = ?)",
-            (created, task_id, question, at, passage or None, answer, model or None, task_id),
+            "INSERT INTO note_questions (created_at, task_id, question, at_seconds, passage, answer, model, passage_at)"
+            " SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM jobs WHERE task_id = ?)",
+            (created, task_id, question, at, passage or None, answer, model or None, passage_at, task_id),
         )
         if not cursor.rowcount:
             return None
         new_id = int(cursor.lastrowid or 0)
-    return _note_question_row((new_id, created, question, at, passage, answer, model))
+    return _note_question_row((new_id, created, question, at, passage, answer, model, passage_at))
 
 
 def list_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
@@ -1690,7 +1698,7 @@ def list_note_questions(task_id: str, *, db_path: Path | str = DEFAULT_DB_PATH) 
     ensure_job_db(db_path)
     with sqlite_connection(Path(db_path)) as conn:
         rows = conn.execute(
-            "SELECT id, created_at, question, at_seconds, passage, answer, model FROM note_questions"
+            "SELECT id, created_at, question, at_seconds, passage, answer, model, passage_at FROM note_questions"
             " WHERE task_id = ? ORDER BY id",
             (task_id,),
         ).fetchall()
@@ -1701,7 +1709,8 @@ def _note_question_row(row: Any) -> dict[str, Any]:
     # An empty answer is a question waiting for the user's own agent.
     return {"id": int(row[0]), "created_at": str(row[1]), "question": str(row[2]),
             "at": float(row[3]) if row[3] is not None else None, "passage": str(row[4] or ""),
-            "answer": str(row[5]), "model": str(row[6] or ""), "pending": not str(row[5])}
+            "answer": str(row[5]), "model": str(row[6] or ""), "pending": not str(row[5]),
+            "passageAt": row[7]}
 
 
 def pending_note_questions(task_id: str | None = None, *, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
@@ -1710,11 +1719,11 @@ def pending_note_questions(task_id: str | None = None, *, db_path: Path | str = 
     where, args = ("AND task_id = ?", (task_id,)) if task_id else ("", ())
     with sqlite_connection(Path(db_path)) as conn:
         rows = conn.execute(
-            "SELECT id, created_at, question, at_seconds, passage, answer, model, task_id FROM note_questions"
+            "SELECT id, created_at, question, at_seconds, passage, answer, model, passage_at, task_id FROM note_questions"
             f" WHERE answer = '' {where} ORDER BY id",
             args,
         ).fetchall()
-    return [{**_note_question_row(row), "task_id": str(row[7])} for row in rows]
+    return [{**_note_question_row(row), "task_id": str(row[8])} for row in rows]
 
 
 def answer_note_question(
@@ -1731,7 +1740,7 @@ def answer_note_question(
         if not cursor.rowcount:
             return None
         row = conn.execute(
-            "SELECT id, created_at, question, at_seconds, passage, answer, model FROM note_questions WHERE id = ?",
+            "SELECT id, created_at, question, at_seconds, passage, answer, model, passage_at FROM note_questions WHERE id = ?",
             (int(question_id),),
         ).fetchone()
     return _note_question_row(row)

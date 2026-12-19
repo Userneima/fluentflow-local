@@ -56,7 +56,7 @@ from backend.core.job_store import (
 )
 from backend.core.local_job_runtime import JOB_EVENTS
 from backend.core.storage_cleanup import cleanup_task_all_files
-from backend.core.task_queue import _start_behind_queue, queue_is_busy
+from backend.core.task_queue import _start_behind_queue, entering_queue, queue_is_busy
 
 logger = logging.getLogger(__name__)
 
@@ -432,19 +432,21 @@ async def stop_step(task_id: str, client_id: Optional[str]) -> dict[str, Any]:
     # answer, and must see this stop. Reading first let one more request out
     # after the user pressed 停止, paid for by them (review of 2026-11-27: the
     # step write moved off the event loop, and with it that window widened).
-    # A task with no runner is decided below and never gets an event set.
     running = JOB_EVENTS.is_running(task_id)
     killed = task_stop.request(task_id) if running else 0
     job = _job(task_id, client_id, "任务不存在")
+    starting = entering_queue(task_id)
+    if starting and not running:
+        killed = task_stop.request(task_id)
     recorded = (await task_steps.steps_of_off_loop([task_id])).get(task_id, [])
     current = task_activity.activity(job, recorded)
     open_steps = [name for name, status in task_steps.statuses(recorded).items() if status in task_steps.OPEN]
 
-    if not open_steps and not JOB_EVENTS.is_running(task_id):
+    if not open_steps and not starting and not JOB_EVENTS.is_running(task_id):
         if current.busy:
             raise Refused("这是单独发起的重新剪辑或重写笔记，不能停下，等它做完。", "rerun_not_stoppable")
         raise Refused("这个任务现在没有在做的步骤。", "not_working")
-    if not running:
+    if not running and not starting:
         # Still waiting its turn: no runner to cancel, and its thread starts
         # only once it has one, so this is early enough. The queue sees it and
         # does not start the task (``task_queue._start_behind_queue``).
@@ -591,6 +593,8 @@ async def _carry_on(job: dict[str, Any], start_at: str, *, route: str) -> None:
             chained_worker=lambda previous, done: task_flow._run_serially(previous, done, ctx, start_at),
         )
     if not started:
+        if task_stop.requested(task_id) and not JOB_EVENTS.is_running(task_id):
+            raise Refused("这个任务已停下。", "stopped")
         raise Refused("这个任务已经在处理了。", "busy")
 
 
@@ -656,8 +660,8 @@ async def resume_after_restart(task_ids: list[str]) -> int:
             try:
                 await _carry_on(job, start_at, route="/startup/resume")
             except Refused as exc:
-                if exc.code == "busy":
-                    continue  # already being carried on: its runner closes its steps
+                if exc.code in {"busy", "stopped"}:
+                    continue  # another runner or the user took over
                 reason = exc.message
                 if exc.code == "source_missing":
                     told = f"服务重启中断了这个任务。{exc.message}"

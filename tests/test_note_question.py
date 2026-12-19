@@ -329,6 +329,7 @@ def _client(monkeypatch, job, answerer=None, error=None):
             raise note_question.NoteQuestionError(error)
         return note_question.Asked(
             task_id=found["task_id"], question=kwargs["question"], at=kwargs["at"], passage=kwargs["passage"],
+            passage_at=kwargs["passage_at"],
             system="s", user="u", stream=answerer, model="m",
         )
 
@@ -346,11 +347,12 @@ def _lines(response) -> list[dict]:
 def test_route_streams_the_answer_keeps_it_and_lists_and_forgets_it(monkeypatch):
     job = _job()
     client = _client(monkeypatch, job, answerer=Model(pieces=("答", "案")))
-    response = client.post(f"/jobs/{job['task_id']}/ask", json={"question": "q", "at": 12.5, "passage": "p"})
+    response = client.post(f"/jobs/{job['task_id']}/ask", json={"question": "q", "at": 12.5, "passage": "p", "passageAt": 37})
     assert response.status_code == 200
     events = _lines(response)
     assert [e["type"] for e in events] == ["text", "text", "done"]
     assert "".join(e["text"] for e in events[:2]) == "答案"
+    assert events[2]["turn"]["passageAt"] == 37
     assert (events[2]["turn"]["question"], events[2]["turn"]["at"], events[2]["turn"]["passage"]) == ("q", 12.5, "p")
 
     assert client.get(f"/jobs/{job['task_id']}/ask").json()["turns"] == [events[2]["turn"]]
@@ -423,9 +425,10 @@ def test_with_no_model_here_a_question_waits_for_the_users_agent_which_answers_i
     answers with its subscription, from the same material and rules."""
     job = _agent_job()
     _ask(job, Model(pieces=("先前的回答 [05:00]。",)), question="先前问的")
-    asked = note_question.prepare(job, question="这里的召回率怎么算？", at=310, passage="召回率",
+    asked = note_question.prepare(job, question="这里的召回率怎么算？", at=310, passage="召回率", passage_at=0,
                                   answerer=(None, note_question.AGENT))
     waiting = note_question.wait_for_agent(asked)
+    assert waiting["passageAt"] == 0
     assert waiting["pending"] and waiting["answer"] == ""
 
     [item] = note_question.pending(job["task_id"])
@@ -635,3 +638,50 @@ def test_a_long_line_cut_for_a_word_keeps_the_word():
     lines = [(0.0, "甲" * 21_000 + "重排" + "乙" * 100)]
     found = note_question_long.look_up(lines, [], ["重排", "别的"], note_question.clock)
     assert "重排" in found.split("（", 1)[0]
+
+
+def test_old_questions_survive_position_migration(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE note_questions (id INTEGER PRIMARY KEY, created_at TEXT, task_id TEXT,"
+                     "question TEXT, at_seconds REAL, passage TEXT, answer TEXT, model TEXT)")
+        conn.execute("INSERT INTO note_questions VALUES (1, 'then', 't', 'q', 10, 'p', 'a', 'm')")
+    job_store.upsert_job(task_id="t", status="completed", db_path=db)
+    job_store.insert_note_question("t", question="q2", at=12, passage="p", passage_at=45,
+                                   answer="a2", model="m", db_path=db)
+    old, new = job_store.list_note_questions("t", db_path=db)
+    assert (old["answer"], old["passageAt"], new["passageAt"]) == ("a", None, 45)
+
+
+def test_stop_during_reasoning_closes_stream_and_counts_as_stopped(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.core import ai_summarizer
+
+    stopped = threading.Event()
+
+    class Stream:
+        closed = False
+
+        def __iter__(self):
+            stopped.set()
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(reasoning_content="thinking"))])
+            pytest.fail("read past the stop request")
+
+        def close(self):
+            self.closed = True
+
+    stream = Stream()
+    endpoint = SimpleNamespace(create=lambda **kwargs: stream)
+    client = SimpleNamespace(base_url="https://api.deepseek.com", chat=SimpleNamespace(completions=endpoint))
+    monkeypatch.setattr(ai_summarizer, "_get_client", lambda **kwargs: client)
+    answer = ai_summarizer.text_model_stream(provider="deepseek", model="deepseek-chat")
+    task_id = _job()["task_id"]
+    with model_usage.scope(task_id, "ask"), pytest.raises(ai_summarizer.StopStreaming):
+        answer("system", "question", pytest.fail, stopped)
+    assert stream.closed
+    usage = model_usage.summarize(task_id)
+    assert usage["total"]["failed_calls"] == 0
+    assert usage["total"]["stopped_calls"] == usage["steps"][0]["stopped_calls"] == 1

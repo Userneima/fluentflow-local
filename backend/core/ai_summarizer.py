@@ -292,7 +292,7 @@ def text_model_stream(
             if piece:
                 on_text(piece)
 
-        return _chat(client, name, system, user, temperature=0.3, on_text=grew)
+        return _chat(client, name, system, user, temperature=0.3, on_text=grew, should_stop=stopped.is_set)
 
     return stream
 

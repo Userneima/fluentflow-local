@@ -173,7 +173,7 @@ def _create(client: OpenAI, model: str, *, may_replace: bool = True, **kwargs: A
 
 
 def _send(client: OpenAI, provider: str, model: str, *, on_text: Callable[[str], None] | None = None,
-          **kwargs: Any) -> Any:
+          should_stop: Callable[[], bool] | None = None, **kwargs: Any) -> Any:
     """One request, recorded (``model_usage``). With ``on_text`` the answer is
     streamed and ``on_text`` gets the text so far as it grows, so the page can
     show a note while it is written; the response returned is the same shape.
@@ -197,48 +197,52 @@ def _send(client: OpenAI, provider: str, model: str, *, on_text: Callable[[str],
                 stream = None
                 response = client.chat.completions.create(model=model, **kwargs)
             if stream is not None:
-                response = _read_stream(stream, model, on_text)
+                response = _read_stream(stream, model, on_text, should_stop)
         else:
             response = client.chat.completions.create(model=model, **kwargs)
         call.openai(response)
     return response
 
 
-class StopStreaming(Exception):
-    """Raised by an ``on_text`` to end a streamed answer now: the stream is
-    closed, so the provider stops generating and billing the rest."""
+StopStreaming = model_usage.StopStreaming
 
 
-def _read_stream(stream: Any, model: str, on_text: Callable[[str], None]) -> Any:
+def _read_stream(stream: Any, model: str, on_text: Callable[[str], None],
+                 should_stop: Callable[[], bool] | None = None) -> Any:
     """A streamed answer read to its end, as one response with the usage the
     last chunk carries."""
     pieces: list[str] = []
     usage = None
     finish_reason = None
-    for chunk in stream:
-        if getattr(chunk, "usage", None) is not None:
-            usage = chunk.usage
-        for choice in getattr(chunk, "choices", None) or []:
-            delta = getattr(choice, "delta", None)
-            piece = getattr(delta, "content", None) if delta is not None else None
-            if piece:
-                pieces.append(piece)
-                try:
-                    on_text("".join(pieces))
-                except StopStreaming:
-                    close = getattr(stream, "close", None)
-                    if callable(close):
-                        close()
-                    raise
-                except Exception:  # noqa: BLE001 - showing progress never stops the note
-                    logger.debug("progress callback failed", exc_info=True)
-            if getattr(choice, "finish_reason", None):
-                finish_reason = choice.finish_reason
-    if finish_reason is None:
-        # The stream ended without the model saying it was done: a dropped
-        # connection, not an answer. Raised so the step fails (and can be
-        # carried on) instead of keeping half a note as a whole one.
-        raise RuntimeError("模型的回答中途断了，没有写完。")
+    try:
+        for chunk in stream:
+            if should_stop and should_stop():
+                raise StopStreaming()
+            if getattr(chunk, "usage", None) is not None:
+                usage = chunk.usage
+            for choice in getattr(chunk, "choices", None) or []:
+                delta = getattr(choice, "delta", None)
+                piece = getattr(delta, "content", None) if delta is not None else None
+                if piece:
+                    pieces.append(piece)
+                    try:
+                        on_text("".join(pieces))
+                    except StopStreaming:
+                        raise
+                    except Exception:  # noqa: BLE001 - showing progress never stops the note
+                        logger.debug("progress callback failed", exc_info=True)
+                if getattr(choice, "finish_reason", None):
+                    finish_reason = choice.finish_reason
+        if finish_reason is None:
+            # The stream ended without the model saying it was done: a dropped
+            # connection, not an answer. Raised so the step fails (and can be
+            # carried on) instead of keeping half a note as a whole one.
+            raise RuntimeError("模型的回答中途断了，没有写完。")
+    except StopStreaming:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
+        raise
     return SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content="".join(pieces)), finish_reason=finish_reason)],
         usage=usage,
@@ -254,6 +258,7 @@ def _chat(
     *,
     temperature: float = 0.3,
     on_text: Callable[[str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> str:
     """``on_text``: stream the answer and hand it the text so far as it grows
     (``_send``); by default, wherever the caller asked a note's progress to be
@@ -270,6 +275,7 @@ def _chat(
                 {"role": "user", "content": user},
             ],
             temperature=temperature,
+            **({"should_stop": should_stop} if should_stop is not None else {}),
             **({"on_text": on_text} if on_text is not None else {}),
         )
         msg = resp.choices[0].message

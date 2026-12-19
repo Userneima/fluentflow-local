@@ -147,10 +147,12 @@ def read_environment(*, port: int | None = None) -> dict[str, Any]:
     model_dir["hub_cache"] = where(
         "HF_HUB_CACHE", str(runtime_paths.huggingface_cache_root()),
         str(runtime_paths.default_huggingface_home() / "hub"))
+    folder, source = release_check.install_location()
     return {
         "ok": True,
         "env_file": str(env_file),
-        "install_folder": str(release_check.install_folder()),
+        "install_folder": str(folder),
+        "install_folder_source": source,
         "data_dir": where(
             "FLUENTFLOW_DATA_DIR", str(runtime_paths.app_data_root()), str(runtime_paths.default_app_data_root())),
         "model_dir": model_dir,
@@ -505,32 +507,28 @@ def _backup(env_file: Path) -> Path | None:
     return target
 
 
-def _with_changes(lines: list[str], values: dict[str, str]) -> list[str]:
-    """Every other line as it was; each changed name ends up as one line.
-
-    Duplicates of a changed name are dropped, not left beside the new one: the
-    last line wins when the file is read, and a second line saying another
-    folder would be read by a human as the setting.
-    """
-    for name, value in values.items():
-        new_line = None if value == "" else runtime_paths.env_line(name, value)
-        places = [index for index, line in enumerate(lines) if runtime_paths.env_line_key(line) == name]
-        if not places:
-            if new_line is not None:
-                lines.append(new_line)
-            continue
-        last = places[-1]
-        kept = []
-        for index, line in enumerate(lines):
-            if index == last:
-                if new_line is not None:
-                    kept.append(new_line)
-            elif index in places:
-                continue
-            else:
-                kept.append(line)
-        lines = kept
-    return lines
+def _with_changes(text: str, values: dict[str, str]) -> str:
+    """Keep untouched entries byte for byte, replacing only the last assignment
+    of each changed key and removing its earlier duplicates."""
+    entries = list(runtime_paths.env_entries(text, writing=True))
+    last = {key: i for i, (key, _, _) in enumerate(entries) if key in values}
+    kept = []
+    for i, (key, _, source) in enumerate(entries):
+        if key not in values:
+            kept.append(source)
+        elif i == last[key] and values[key]:
+            ending = source[len(source.rstrip("\r\n")):]
+            kept.append(runtime_paths.env_line(key, values[key]) + ending)
+    body = "".join(kept)
+    added = [runtime_paths.env_line(k, v) for k, v in values.items() if v and k not in last]
+    if added:
+        newline = "\r\n" if "\r\n" in text else ("\r" if "\r" in text else "\n")
+        if body and not body.endswith(("\n", "\r")):
+            body += newline
+        body += newline.join(added)
+        if not text or text.endswith(("\n", "\r")):
+            body += newline
+    return body
 
 
 def _write_env(env_file: Path, values: dict[str, str]) -> None:
@@ -541,9 +539,7 @@ def _write_env(env_file: Path, values: dict[str, str]) -> None:
         raise ValueError(f"读不了 {env_file}：{exc}，没有改动任何东西。") from exc
     has_bom = raw.startswith(codecs.BOM_UTF8)
     text = raw.decode("utf-8-sig") if raw else ""
-    ended_with_newline = not text or text.endswith(("\n", "\r"))
-    body = "\n".join(_with_changes(text.splitlines(), values))
-    content = body + ("\n" if body and ended_with_newline else "")
+    content = _with_changes(text, values)
 
     env_file.parent.mkdir(parents=True, exist_ok=True)
     mode = 0o600

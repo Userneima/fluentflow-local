@@ -77,7 +77,7 @@ describe('边看边问 box', () => {
         renderPanel();
         await open();
         ask('这里讲什么？');
-        expect(api.askAboutRecording.mock.calls[0][1]).toEqual({question: '这里讲什么？', at: 42, passage: ''});
+        expect(api.askAboutRecording.mock.calls[0][1]).toEqual({question: '这里讲什么？', at: 42, passage: '', passageAt: null});
         expect(await screen.findByText('先说')).toBeTruthy();
         expect(screen.getByTestId('ask-stop')).toBeTruthy();
         await act(async () => { finish(); });
@@ -181,16 +181,30 @@ describe('边看边问 box', () => {
     it('opens with a passage handed over by 问这段, asks with it, and saves the answer after that paragraph', async () => {
         api.askAboutRecording.mockImplementation(async (taskId, body) => ({id: 3, ...body, answer: '就是固定节奏。'}));
         const {rerender, saveNote} = renderPanel();
-        rerender(<AskPanel {...baseProps(saveNote)} askRequest={{text: '每两周发一次版。', nonce: 1}}/>);
+        rerender(<AskPanel {...baseProps(saveNote)} askRequest={{text: '每两周发一次版。', at: 23, nonce: 1}}/>);
         await waitFor(() => expect(screen.getByTestId('ask-panel')).toBeTruthy());
         expect(screen.getAllByText('每两周发一次版。').length).toBe(1);
         ask('什么意思？');
+        expect(api.askAboutRecording.mock.calls[0][1].passageAt).toBe(23);
         expect(api.askAboutRecording.mock.calls[0][1].passage).toBe('每两周发一次版。');
         await screen.findByText('就是固定节奏。');
         fireEvent.click(screen.getByTestId('ask-save'));
         const saved = saveNote.mock.calls[0][0];
         expect(saved.indexOf('> [!question]')).toBeGreaterThan(saved.indexOf('每两周发一次版。'));
         expect(saved.indexOf('> [!question]')).toBeLessThan(saved.indexOf('## 二、计划'));
+    });
+
+    it('uses the saved position of a repeated passage when reopening a recording', async () => {
+        const passage = '固定节奏。';
+        const noteMarkdown = '开始。\n\n固定节奏。\n\n再来。\n\n固定节奏。\n\n结束。';
+        const passageAt = noteMarkdown.lastIndexOf(passage);
+        api.listAskTurns.mockResolvedValue({turns: [{...KEPT, passage, passageAt}], answeredBy: 'subscription'});
+        const {saveNote} = renderPanel({noteMarkdown});
+        await open();
+        fireEvent.click(await screen.findByTestId('ask-save'));
+        const saved = saveNote.mock.calls[0][0];
+        expect(saved.indexOf('> [!question]')).toBeGreaterThan(passageAt);
+        expect(saved.indexOf('> [!question]')).toBeLessThan(saved.indexOf('结束。'));
     });
 
     it('keeps an answer finished while the kept questions were still on their way', async () => {
