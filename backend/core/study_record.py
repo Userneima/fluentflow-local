@@ -32,7 +32,7 @@ import os
 import re
 import shutil
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -279,7 +279,7 @@ def mark(task_id: str, *, studied: bool = True, verdict: str | None = None,
     ``changed_at`` is the moment the change belongs to when it was made
     elsewhere (the phone's page, ``study_page``): it is kept as the time this
     mark last changed, and nothing is pushed back. A change made here has no
-    ``changed_at``, is stamped now, and is sent to the page.
+    ``changed_at``, follows the last observed change, and is sent to the page.
 
     A change from elsewhere is only taken when nothing here has changed since:
     the stored time is read again under the same lock, and a mark made here
@@ -303,14 +303,20 @@ def _mark(task_id: str, *, studied: bool, verdict: str | None, client_id: str | 
     previous = metadata.get(STUDIED_KEY) if isinstance(metadata.get(STUDIED_KEY), dict) else {}
     kept = metadata.get(STUDIED_PREVIOUS_KEY) if isinstance(metadata.get(STUDIED_PREVIOUS_KEY), dict) else {}
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
-    if changed_at is not None:
+    stored = str(metadata.get(STUDIED_CHANGED_KEY) or previous.get("at") or "")
+    if changed_at is None:
+        # A local click follows the state read under the lock, even if the
+        # other machine's clock was ahead or both clicks took one millisecond.
+        seen = _moment(stored)
+        if seen is not None and not later(stamp, stored):
+            stamp = (seen.astimezone(timezone.utc) + timedelta(milliseconds=1)).isoformat(timespec="milliseconds")
+    else:
         # A change made here while the page was being read is the newer one.
         # Read again under this lock, never from the snapshot that asked for it.
         if page_id is not None:
             page = result.get("review_page") if isinstance(result.get("review_page"), dict) else {}
             if str(page.get("id") or "") != page_id:
                 return {"studied": previous or None, "unchanged": True}
-        stored = str(metadata.get(STUDIED_CHANGED_KEY) or (previous or {}).get("at") or "")
         if stored and later(stored, changed_at):
             return {"studied": previous or None, "unchanged": True}
         # At the very same moment the page's value is the one that stands, so

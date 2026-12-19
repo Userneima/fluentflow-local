@@ -439,3 +439,24 @@ def test_a_mark_taken_from_the_page_is_not_sent_back(monkeypatch):
 
     study_record.mark(task_id, studied=True, changed_at=SITE)
     assert scheduled == []
+
+
+def test_a_local_click_is_newer_than_the_phone_change_it_replaces(monkeypatch):
+    from datetime import timedelta
+
+    task_id, page = _task()
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+    ahead = datetime.now(timezone.utc) + timedelta(minutes=2)
+    seen = ahead.isoformat(timespec="milliseconds")
+    study_record.mark(task_id, studied=True, changed_at=seen, page_id=page)
+    study_record.mark(task_id, studied=False)
+    cancelled = get_job(task_id)["metadata"]["studied_changed_at"]
+    assert sp._at_millis(cancelled) == sp._at_millis(seen) + 1
+
+    study_record.mark(task_id, studied=True)
+    marked = get_job(task_id)["metadata"]["studied_changed_at"]
+    assert sp._at_millis(marked) == sp._at_millis(cancelled) + 1
+    opened, sent = _site({page: {"id": page, "studied": False, "studiedAt": cancelled}})
+    monkeypatch.setattr(sp.urllib.request, "urlopen", opened)
+    sp.check()
+    assert sent == [{"id": page, "studied": True, "at": sp._at_millis(marked)}]
