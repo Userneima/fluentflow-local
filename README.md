@@ -47,7 +47,7 @@ agent 会先确认适用范围，再修改你的个人写法；只影响之后�
 ## 能在什么机器上跑
 
 - **macOS**：Apple 芯片（M 系列）转录走 GPU 加速。Intel Mac 也能装，转录走 CPU，会慢不少。
-  不需要先装别的东西，FFmpeg、Node.js 和 Python 由安装脚本装进 FluentFlow 自己的数据文件夹。
+  不需要先装别的东西，FFmpeg、Node.js 和 Python 由安装脚本装进 FluentFlow 自己的数据文件夹。FFmpeg 或 ffprobe 压缩包不完整时会自动尝试备用源。
 - **Windows 10 / 11**：有 NVIDIA 显卡时走 GPU，没有就走 CPU。一条命令安装（`install.ps1`）把整个产品
   （代码、Python 环境、数据、FFmpeg、转录模型）放进你选的盘上的一个 `FluentFlow` 文件夹，默认推荐 C 盘以外
   剩余空间最大的盘；缺 Python 时给当前用户装一个（装在 C 盘，和普通装 Python 一样）。

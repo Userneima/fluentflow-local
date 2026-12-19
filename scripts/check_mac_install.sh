@@ -107,6 +107,16 @@ for tool in claude codex opencode node; do
 	found="$(command -v "$tool" 2>/dev/null || true)"
 	[[ -n "$found" ]] && ln -s "$found" "${SANDBOX}/bin/${tool}"
 done
+# A released installer cannot be patched when its FFmpeg host is down.
+# Opt in to the existing-tools path without exposing the rest of PATH.
+if [[ "${FLUENTFLOW_CHECK_SYSTEM_FFMPEG:-0}" == 1 ]]; then
+	for tool in ffmpeg ffprobe; do
+		found="$(command -v "$tool")" || { echo "找不到 $tool" >&2; exit 1; }
+		"$found" -version >/dev/null
+		ln -s "$found" "${SANDBOX}/bin/${tool}"
+	done
+	echo "本轮使用本机 FFmpeg 和 ffprobe，不验证其下载。"
+fi
 SANDBOX_PATH="${SANDBOX}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 echo "沙箱：${SANDBOX}，端口 ${PORT}"
@@ -235,6 +245,8 @@ started=$SECONDS
 code=0; run_install install "${SANDBOX}/release-from" || code=$?
 echo "  用时 $((SECONDS - started)) 秒，退出码 ${code}"
 check "安装成功" "$code"
+# No installed version to update or roll back. Preserve the failing sandbox.
+[[ "$code" -eq 0 ]] || exit "$code"
 check "服务在 ${PORT} 上回答，版本 ${FROM_V}" "$(ok test "$(health_version)" == "$FROM_V")"
 TOKEN_BEFORE="$(token)"
 check ".env 里有访问令牌" "$(ok test -n "$TOKEN_BEFORE")"

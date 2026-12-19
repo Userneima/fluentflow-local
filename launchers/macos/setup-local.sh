@@ -108,13 +108,13 @@ else
 		got=0
 		for channel in release snapshot; do
 			if download "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${ARCH_FFMPEG}/${channel}/${tool}.zip" \
-				"${TOOLS_DIR}/${tool}.zip"; then
+				"${TOOLS_DIR}/${tool}.zip" && unzip -tq "${TOOLS_DIR}/${tool}.zip" "$tool" >/dev/null; then
 				got=1
 				break
 			fi
 		done
-		[[ "$got" -eq 1 ]] || fail "${tool} 下载失败，请检查网络后重新运行本脚本。"
-		unzip -oq "${TOOLS_DIR}/${tool}.zip" -d "$TOOLS_BIN" || fail "${tool} 解压失败。"
+		[[ "$got" -eq 1 ]] || fail "${tool} 下载失败或压缩包不完整，请检查网络后重新运行本脚本。"
+		unzip -oq "${TOOLS_DIR}/${tool}.zip" "$tool" -d "$TOOLS_BIN" || fail "${tool} 解压失败。"
 		rm -f "${TOOLS_DIR}/${tool}.zip"
 		chmod +x "${TOOLS_BIN}/${tool}"
 		"${TOOLS_BIN}/${tool}" -version >/dev/null 2>&1 || fail "下载的 ${tool} 运行不了。"

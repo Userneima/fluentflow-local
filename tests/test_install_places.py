@@ -1572,3 +1572,31 @@ try {{
 
     assert codes.count(0) == 1, codes
     assert (tmp_path / "FluentFlow.fluentflow-updating").is_file()
+
+
+@mac_only
+def test_setup_retries_a_truncated_ffmpeg_archive_on_the_other_channel(tmp_path):
+    import zipfile
+
+    app = _setup_code(tmp_path / "app", "FLUENTFLOW_DATA_DIR=data")
+    archive = tmp_path / "tool.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("ffmpeg", "#!/bin/bash\nexit 0\n")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    curl = fake / "curl"
+    curl.write_text('''#!/bin/bash
+while [[ "$1" != -o && $# -gt 0 ]]; do shift; done
+case "$3" in
+    */release/ffmpeg.zip) head -c 12 "$ARCHIVE" > "$2" ;;
+    */snapshot/ffmpeg.zip) cp "$ARCHIVE" "$2" ;;
+    *) exit 7 ;;
+esac
+''')
+    curl.chmod(0o755)
+    env = _sandbox_env(tmp_path)
+    env.update(PATH=f"{fake}:{env['PATH']}", ARCHIVE=str(archive))
+    run = subprocess.run(["bash", "launchers/macos/setup-local.sh", "--skip-desktop", "--skip-model"],
+                         cwd=app, env=env, capture_output=True, text=True, timeout=30)
+    assert (app / "data/bin/ffmpeg").is_file(), run.stderr
+    assert "ffprobe 下载失败" in run.stderr
