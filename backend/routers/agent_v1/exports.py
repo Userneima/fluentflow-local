@@ -196,4 +196,4 @@ async def export_agent_task(
         feishu_doc_url=export_record["url"],
         metadata=event_metadata(route=route, target=target, doc_title=resolved_title),
     )
-    return {"ok": True, "task_id": task_id, "export": export_record, "task": _task_brief(updated)}
+    return {"ok": True, "task_id": task_id, "export": export_record, "task": await asyncio.to_thread(_task_brief, updated)}

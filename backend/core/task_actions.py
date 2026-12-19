@@ -532,7 +532,8 @@ async def resume_task(task_id: str, client_id: Optional[str]) -> dict[str, Any]:
     failed, or cut off), in its place in the queue. The steps it already did
     are not done again; a cut whose decision was kept is only rendered again."""
     job = _job(task_id, client_id, "任务不存在")
-    current = task_activity.activity(job)
+    steps = (await task_steps.steps_of_off_loop([task_id])).get(task_id, [])
+    current = task_activity.activity(job, steps)
     if current.busy:
         raise Refused(f"这个任务{current.label or '还在处理'}，等它停下或做完再接着做。", "busy")
     if JOB_EVENTS.is_running(task_id):
@@ -541,7 +542,6 @@ async def resume_task(task_id: str, client_id: Optional[str]) -> dict[str, Any]:
         raise Refused("这个任务刚停下，还占着排队的位置，等前面那条做完再接着做。", "still_stopping")
     if task_id in debreath_job.running_task_ids() or visual_note_job.is_claimed(task_id):
         raise Refused("上次停下的那一步还在收尾，过几秒再接着做。", "still_stopping")
-    steps = (await task_steps.steps_of_off_loop([task_id])).get(task_id, [])
     if not steps:
         raise Refused("这个任务是在记录步骤之前处理的，没法从中断处接着做；可以重新提交这个文件。", "no_steps")
     start_at = task_activity.resume_point(task_id, steps)

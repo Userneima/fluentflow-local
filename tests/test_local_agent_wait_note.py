@@ -304,3 +304,31 @@ def test_a_note_left_half_written_is_handed_on_before_alignment(jobs_db, monkeyp
     assert waited["next"] == "hand on 4, 5"
     task = client.get("/agent/v1/tasks/t-half", headers=_HEADERS).json()["task"]
     assert task["note_draft"]["remaining_parts"] == [4, 5]
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_wait_leaves_the_event_loop_free_during_step_reads(jobs_db, monkeypatch, finished):
+    """Even a slow step lookup must let the loop run other work before it returns."""
+    import asyncio
+
+    task_id = "t-slow-steps"
+    (_note_written if finished else _note_being_written)(jobs_db, task_id)
+    read_steps = task_steps.steps_of
+    reads = []
+    with _client() as client:
+        async def current_loop():
+            return asyncio.get_running_loop()
+
+        loop = client.portal.call(current_loop)
+
+        def slow_read(*args, **kwargs):
+            tick = threading.Event()
+            loop.call_soon_threadsafe(tick.set)
+            assert tick.wait(2), "step lookup blocked the server event loop"
+            reads.append(True)
+            return read_steps(*args, **kwargs)
+
+        monkeypatch.setattr(task_steps, "steps_of", slow_read)
+        answer = _wait(client, task_id, timeout_seconds=0)
+        assert answer["done"] is finished
+        assert reads

@@ -235,7 +235,7 @@ async def create_agent_task(
             "task_id": task_id_value,
             "status": "completed",
             "package_url": f"/agent/v1/tasks/{task_id_value}/package",
-            "task": _task_brief(job),
+            "task": await asyncio.to_thread(_task_brief, job),
         }
 
     # Name this edition in the refusal. An input list alone leaves the caller unable
@@ -453,7 +453,7 @@ async def wait_agent_task(
     )
     deadline = time.monotonic() + timeout_seconds
     while True:
-        job = _job_for_request(request, task_id)
+        job = await asyncio.to_thread(_job_for_request, request, task_id)
         if agent_cut.is_waiting(job.get("result")):
             # FluentFlow is waiting for the caller: waiting on it back would
             # hold both until the time limit gives the judgement away.
@@ -472,38 +472,48 @@ async def wait_agent_task(
                 "agent_note": {"status": "ready", "next": AGENT_NOTE_NEXT},
                 "package_url": f"/agent/v1/tasks/{task_id}/package",
             }
-        if _task_done(job):
-            brief = _task_brief(job)
-            answer = {
-                "ok": True,
-                "done": True,
-                "note_status": brief["note"]["status"],
-                "task": brief,
-                "page_url": _page_url(request, task_id),
-            }
-            # One step at a time, in the order they build on each other: a
-            # note left half written, the transcript corrections, the note,
-            # then its alignment.
-            result = job.get("result") if isinstance(job.get("result"), dict) else {}
-            if result.get("download_only"):
-                # Only the video was asked for: nothing is left to do.
-                answer["downloaded_file"] = result.get("downloaded_file")
-                return answer
-            draft = agent_note.unfinished_draft(task_id)
-            step = (
-                (draft or {}).get("next") or _correction_next(job)
-                or agent_note.write_next(result) or _alignment_next(job)
-            )
-            if step:
-                answer["next"] = step + common._short_next(job)
+        answer = await asyncio.to_thread(_wait_answer, request, task_id, job, deadline)
+        if answer is not None:
             return answer
-        if time.monotonic() >= deadline:
-            return {
-                "ok": True,
-                "done": False,
-                "note_pending": _note_pending(job),
-                "cut_running": _cut_running(job),
-                "task": _running_brief(job),
-                "package_url": f"/agent/v1/tasks/{task_id}/package",
-            }
         await asyncio.sleep(poll_interval)
+
+
+def _wait_answer(
+    request: Request, task_id: str, job: dict[str, Any], deadline: float
+) -> dict[str, Any] | None:
+    """Read steps and build one response off the loop. No worker is held between polls."""
+    if _task_done(job):
+        brief = _task_brief(job)
+        answer = {
+            "ok": True,
+            "done": True,
+            "note_status": brief["note"]["status"],
+            "task": brief,
+            "page_url": _page_url(request, task_id),
+        }
+        # One step at a time, in the order they build on each other: a
+        # note left half written, the transcript corrections, the note,
+        # then its alignment.
+        result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        if result.get("download_only"):
+            # Only the video was asked for: nothing is left to do.
+            answer["downloaded_file"] = result.get("downloaded_file")
+            return answer
+        draft = agent_note.unfinished_draft(task_id)
+        step = (
+            (draft or {}).get("next") or _correction_next(job)
+            or agent_note.write_next(result) or _alignment_next(job)
+        )
+        if step:
+            answer["next"] = step + common._short_next(job)
+        return answer
+    if time.monotonic() >= deadline:
+        return {
+            "ok": True,
+            "done": False,
+            "note_pending": _note_pending(job),
+            "cut_running": _cut_running(job),
+            "task": _running_brief(job),
+            "package_url": f"/agent/v1/tasks/{task_id}/package",
+        }
+    return None

@@ -571,11 +571,22 @@ def test_nothing_to_stop_and_nothing_to_carry_on_are_said_plainly(task_id):
     assert resume.value.code == "nothing_to_resume"
 
 
-def test_a_task_from_before_steps_were_recorded_points_to_retry(task_id):
+def test_a_task_from_before_steps_were_recorded_points_to_retry(task_id, monkeypatch):
+    read = task_steps.steps_of
+    snapshots = []
+
+    def read_once_off_loop(ids):
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        snapshots.append(list(ids))
+        return read(snapshots[-1])
+
+    monkeypatch.setattr(task_steps, "steps_of", read_once_off_loop)
     job_store.upsert_job(task_id=task_id, status="failed", result={})
     with pytest.raises(task_actions.Refused) as refused:
         asyncio.run(task_actions.resume_task(task_id, None))
     assert refused.value.code == "no_steps"
+    assert snapshots == [[task_id]]
 
 
 def test_the_detail_timeline_is_the_tasks_steps(task_id):

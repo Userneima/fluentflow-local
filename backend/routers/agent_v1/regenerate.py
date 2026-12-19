@@ -107,7 +107,7 @@ async def regenerate_agent_task_note(
                 "previous_note_restorable": True,
                 "visual_note": accepted,
                 "package_url": f"/agent/v1/tasks/{task_id}/package",
-                "task": _task_brief(_job_for_request(request, task_id)),
+                "task": await asyncio.to_thread(lambda: _task_brief(_job_for_request(request, task_id))),
             }
         frame_note_unavailable = str(described.get("reason") or "") or None
 
@@ -267,5 +267,5 @@ async def regenerate_agent_task_note(
         "model": kwargs.get("model"),
         "previous_note_restorable": previous_note_restorable,
         **({"frame_note_unavailable_reason": frame_note_unavailable} if frame_note_unavailable else {}),
-        "task": _task_brief(updated),
+        "task": await asyncio.to_thread(_task_brief, updated),
     }

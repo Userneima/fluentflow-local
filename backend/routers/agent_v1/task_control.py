@@ -3,6 +3,7 @@ report, diagnosis, retry, the cut report's answers, cancel, stop and resume."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
@@ -111,7 +112,7 @@ async def retry_agent_task(request: Request, task_id: str) -> dict[str, Any]:
         "task_id": next_task_id,
         "status": job.get("status") or "queued",
         "package_url": f"/agent/v1/tasks/{next_task_id}/package",
-        "task": _task_brief(job),
+        "task": await asyncio.to_thread(_task_brief, job),
     }
 
 
