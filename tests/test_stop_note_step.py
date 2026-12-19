@@ -40,6 +40,7 @@ class SlowFirstPart:
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.release = threading.Event()
+        self.unblocked = threading.Event()
         self.first_out = threading.Event()
 
     def ask(self, what: str) -> str:
@@ -48,6 +49,7 @@ class SlowFirstPart:
             if len(self.sent) == 1:
                 self.first_out.set()
                 self.release.wait(30)
+                self.unblocked.set()
             return NOTE
 
         return model_answers.remembered(model_answers.request_key("stop-test", what), send)
@@ -83,11 +85,10 @@ def test_stopping_mid_first_part_writes_and_checks_no_later_part(job_store, tmp_
         note = threading.Thread(target=model_usage.carry(run), daemon=True)
         note.start()
         assert model.first_out.wait(5)
-        stopped_at = time.monotonic()
         task_stop.request(TASK)
         note.join(5)
         assert not note.is_alive()
-        assert time.monotonic() - stopped_at < 1.5, "the request in flight is not waited for"
+        assert not model.unblocked.is_set(), "the request in flight is not waited for"
     finally:
         model.release.set()
         task_stop.begin(TASK)
@@ -135,12 +136,11 @@ def test_a_stopped_note_ends_at_once_and_carrying_on_asks_only_what_was_not_answ
     async def scenario():
         await task_actions._carry_on(store.get_job(task_id), task_steps.FETCH, route="/test")
         assert await _until(lambda: model.first_out.is_set())
-        stopped_at = time.monotonic()
         answer = await task_actions.stop_step(task_id, None)
         assert answer["stopped_step"]["step"] == task_steps.NOTE
         assert await _until(lambda: _ended(task_id) and not task_actions.JOB_EVENTS.is_running(task_id)
-                            and not vn.is_claimed(task_id), tries=100)
-        assert time.monotonic() - stopped_at < 1.5, "the note's request in flight is not waited for"
+                            and not vn.is_claimed(task_id))
+        assert not model.unblocked.is_set(), "the note's request in flight is not waited for"
 
         activity = task_activity.activity(store.get_job(task_id))
         assert not activity.busy and activity.label == "已停下"
@@ -205,6 +205,7 @@ class HeldTextModel:
         self.hold = hold
         self.sent: list[tuple[float, str]] = []
         self.release = threading.Event()
+        self.unblocked = threading.Event()
         self.held = threading.Event()
 
     def create(self, client, model, *, may_replace=True, on_text=None, **kwargs):
@@ -213,9 +214,16 @@ class HeldTextModel:
         part = model_usage.current().item or ""
         self.sent.append((time.monotonic(), part))
         if not self.held.is_set() and self.hold(system, part):
+            self.request_thread = threading.current_thread()
             self.held.set()
             self.release.wait(30)
+            self.unblocked.set()
         return fake_model.openai_response(fake_model.reply_to_messages(messages)), model
+
+    def finish_request(self):
+        self.release.set()
+        self.request_thread.join(10)
+        assert not self.request_thread.is_alive(), "the released model request did not finish"
 
     def sent_after(self, moment: float) -> list[str]:
         return [part for at, part in self.sent if at > moment]
@@ -291,11 +299,10 @@ def test_stopping_while_the_cut_is_judged_ends_the_cut(tmp_path, monkeypatch):
         cut = threading.Thread(target=model_usage.carry(run), daemon=True)
         cut.start()
         assert model.first_out.wait(10)
-        stopped_at = time.monotonic()
         task_stop.request(task_id)
         cut.join(5)
         assert not cut.is_alive()
-        assert time.monotonic() - stopped_at < 1.5, "the judge's request in flight is not waited for"
+        assert not model.unblocked.is_set(), "the judge's request in flight is not waited for"
     finally:
         model.release.set()
         task_stop.begin(task_id)
@@ -338,9 +345,8 @@ def test_a_text_models_note_stops_between_chapters_and_in_its_check(text_model, 
         task_stop.request(task_id)
         note.join(5)
         assert not note.is_alive()
-        assert time.monotonic() - stopped_at < 1.5, "the request in flight is not waited for"
-        model.release.set()
-        time.sleep(0.5)
+        assert not model.unblocked.is_set(), "the request in flight is not waited for"
+        model.finish_request()
         assert model.sent_after(stopped_at) == [], "nothing is asked after the stop"
     finally:
         model.release.set()
@@ -456,10 +462,9 @@ def test_a_transcript_file_stopped_at_its_first_note_reads_stopped_and_carries_o
         stopped_at = time.monotonic()
         await task_actions.stop_step(task_id, None)
         assert await _subtitle_until(lambda: _subtitle_ended(task_id)
-                                     and not task_actions.JOB_EVENTS.is_running(task_id), tries=100)
-        assert time.monotonic() - stopped_at < 1.5, "the note's request in flight is not waited for"
-        model.release.set()
-        await asyncio.sleep(0.5)
+                                     and not task_actions.JOB_EVENTS.is_running(task_id))
+        assert not model.unblocked.is_set(), "the note's request in flight is not waited for"
+        await asyncio.to_thread(model.finish_request)
         assert model.sent_after(stopped_at) == [], "nothing is asked after the stop"
 
         job = store.get_job(task_id)
@@ -601,9 +606,8 @@ def test_the_pipelines_note_stops_picking_its_pictures(text_model, monkeypatch, 
         task_stop.request(task_id)
         pipeline.join(5)
         assert not pipeline.is_alive()
-        assert time.monotonic() - stopped_at < 1.5, "the request in flight is not waited for"
-        model.release.set()
-        time.sleep(0.5)
+        assert not model.unblocked.is_set(), "the request in flight is not waited for"
+        model.finish_request()
         assert model.sent_after(stopped_at) == [], "pictures are still asked for after the stop"
         # The note's text was written before the pictures were picked, so the
         # stopped run still records it as written (Codex review of aedb5de4).
@@ -762,9 +766,9 @@ def test_link_captions_stopped_at_their_first_note_keep_the_users_transcript_edi
         assert await _subtitle_until(model.held.is_set)
         await task_actions.stop_step(task_id, None)
         assert await _subtitle_until(lambda: _subtitle_ended(task_id)
-                                     and not task_actions.JOB_EVENTS.is_running(task_id), tries=100)
-        model.release.set()
-        await asyncio.sleep(0.3)
+                                     and not task_actions.JOB_EVENTS.is_running(task_id))
+        assert not model.unblocked.is_set()
+        await asyncio.to_thread(model.finish_request)
         statuses = _subtitle_statuses(task_id)
         assert statuses[task_steps.FETCH] == task_steps.DONE
         assert statuses[task_steps.NOTE] == task_steps.STOPPED

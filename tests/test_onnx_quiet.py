@@ -45,3 +45,30 @@ def test_the_service_turns_it_off_at_startup():
         and isinstance(node.value.func, ast.Attribute)
     ]
     assert any(f.attr == "quiet" and getattr(f.value, "id", "") == "onnx_quiet" for f in calls)
+
+
+def test_first_import_with_voice_detection_leaves_no_telemetry_store(tmp_path):
+    """A fresh interpreter exercises native initialization, unlike a second
+    import in pytest where the library has already been loaded by conftest."""
+    import os
+    import subprocess
+    import sys
+
+    if sys.platform != "darwin":
+        pytest.skip("macOS telemetry storage path")
+    pytest.importorskip("onnxruntime")
+    env = {**os.environ, "HOME": str(tmp_path)}
+    env.pop("ORT_DISABLE_TELEMETRY", None)
+    probe = """
+import os
+import sys
+from backend.core import onnx_quiet
+assert 'onnxruntime' not in sys.modules
+assert onnx_quiet.quiet()
+assert os.environ['ORT_DISABLE_TELEMETRY'] == '1'
+import numpy as np
+from faster_whisper.vad import get_speech_timestamps
+assert get_speech_timestamps(np.zeros(16000, dtype=np.float32)) == []
+"""
+    subprocess.run([sys.executable, "-c", probe], env=env, check=True, timeout=30)
+    assert not (tmp_path / "Library/Application Support/Microsoft/DeveloperTools/.onnxruntime").exists()

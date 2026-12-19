@@ -8,6 +8,7 @@ exists and that no other file judges whether a task is still busy.
 
 - Updating a Claude Code or Codex registration in place when only its port changes: `scripts/update_mcp_port.py`
 - Which OpenCode registration belongs to this installation and how JSONC comments survive edits: `scripts/opencode_mcp_config.py`
+- Disabling ONNX Runtime reporting before its native module loads: `backend/core/onnx_quiet.py`
 - Whether a task is still working, on what, and whether it is finished: `backend/core/task_activity.py`
 - YouTube login read failures and verification: `backend/core/video_source.py`; whether and where to open a verification video: `backend/core/youtube_verification.py`
 - The steps a task records after it is queued, and how long each took (`timings`, the queue and the agent's own note included): `backend/core/task_steps.py`; a step's write or read from the event loop is the `*_off_loop` call there, never the sync one

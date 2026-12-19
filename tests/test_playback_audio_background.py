@@ -90,15 +90,17 @@ def test_stop_ends_a_running_encode(tmp_path):
 @needs_ffmpeg
 def test_the_silence_check_reads_a_video_without_its_picture(tmp_path, monkeypatch):
     seen: list[list[str]] = []
-    real_run = subprocess.run
+    source = _tone(tmp_path / "tone.wav", 2)
+    real_run = audio_handler.ffmpeg_cmd.run
 
     def run(args, **kwargs):
-        seen.append(list(args))
+        if "volumedetect" in args and str(source.resolve()) in args:
+            seen.append(list(args))
         return real_run(args, **kwargs)
 
-    monkeypatch.setattr(audio_handler.subprocess, "run", run)
-    audio_handler.require_audible_audio(_tone(tmp_path / "tone.wav", 2))
-    assert "-vn" in seen[-1]
+    monkeypatch.setattr(audio_handler.ffmpeg_cmd, "run", run)
+    audio_handler.require_audible_audio(source)
+    assert seen and all("-vn" in command for command in seen)
 
 
 @needs_ffmpeg

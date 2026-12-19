@@ -396,26 +396,33 @@ def test_filling_the_output_folder_does_not_hold_the_queue(client, pipeline, fol
 
     started_filling = threading.Event()
     stop_filling = threading.Event()
-    synced: dict[str, float] = {}
-    filling: dict[str, str] = {}
+    queued_ids_known = threading.Event()
+    first_finished = threading.Event()
+    first = None
 
     def slow_sync(task_id):
-        if task_id == filling.get("first"):
+        # A fast worker can start before the POST has returned the IDs.
+        assert queued_ids_known.wait(30), "the folder submission never returned"
+        if task_id == first:
             started_filling.set()
-            assert stop_filling.wait(30), "the first folder's fill was never let go"
-        synced[task_id] = time.monotonic()
+            try:
+                assert stop_filling.wait(60), "the first folder's fill was never let go"
+            finally:
+                first_finished.set()
 
     monkeypatch.setattr(output_folder, "sync", slow_sync)
-
-    queued = client.post("/queue/process-folder", json={"path": str(folder)}).json()["queued"]
-    first, second = (q["task_id"] for q in queued[:2])
-    filling["first"] = first
     try:
-        _wait_until_done(client, second)
+        queued = client.post("/queue/process-folder", json={"path": str(folder)}).json()["queued"]
+        first, second = (q["task_id"] for q in queued[:2])
+        queued_ids_known.set()
         assert started_filling.wait(30), "the first task's folder was never filled"
-        assert first not in synced, "the first folder's fill ended before the second task did"
+        assert _wait_until_done(client, second)["status"] == "completed"
+        assert not first_finished.is_set(), "the first folder's fill ended before the second task did"
     finally:
+        queued_ids_known.set()
         stop_filling.set()
+        if started_filling.is_set():
+            assert first_finished.wait(10), "the released fill did not finish"
 
 
 def test_a_folder_that_does_not_exist_is_refused_by_name(client, pipeline, tmp_path):

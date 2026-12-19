@@ -360,10 +360,12 @@ def test_a_numeric_address_through_a_loop_is_stopped(reached, monkeypatch):
     Windows the Proactor loop's ConnectEx skips ``socket.connect``: this
     makes the socket connect a no-op as ConnectEx does, and the loop's own
     connect must still stop it (2026-11-27)."""
-    monkeypatch.setattr(socket.socket, "connect", lambda *_a, **_k: None)  # as ConnectEx
-
     async def attempt():
-        await asyncio.open_connection("93.184.216.34", 80)
+        # The Windows loop needs a real socketpair to wake itself up. Replace
+        # connect only after the loop exists and restore it before teardown.
+        with monkeypatch.context() as patch:
+            patch.setattr(socket.socket, "connect", lambda *_a, **_k: None)
+            await asyncio.open_connection("93.184.216.34", 80)
 
     with pytest.raises(AssertionError, match="a real request was made"):
         asyncio.run(attempt())
