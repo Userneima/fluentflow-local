@@ -16,7 +16,7 @@ token), and on each note
 - same value → nothing.
 
 A local mark or unmark is also sent at once, off the marking thread; a failure
-there is only logged, and the next look tries again. Nothing here may break
+there queues that page for the next look. Nothing here may break
 marking a note studied: every failure is a line in the log, and the task keeps
 its mark.
 
@@ -57,6 +57,17 @@ _WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="study-page")
 # The `now` of the previous answer: only what the page wrote after it is read
 # again. In memory only; a restart reads everything once.
 _since: str | None = None
+# An unsuccessful POST leaves no change in the site's next delta. Keep just
+# the page identities, never an old mark. A restart already reads every note.
+_retry_lock = threading.Lock()
+_retries: dict[tuple[str, str], object] = {}
+
+
+def _retry(task_id: str, page_id: str) -> None:
+    with _retry_lock:
+        _retries[task_id, page_id] = object()
+
+
 # Warnings about one note's page, once per process run instead of every look.
 _warned: set[str] = set()
 
@@ -110,7 +121,22 @@ def _send(page_id: str, studied: bool, at: int) -> dict[str, Any]:
     )
     with urllib.request.urlopen(request, timeout=30) as answer:
         body = json.loads(answer.read())
-    return body if isinstance(body, dict) else {}
+    if not isinstance(body, dict) or body.get("ok") is not True:
+        raise ValueError("study change not confirmed")
+    if body.get("stale") and (not isinstance(body.get("studied"), bool) or not _moment(body.get("studiedAt"))):
+        raise ValueError("missing study state in conflict response")
+    return body
+
+
+def _send_or_retry(task_id: str, page_id: str, studied: bool, at: int) -> dict[str, Any]:
+    try:
+        return _send(page_id, studied, at)
+    except Exception as exc:  # noqa: BLE001 - a failed send never undoes a local mark
+        # A deleted page cannot accept a change. A new publish will appear in the delta.
+        if not isinstance(exc, urllib.error.HTTPError) or exc.code != 404:
+            _retry(task_id, page_id)
+        _warn_once(f"{task_id}:push", "could not send 学完了 of %s to the review page: %s", task_id, exc)
+        return {}
 
 
 def _mark_of(stored: str) -> dict[str, Any] | None:
@@ -145,6 +171,8 @@ def check() -> list[str]:
 
     if not enabled():
         return []
+    with _retry_lock:
+        pending = _retries.copy()
     try:
         notes, skipped, now = _site_notes(_since)
     except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError) as exc:
@@ -153,25 +181,24 @@ def check() -> list[str]:
     if skipped:
         # Read them again next time rather than step past them.
         logger.warning("the review page could not read %s notes this time; they are checked again later", skipped)
-    elif now:
-        _since = now
+    complete = not skipped
 
     changed: list[str] = []
     for task_id, page_id, stored, changed_at in job_store.list_review_pages():
         try:
             note = notes.get(page_id)
-            if note is None:
+            if note is None and (not _since or skipped or (task_id, page_id) not in pending):
                 continue
-            site_value = bool(note.get("studied"))
-            site_at = str(note.get("studiedAt") or "")
             mark = _mark_of(stored)
             local_value = mark is not None
             # A mark made before this kept its own time; that is when it changed.
             local_at = changed_at or str((mark or {}).get("at") or "")
-            if site_value == local_value:
+            site_at = str((note or {}).get("studiedAt") or "")
+            if note is not None and bool(note.get("studied")) == local_value:
                 continue
-            if local_at and study_record.later(local_at, site_at):
-                body = _send(page_id, local_value, _at_millis(local_at))
+            # On a quiet page the POST itself checks for a newer phone mark.
+            if local_at and (note is None or study_record.later(local_at, site_at)):
+                body = _send_or_retry(task_id, page_id, local_value, _at_millis(local_at))
                 if body.get("stale") and _adopt(task_id, page_id, body):
                     changed.append(task_id)
             elif site_at:
@@ -179,12 +206,21 @@ def check() -> list[str]:
                 # page's value is the one that stands. mark re-reads the task
                 # under its own lock, so a change made here after this look was
                 # taken still wins if it is later.
-                applied = study_record.mark(task_id, studied=site_value, verdict=None,
+                applied = study_record.mark(task_id, studied=bool(note.get("studied")), verdict=None,
                                             changed_at=site_at, page_id=page_id)
                 if not applied.get("unchanged"):
                     changed.append(task_id)
         except Exception as exc:  # noqa: BLE001 - one note must not stop the rest
+            complete = False
             _warn_once(f"{task_id}:check", "could not sync 学完了 of %s with the review page: %s", task_id, exc)
+    if complete:
+        if now:
+            _since = now
+        with _retry_lock:
+            for key, attempt in pending.items():
+                # A push that failed during this check still needs its turn.
+                if _retries.get(key) is attempt:
+                    del _retries[key]
     return changed
 
 
@@ -199,6 +235,7 @@ def _adopt(task_id: str, page_id: str, body: dict[str, Any]) -> bool:
                                     changed_at=studied_at, page_id=page_id)
         return not applied.get("unchanged")
     except Exception as exc:  # noqa: BLE001 - the next look tries again
+        _retry(task_id, page_id)
         _warn_once(f"{task_id}:adopt", "could not take the page's 学完了 of %s: %s", task_id, exc)
         return False
 
@@ -222,11 +259,7 @@ def push(task_id: str) -> bool:
     changed_at = str(metadata.get(study_record.STUDIED_CHANGED_KEY) or (mark or {}).get("at") or "")
     if not changed_at:
         return False
-    try:
-        body = _send(page_id, studied, _at_millis(changed_at))
-    except Exception as exc:  # noqa: BLE001 - the mark stands; the next look retries
-        _warn_once(f"{task_id}:push", "could not send 学完了 of %s to the review page: %s", task_id, exc)
-        return False
+    body = _send_or_retry(task_id, page_id, studied, _at_millis(changed_at))
     if body.get("stale"):
         _adopt(task_id, page_id, body)
         return False

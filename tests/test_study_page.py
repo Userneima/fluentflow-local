@@ -40,6 +40,7 @@ def skill_dir(monkeypatch, tmp_path):
     monkeypatch.setenv("FLUENTFLOW_REVIEW_TOKEN", "token")
     monkeypatch.setattr(sp.test_copy, "enabled", lambda: False)
     monkeypatch.setattr(sp, "_since", None)
+    monkeypatch.setattr(sp, "_retries", {})
     monkeypatch.setattr(sp, "_warned", set())
 
 
@@ -106,7 +107,9 @@ def _storing_site(notes: dict[str, dict], failures: int = 0, now: str = NOW):
 
     def fake_open(request, timeout=30):
         if request.get_method() == "GET":
-            return Answer({"notes": list(notes.values()), "skipped": 0, "now": now})
+            # No writes since the previous check means an empty delta.
+            rows = [] if "since=" in request.full_url else list(notes.values())
+            return Answer({"notes": rows, "skipped": 0, "now": now})
         body = json.loads(request.data)
         sent.append(dict(body))
         if state["fail"]:
@@ -250,6 +253,55 @@ def test_a_failed_push_is_sent_again_on_the_next_look(monkeypatch):
     assert len(sent) == 2
     assert sp.check() == []
     assert len(sent) == 2
+
+
+@pytest.mark.parametrize("during_check", [False, True])
+def test_a_failed_local_push_reaches_a_quiet_page_even_after_a_delta_read(monkeypatch, during_check):
+    task_id, page = _task(studied=LOCAL, changed=LOCAL)
+    opened, notes, sent = _storing_site({page: {"id": page, "studied": False, "studiedAt": SITE}}, failures=1)
+    reads = []
+    sp._since = NOW
+
+    def request_site(request, timeout=30):
+        if request.get_method() == "GET":
+            reads.append(request.full_url)
+            if during_check and len(reads) == 1:
+                assert not sp.push(task_id)
+        return opened(request, timeout)
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", request_site)
+    if during_check:
+        sp.check()
+    else:
+        assert not sp.push(task_id)
+    assert not notes[page]["studied"]
+    sp.check()
+    assert notes[page]["studied"]
+    sp.check()
+    assert all("since=" in url for url in reads)
+    assert len(sent) == 2
+
+
+def test_retries_use_the_current_mark_and_stop_when_the_page_is_gone(monkeypatch):
+    task_id, page = _task(studied=LOCAL, changed=LOCAL)
+    sp._since = NOW
+    sent = []
+
+    def request_site(request, timeout=30):
+        if request.get_method() == "GET":
+            return Answer({"notes": [], "skipped": 0, "now": NOW})
+        sent.append(json.loads(request.data))
+        if len(sent) == 1:
+            return Answer({"ok": False})
+        raise urllib.error.HTTPError(request.full_url, 404, "gone", {}, None)
+
+    monkeypatch.setattr(sp.urllib.request, "urlopen", request_site)
+    monkeypatch.setattr(sp, "schedule_push", lambda task_id: None)
+    assert not sp.push(task_id)
+    study_record.mark(task_id, studied=False)
+    sp.check()
+    sp.check()
+    assert [(body["id"], body["studied"]) for body in sent] == [(page, True), (page, False)]
 
 
 def test_a_note_the_page_could_not_read_is_left_alone(monkeypatch, caplog):
