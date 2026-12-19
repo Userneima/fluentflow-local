@@ -29,7 +29,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.core import job_store
+from backend.core import job_store, task_steps
 from backend.routers import local_jobs
 
 _GUARD_PATH = Path(__file__).resolve().parents[1] / "launchers" / "macos" / "count_active_jobs.py"
@@ -40,6 +40,7 @@ _spec.loader.exec_module(guard)
 # One task in each state a finished or unfinished task can be in, and whether
 # it is still working.
 _STATES = {
+    "step-only": ("completed", "completed", {}, True),
     "idle-done": ("completed", "completed", {}, False),
     "idle-failed": ("failed", "failed", {}, False),
     "transcribing": ("processing", None, {}, True),
@@ -57,6 +58,7 @@ def jobs_app(monkeypatch, tmp_path):
     monkeypatch.setattr(local_jobs, "local_client_scope", lambda _request: None)
     for name in ("list_job_states", "list_job_summaries", "list_jobs", "get_job"):
         monkeypatch.setattr(local_jobs, name, functools.partial(getattr(job_store, name), db_path=db))
+    monkeypatch.setattr(job_store, "list_task_steps", functools.partial(job_store.list_task_steps, db_path=db))
     app = FastAPI()
     app.include_router(local_jobs.router)
     return app, db
@@ -78,10 +80,17 @@ def _add(db, task_id, status, summary_status, extra, segments=20):
     )
 
 
+def _start_cut(db, task_id):
+    job_store.write_task_steps(
+        task_id, [(task_steps.CUT, task_steps.ORDER.index(task_steps.CUT))], task_steps.RUNNING, db_path=db,
+    )
+
+
 def test_the_light_list_carries_activity_and_no_result(jobs_app):
     app, db = jobs_app
     for task_id, (status, summary_status, extra, _busy) in _STATES.items():
         _add(db, task_id, status, summary_status, extra)
+    _start_cut(db, "step-only")
     client = TestClient(app)
 
     light = {job["task_id"]: job for job in client.get("/jobs?view=activity").json()["jobs"]}
@@ -128,11 +137,13 @@ def test_the_restart_guard_answers_within_its_wait_on_300_tasks(jobs_app):
         asked.append(str(request.url.query))
         return await call_next(request)
 
-    # 300 tasks with sizeable results, two of them still working.
+    # Two visibly active tasks and a completed task with a running cut step.
     for index in range(298):
         _add(db, f"done-{index}", "completed", "completed", {}, segments=200)
     _add(db, "transcribing", "processing", None, {})
     _add(db, "note-pending", "completed", "pending", {"summary_status": "pending"})
+
+    _start_cut(db, "done-0")
 
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -149,7 +160,7 @@ def test_the_restart_guard_answers_within_its_wait_on_300_tasks(jobs_app):
         server.should_exit = True
         thread.join(timeout=10)
 
-    assert count == 2
+    assert count == 3
     assert asked and all(query == "view=activity&limit=100" for query in asked)
     # Both scopes are asked; each answer is a fraction of the guard's wait.
     assert took < guard.TIMEOUT_SECONDS / 2
