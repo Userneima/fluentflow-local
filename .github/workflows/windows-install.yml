@@ -1,0 +1,140 @@
+name: Windows install and recovery
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    env:
+      PYTHONUTF8: "1"
+      FLUENTFLOW_OPEN_PAGE: "0"
+      FLUENTFLOW_INSTALL_DIR: D:\FluentFlow
+      FLUENTFLOW_INSTALL_SOURCE: C:\ff-package
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build a disposable release from this revision
+        run: |
+          if (-not (Test-Path D:\) -or (Test-Path D:\FluentFlow) -or (Test-Path C:\ff-package)) {
+            throw "Expected a clean Windows runner with a D drive"
+          }
+          git archive --format=zip -o "$env:RUNNER_TEMP\source.zip" HEAD
+          if ($LASTEXITCODE) { throw "git archive failed" }
+          Expand-Archive "$env:RUNNER_TEMP\source.zip" C:\ff-package
+          npm ci
+          if ($LASTEXITCODE) { throw "npm ci failed" }
+          npm run build:frontend
+          if ($LASTEXITCODE) { throw "frontend build failed" }
+          Copy-Item frontend\dist-local C:\ff-package\frontend\dist-local -Recurse
+          Copy-Item VERSION C:\ff-package\frontend\dist-local\.release-version
+          npm install -g @anthropic-ai/claude-code @openai/codex
+          if ($LASTEXITCODE) { throw "CLI install failed" }
+      - name: Install and verify the page, model path, data path and MCP
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\ff-package\install.ps1 -SkipModel
+          if ($LASTEXITCODE) { throw "install failed" }
+          $app = 'D:\FluentFlow\app'
+          . "$app\launchers\windows\fluentflow-env.ps1"
+          foreach ($name in 'HF_HOME','FLUENTFLOW_DATA_DIR') {
+            $place = Resolve-FluentFlowPlace $app (Get-FluentFlowEnvFileValue $app $name)
+            $folder = if ($name -eq 'HF_HOME') { 'models' } else { 'data' }
+            if (-not $place.Sure -or $place.Path -ne "D:\FluentFlow\$folder") { throw "Wrong $name" }
+          }
+          if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/).StatusCode -ne 200) { throw "homepage failed" }
+          & "$app\.venv\Scripts\python.exe" "$app\scripts\check_mcp_server.py" --backend-e2e
+          if ($LASTEXITCODE) { throw "MCP failed" }
+          foreach ($cli in 'claude','codex') {
+            & $cli mcp get fluentflow-local | Out-Null
+            if ($LASTEXITCODE) { throw "$cli registration missing" }
+          }
+      - name: Stop and repair a broken virtual environment
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File D:\FluentFlow\app\launchers\windows\stop-local.ps1 -Yes
+          if ($LASTEXITCODE) { throw "stop failed" }
+          if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { throw "still running" }
+          Remove-Item D:\FluentFlow\app\.venv\Lib\site-packages\uvicorn -Recurse -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File D:\FluentFlow\app\launchers\windows\FluentFlowLocal.ps1
+          if ($LASTEXITCODE) { throw "launcher failed" }
+          if ((Invoke-RestMethod http://127.0.0.1:8000/health).edition -ne 'local') { throw "repair failed" }
+      - name: Fail during setup, verify rollback, then update without losing data
+        run: |
+          $app = 'D:\FluentFlow\app'
+          $pkg = $env:FLUENTFLOW_INSTALL_SOURCE
+          $old = [version](Get-Content -Raw VERSION).Trim()
+          $next = '{0}.{1}.{2}' -f $old.Major,$old.Minor,($old.Build + 1)
+          foreach ($file in 'VERSION','frontend\dist-local\.release-version') {
+            [IO.File]::WriteAllText("$pkg\$file", $next)
+          }
+          $before = (Get-FileHash "$app\.env").Hash
+          $db = 'D:\FluentFlow\data\fluentflow_jobs.sqlite'
+          if (-not (Test-Path $db)) { throw "missing database" }
+          $created = (Get-Item $db).CreationTimeUtc
+          $setup = 'launchers\windows\setup-local.ps1'
+          Set-Content "$pkg\$setup" 'exit 42' -Encoding ASCII
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\install.ps1" -SkipModel
+          if (-not $LASTEXITCODE -or -not (Test-Path "$app.failed")) { throw "expected rollback" }
+          function Assert-Install([string]$expected) {
+            if ((Get-Content -Raw "$app\VERSION").Trim() -ne $expected) { throw "wrong disk version" }
+            if ((Get-FileHash "$app\.env").Hash -ne $before) { throw "settings changed" }
+            if ((Get-Item $db).CreationTimeUtc -ne $created) { throw "database replaced" }
+            for ($i = 0; $i -lt 60; $i++) {
+              try { if ((Invoke-RestMethod -TimeoutSec 3 http://127.0.0.1:8000/health).app_version -eq $expected) { return } } catch {}
+              Start-Sleep 2
+            }
+            throw "service did not start with the expected version"
+          }
+          Assert-Install $old
+          Copy-Item $setup "$pkg\$setup" -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\install.ps1" -SkipModel
+          if ($LASTEXITCODE) { throw "update failed" }
+          Assert-Install $next
+      - name: Remove only the runner installation and check registrations
+        run: |
+          Set-Location $env:USERPROFILE
+          powershell -NoProfile -ExecutionPolicy Bypass -File D:\FluentFlow\app\launchers\windows\uninstall-local.ps1 -All -Yes
+          if ($LASTEXITCODE -or (Test-Path D:\FluentFlow)) { throw "uninstall failed" }
+          if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { throw "still running" }
+          foreach ($cli in 'claude','codex') {
+            $ErrorActionPreference = 'Continue'
+            & $cli mcp get fluentflow-local 2>&1 | Out-Null
+            $ErrorActionPreference = 'Stop'
+            if (-not $LASTEXITCODE) { throw "$cli registration left behind" }
+          }
+          exit 0
+
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE) { throw "ffmpeg install failed" }
+          python -m pip install uv==0.13.7
+          if ($LASTEXITCODE) { throw "uv install failed" }
+          python -m uv pip install --system -r requirements-local.lock.windows-AMD64.txt yt-dlp pytest pytest-timeout pytest-xdist
+      - name: Verify media tools and measure list requests
+        run: |
+          Get-Command ffmpeg,ffprobe -ErrorAction Stop
+          python -m pytest -q -s tests/benchmark_task_lists.py
+      - name: Run the full Windows suite
+        run: python -m pytest tests/ -q -rfE --timeout=300 -n 4
