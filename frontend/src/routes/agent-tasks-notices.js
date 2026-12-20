@@ -17,10 +17,12 @@ export const useNavigationNotices = (location) => {
     const highlightFromState = () => String(location.state?.highlightTaskId || '');
     const [highlightTaskId, setHighlightTaskId] = useState(highlightFromState);
     const [duplicateNotice, setDuplicateNotice] = useState(() => location.state?.duplicateOfActive === true);
+    const [folderResult, setFolderResult] = useState(() => location.state?.folderResult);
     useEffect(() => {
         const id = String(location.state?.highlightTaskId || '');
         if (id) setHighlightTaskId(id);
+        if (location.state?.folderResult) setFolderResult(location.state.folderResult);
         if (location.state?.duplicateOfActive === true) setDuplicateNotice(true);
     }, [location.state]);
-    return {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice};
+    return {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice, folderResult, setFolderResult};
 };

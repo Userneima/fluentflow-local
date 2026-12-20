@@ -567,8 +567,11 @@ const MediaText = () => {
             });
             if (!ok) return;
             setDroppedWithoutPath(0);
-            await processLocalFolder(chosen.path, buildSubmitOptions(loadSettings()));
-            navigate('/agent');
+            const result = await processLocalFolder(chosen.path, buildSubmitOptions(loadSettings()));
+            const {queued_count: added, duplicate_count: skippedActive, rejected_count: rejected} = result;
+            navigate('/agent', Number.isInteger(added) ? {
+                state: {folderResult: {added, skippedActive, rejected}, queueSubmittedAt: Date.now()},
+            } : undefined);
         } catch (error) {
             reportBackendError?.(error);
             setUploadError(friendlyTaskError(error, lang, lang === 'zh' ? '选择文件夹失败' : 'Could not choose a folder'));

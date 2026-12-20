@@ -363,6 +363,33 @@ def test_a_folder_preview_says_what_would_be_queued_and_queues_nothing(client, p
     ], "a preview creates no task"
 
 
+def test_folder_resubmission_skips_active_files_but_allows_completed_ones(client, folder, monkeypatch, request):
+    async def hold(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(ts, "start_media_job_behind_queue", hold)
+
+    created = set()
+    request.addfinalizer(lambda: job_store.delete_jobs(sorted(created)))
+
+    def submit():
+        response = client.post("/queue/process-folder", json={"path": str(folder)})
+        assert response.status_code == 200, response.text
+        result = response.json()
+        created.update(row["task_id"] for row in result["queued"] if row["status"] == "queued")
+        return result
+
+    first = submit()
+    assert first["queued_count"] == 2
+    again = submit()
+    assert again["queued_count"] == 0 and again["duplicate_count"] == 2
+    assert [row["task_id"] for row in again["queued"]] == [row["task_id"] for row in first["queued"]]
+    job_store.upsert_job(task_id=first["queued"][0]["task_id"], status="completed", client_id=LOCAL_OWNER_ID)
+    partial = submit()
+    assert partial["queued_count"] == partial["duplicate_count"] == 1
+    assert partial["rejected_count"] == 0
+
+
 def test_a_folder_is_queued_in_place_with_positions_and_full_titles(client, pipeline, folder):
     response = client.post("/queue/process-folder", json={"path": str(folder)})
 

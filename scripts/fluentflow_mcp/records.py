@@ -286,7 +286,7 @@ def note_progress(
         "by FluentFlow, other file types and hidden files are skipped and counted. Each recording is read "
         "where it is, so its outputs land beside it. A file already queued or running from this path is "
         "answered with that task_id and status duplicate_of_active instead of being started twice; a "
-        "failed or finished one is submitted again. The answer lists tasks: filename, status, task_id or "
+        "failed or finished one is submitted again. Report queued_count, duplicate_count and rejected_count. The answer lists tasks: filename, status, task_id or "
         "reason for each — tell the user which ones did not start and why rather than only the count. "
         "Options apply to every file, as in submit_local_media; title applies only when the folder "
         "holds one recording (a batch would give every task the same name). Follow each task_id with "

@@ -149,6 +149,15 @@ describe('arriving from a link that was already being processed', () => {
         expect(marked.length).toBe(1);
     });
 
+    it('keeps folder counts visible after navigation state clears', async () => {
+        tasks = [failedLink()];
+        mount({folderResult: {added: 0, skippedActive: 2, rejected: 1}, queueSubmittedAt: 1});
+        const notice = await screen.findByTestId('folder-result');
+        expect(notice.textContent).toMatch(/新增 0 个任务，跳过 2 个.*1 个文件未通过检查/);
+        notice.querySelector('button').click();
+        await waitFor(() => expect(screen.queryByTestId('folder-result')).toBeNull());
+    });
+
     it('says nothing when arriving normally', async () => {
         tasks = [failedLink()];
         mount();

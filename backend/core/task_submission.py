@@ -465,6 +465,17 @@ async def queue_local_folder(folder: Path, *, client_id: Optional[str], raw_opti
     # only a folder holding a single recording keeps it, as on the page
     # (``local_path_options`` drops it for a batch).
     plan = agent_path_plan(raw_options, file_count=len(listing.files))
+    batch = await queue_folder_files(listing, client_id=client_id, plan=plan, route=route)
+    fields = ("filename", "status", "task_id", "reason")
+    tasks = [{key: row[key] for key in fields if key in row} for row in batch.pop("queued")]
+    return {**local_folder_intake.describe(listing), **batch, "tasks": tasks}
+
+
+async def queue_folder_files(
+    listing: local_folder_intake.FolderListing, *, client_id: Optional[str], plan: dict, route: str,
+) -> dict:
+    """Apply one duplicate check to both entry points, keeping each caller's options."""
+    folder = listing.folder
     # The check and the queueing are one step per folder. Two submissions of the
     # same folder arriving together used to both read "nothing queued for these
     # files yet" before either had written its task row, and every recording was
@@ -492,16 +503,17 @@ async def queue_local_folder(folder: Path, *, client_id: Optional[str], raw_opti
                     index=index,
                     total=len(listing.files),
                 )
-                row = {"filename": source_path.name, "status": queued.get("status")}
                 if queued.get("task_id"):
-                    row["task_id"] = queued["task_id"]
                     burst.queued[path_key] = queued["task_id"]
-                if queued.get("reason"):
-                    row["reason"] = queued["reason"]
-                results.append(row)
+                results.append(queued)
     finally:
         leave_folder_submission(client_id, folder)
-    return {**local_folder_intake.describe(listing), "tasks": results}
+    return {
+        "queued": results,
+        "queued_count": sum(row["status"] == "queued" for row in results),
+        "duplicate_count": sum(row["status"] == "duplicate_of_active" for row in results),
+        "rejected_count": sum(row["status"] == "rejected" for row in results),
+    }
 
 
 def _option_default_on(payload: dict, key: str) -> str:

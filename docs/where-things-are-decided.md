@@ -35,7 +35,7 @@ exists and that no other file judges whether a task is still busy.
 - Whether a note's 学完了 says the same on the phone's review page and here, which side's change is newer, and when it is sent (a pull at startup and every four hours, immediate local pushes, and per-page retries after a failed push): `backend/core/study_page.py`
 - What can be done to a task (the cut report's answers, cancel, stop a step, carry on, pin, delete), for the page and agents alike: `backend/core/task_actions.py`; stopping what a step started: `backend/core/task_stop.py`
 - What runs once a task's turn comes (pipeline, cut, note, compressed copy, Feishu): `backend/core/task_flow.py`
-- Turning a submission into a queued task (options, context, by path, retry): `backend/core/task_submission.py`; a video link: `backend/core/link_submission.py`
+- Turning a submission into a queued task (options, context, by path, retry, shared folder deduplication in `queue_folder_files`): `backend/core/task_submission.py`; a video link: `backend/core/link_submission.py`
 - Cutting again or rewriting the note of a finished task on request: `backend/core/task_reruns.py`
 - A note from a transcript file (an uploaded .srt/.vtt/.txt, a link's captions, or an .srt/.vtt on this machine submitted by path, whose note goes in a folder beside it): `backend/core/transcript_note.py`
 - Storing and reading task records: `backend/core/job_store.py`; a list row's note title and length: `note_title_of` there

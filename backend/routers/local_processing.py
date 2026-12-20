@@ -59,6 +59,7 @@ from backend.core.task_submission import (
     _local_media_job_context,
     _preflight_rejection,
     local_path_options,
+    queue_folder_files,
     queue_local_media_file,
     retry_for_request,
     start_media_job_behind_queue,
@@ -695,19 +696,17 @@ async def queue_process_folder(request: Request, payload: dict = Body(...)) -> d
     options, duration_limit = local_path_options(
         payload, file_count=len(listing.files), speaker_diarization_default_on=False
     )
-    queued: list[dict] = []
-    for index, source_path in enumerate(listing.files, start=1):
-        queued.append(await queue_local_media_file(
-            source_path,
-            client_id=client_id,
-            options=options,
-            duration_limit_seconds=duration_limit,
-            route="/queue/process-folder",
-            origin={"chosen_with": "folder_path", "folder": str(folder)},
-            index=index,
-            total=len(listing.files),
-        ))
-    return {"ok": True, **described, "queued": [_with_queue_place(item) for item in queued], "count": len(queued)}
+    batch = await queue_folder_files(
+        listing,
+        client_id=client_id,
+        plan={"options": options, "duration_limit_seconds": duration_limit, "origin": {"chosen_with": "folder_path"}},
+        route="/queue/process-folder",
+    )
+    for item in batch["queued"]:
+        if item["status"] == "queued":
+            _with_queue_place(item)
+    return {"ok": True, **described, **batch}
+
 
 @router.post("/jobs/{task_id}/retry")
 async def retry_job_from_stored_source(request: Request, task_id: str) -> dict:

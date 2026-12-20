@@ -40,7 +40,7 @@ const AgentTasks = ({learning = false}) => {
     const location = useLocation();
     const navigate = useNavigate();
     const seededJob = location.state?.job && typeof location.state.job === 'object' ? location.state.job : null;
-    const {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice} = useNavigationNotices(location);
+    const {extraUrlsIgnored, setExtraUrlsIgnored, highlightTaskId, duplicateNotice, setDuplicateNotice, folderResult, setFolderResult} = useNavigationNotices(location);
     const {
         mainJobs, queueUploadJob, displayJobs, queueAheadName, hasLiveOrUploadingJobs,
         query, setQuery, filter, setFilter, filterCounts, visibleJobs, pinnedStartTaskId, restStartTaskId, courseStarts,
@@ -138,10 +138,14 @@ const AgentTasks = ({learning = false}) => {
                     </div>
                 ) : null}
 
-                {duplicateNotice ? (
-                    <div data-testid="duplicate-link-notice" className="flex items-start justify-between gap-3 rounded-[16px] border border-[#c7d2fe] bg-[#eef2ff] px-4 py-3 text-sm font-semibold text-[#3730a3] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/80">
-                        <span>{lang === 'zh' ? '这个链接已经在处理中，没有重复提交。' : 'This link is already being processed; it was not submitted again.'}</span>
-                        <button type="button" onClick={() => setDuplicateNotice(false)} className={`shrink-0 ${linkButton('inherit', 'sm')}`}>
+                {duplicateNotice || folderResult ? (
+                    <div data-testid={folderResult ? 'folder-result' : 'duplicate-link-notice'} className="flex items-start justify-between gap-3 rounded-[16px] border border-[#c7d2fe] bg-[#eef2ff] px-4 py-3 text-sm font-semibold text-[#3730a3] dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/80">
+                        <span>{folderResult
+                            ? (lang === 'zh'
+                                ? `新增 ${folderResult.added} 个任务，跳过 ${folderResult.skippedActive} 个已排队或正在处理的文件。${folderResult.rejected ? `另有 ${folderResult.rejected} 个文件未通过检查。` : ''}`
+                                : `Queued ${folderResult.added}, skipped ${folderResult.skippedActive} already queued or running.${folderResult.rejected ? ` ${folderResult.rejected} failed validation.` : ''}`)
+                            : lang === 'zh' ? '这个链接已经在处理中，没有重复提交。' : 'This link is already being processed; it was not submitted again.'}</span>
+                        <button type="button" onClick={() => { setDuplicateNotice(false); setFolderResult(null); }} className={`shrink-0 ${linkButton('inherit', 'sm')}`}>
                             {lang === 'zh' ? '知道了' : 'Got it'}
                         </button>
                     </div>
