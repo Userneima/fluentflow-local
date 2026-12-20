@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from backend.core import (
-    claude_text, job_store, runtime_paths, short_recording, study_topics, test_copy,
+    claude_text, job_store, runtime_paths, short_recording, study_record, study_topics, test_copy,
     topic_agent, topic_feishu, topic_writing,
 )
 from backend.core.lark_exporter import _resolve_markdown_artifact_image
@@ -51,13 +51,17 @@ def _scope(owner: str) -> dict:
         if title not in groups:
             published = _load(_root(title) / "published.json")
             groups[title] = {"title": title, "url": published.get("url") or info["url"],
-                             "covered": set(published.get("sources", [])), "ids": []}
+                             "covered": set(published.get("sources", [])), "items": {}}
         group = groups[title]
         if info["covered"]:
             group["covered"].add(key)
-        group["ids"].append(key)
+        group["items"][key] = {
+            "title": (row.get("metadata") or {}).get("record_name") or result.get("note_title")
+            or row.get("source_filename") or key,
+            "studied": bool(study_record.studied_of(row)),
+        }
     for group in groups.values():
-        ids = sorted(set(group["ids"]) - group["covered"])
+        ids = sorted(set(group["items"]) - group["covered"])
         group["new"] = ids
         group["revision"] = hashlib.sha256(json.dumps([group["url"], ids]).encode()).hexdigest()
     return groups
@@ -75,7 +79,10 @@ def _state(group: dict) -> dict:
     waiting = pending.get("waiting") if not run else ""
     ticket = pending.get("ticket", "")
     error = pending.get("error") or ("上次生成中断，请重试。" if pending and not waiting and not run else "")
-    return {"title": title, "url": group["url"], "count": len(group["new"]),
+    additions = [group["items"][key] for key in group["new"]]
+    studied = sum(item["studied"] for item in additions)
+    return {"title": title, "url": group["url"], "count": len(additions),
+            "additions": additions, "studied_count": studied, "remind": studied >= 10,
             "revision": group["revision"], "stage": run["stage"] if run else "",
             "error": error, "waiting": waiting or "", "run": ticket,
             "instruction": topic_agent.instruction(ticket) if ticket and not error else ""}
@@ -162,7 +169,7 @@ def agent_step(owner, data):
         items = states(owner)
         if type(part) is not int or not 1 <= part <= max(1, (len(items)+19)//20):
             raise TopicError("请从第 1 页读取主题。")
-        return {"topics": [{k: v for k, v in item.items() if k != "instruction"}
+        return {"topics": [{k: v for k, v in item.items() if k not in ("instruction", "additions")}
                            for item in items[(part-1)*20:part*20]], "total": len(items), "part": part}
     with _LOCK:
         for title, group in _scope(owner).items():

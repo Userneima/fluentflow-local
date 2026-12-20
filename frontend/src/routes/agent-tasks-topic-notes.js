@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {taskIdForJob as idOf} from './agent-tasks-jobs.js';
-import {API_BASE, apiFetch} from '../app/shared.jsx';
+import {API_BASE, apiFetch, isStudiedJob} from '../app/shared.jsx';
 
 async function request(body) {
     const response = await apiFetch(`${API_BASE}/study-topics`, body ? {
@@ -11,7 +11,7 @@ async function request(body) {
     return data;
 }
 
-export function useTopicNotes(groups, confirm, zh) {
+export function useTopicNotes(groups, confirm, zh, allJobs) {
     const [states, setStates] = useState(new Map());
     const [error, setError] = useState('');
     const [starting, setStarting] = useState('');
@@ -30,9 +30,20 @@ export function useTopicNotes(groups, confirm, zh) {
             if (id === serial.current) setError(zh ? '总笔记状态读取失败' : 'Could not load topic notes');
         }
     }, [zh]);
-    const titles = JSON.stringify(groups.map((g) => [g.title, g.jobs.map(idOf).sort()]));
+    // The last clip leaves the visible queue on completion. Keep watching its
+    // topic even when no unstudied clips remain.
+    const titles = JSON.stringify(allJobs
+        ? allJobs.filter((job) => job.study_topic?.title).map((job) => [
+            idOf(job), job.study_topic.title, isStudiedJob(job), !!job.metadata?.study_skipped,
+            job.status, job.updated_at,
+        ])
+        : groups.map((g) => [g.title, g.jobs.map(idOf).sort()]));
     useEffect(() => {
-        if (titles === '[]') return;
+        if (titles === '[]') {
+            serial.current++;
+            setStates(new Map());
+            return;
+        }
         refresh();
         window.addEventListener('focus', refresh);
         return () => { window.removeEventListener('focus',refresh); };

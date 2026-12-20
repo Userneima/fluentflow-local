@@ -35,6 +35,14 @@ export function TopicDialog({item, zh, close, submit}) {
                         : (zh ? '核对后保存到飞书「我的文档库」。' : ' Save to My Document Library in Feishu.')}
                 </p>
             </div>
+            {!!item.additions?.length && <details open={item.remind}>
+                <summary className="cursor-pointer text-[13px] font-semibold">{zh ? '本次整理的笔记' : 'Notes to include'}</summary>
+                <ol className="mt-2 max-h-[32vh] list-decimal space-y-1 overflow-y-auto pl-5 text-[13px]">
+                    {item.additions.map((note, i) => <li key={i} className="break-words">
+                        {note.title} · {note.studied ? (zh ? '已学完' : 'Studied') : (zh ? '待学' : 'To study')}
+                    </li>)}
+                </ol>
+            </details>}
             <fieldset className="min-w-0 text-[13px]">
                 <legend className="mb-1 font-semibold">{zh ? '交给谁写' : 'Writer'}</legend>
                 <div className="max-h-[34vh] overflow-y-auto divide-y divide-[#efeeee] dark:divide-white/10">

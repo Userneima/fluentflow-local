@@ -46,6 +46,29 @@ def setup(tmp_path, monkeypatch):
     return rows, workers, published
 
 
+def test_only_ten_new_studied_notes_trigger_a_read_only_reminder(setup):
+    rows, workers, published = setup
+    for i in range(9):
+        rows[str(i)] = {**rows["done"], "task_id": str(i), "metadata": {**rows["done"]["metadata"], "record_name": f"Lesson {i}"}}
+    def tools():
+        return next(group for group in notes.states("owner") if group["title"] == "Tools")
+
+    state = tools()
+    assert state["remind"] and state["studied_count"] == 10 and state["count"] == 11
+    assert {"title": "Lesson 8", "studied": True} in state["additions"]
+    assert {"title": "first", "studied": False} in state["additions"]
+    rows["8"]["metadata"].pop("studied")
+    assert not tools()["remind"]
+    rows["8"]["metadata"]["studied"] = {"at": "2026"}
+    rows["8"]["metadata"]["study_skipped"] = True
+    assert not tools()["remind"]
+    rows["8"]["metadata"]["study_skipped"] = False
+    notes._root("Tools").mkdir(parents=True)
+    fs.store(notes._root("Tools") / "published.json", {"url": "https://example.org/n", "sources": ["done"]})
+    assert not tools()["remind"] and tools()["studied_count"] == 9
+    assert not workers and not published
+
+
 def test_card_route_and_one_worker_per_topic(setup):
     rows, workers, published = setup
     from backend.routers.local_jobs import router

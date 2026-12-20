@@ -65,3 +65,16 @@ it('waits for a pasted task and only selects the subscription explicitly', async
     expect(writeText).toHaveBeenCalledWith('task');
     expect(JSON.parse(api.mock.calls[2][1].body)).toEqual({title,revision:'rev',writer:'agent'});
 });
+
+it('offers a reminder even with an empty queue and never sends on view or cancel', async () => {
+    const additions = Array.from({length:10}, (_,i) => ({title:`Clip ${i}`, studied:true}));
+    api.mockResolvedValueOnce(reply({topics:[{...state, count:10, remind:true, studied_count:10, additions}]}))
+        .mockResolvedValueOnce(reply({threads:[]}));
+    render(<TopicCards groups={[]} allJobs={[{task_id:'x', study_topic:{title}}]} selected={[]} zh/>);
+    await screen.findByText(/已学完 10 条新笔记/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByText('生成总笔记'));
+    await screen.findByText(/Clip 9 · 已学完/);
+    fireEvent.click(screen.getByText('取消'));
+    expect(api.mock.calls.every(([,options]) => !options.method)).toBe(true);
+});
