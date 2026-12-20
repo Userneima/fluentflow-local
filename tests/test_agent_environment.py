@@ -68,6 +68,15 @@ def env_file(tmp_path, monkeypatch) -> Path:
     """A repository .env of its own, and no data/model variable from outside it."""
     path = tmp_path / ".env"
     monkeypatch.setattr(runtime_paths, "project_env_file", lambda: path)
+    from backend.core.output_folder import LINK_ROOT_ENV
+
+    monkeypatch.setattr(runtime_paths, "default_app_data_root", lambda: tmp_path / "default-data")
+    monkeypatch.setattr(runtime_paths, "default_huggingface_home", lambda: tmp_path / "default-models")
+    # pin_running_paths writes even variables absent at setup. Track those too:
+    # delenv alone records nothing for a name that did not exist.
+    for name in [*(key for key, _ in runtime_paths._PINNED_FOLDERS), LINK_ROOT_ENV, "FLUENTFLOW_LOCAL_PORT"]:
+        if name not in os.environ:
+            monkeypatch.setenv(name, "")
     for name in ("FLUENTFLOW_DATA_DIR", "HF_HOME", "HF_HUB_CACHE", "FLUENTFLOW_LOCAL_PORT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(runtime_paths, "FROM_ENV_FILE", set())
