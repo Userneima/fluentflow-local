@@ -43,7 +43,7 @@ def bind_link_writer(request: Request, payload: dict[str, Any] = Body(...)):
     if not request_is_localhost(request):
         raise HTTPException(status_code=403, detail="请在本机设置链接笔记。")
     name = payload.get("writer")
-    if name != "configured":
+    if name not in ("configured", "transcript"):
         reason = link_note_writer.readiness(name)
         if reason:
             raise HTTPException(status_code=409, detail=reason)
@@ -64,6 +64,8 @@ async def create_video_source_job(
             raise HTTPException(status_code=409, detail="写作者已变化，未提交。请在设置中切回原写作者，或从开始处理页按新设置提交。")
         if writer in ("codex", "claude"):
             bound_writer = writer
+        elif writer == "transcript":
+            options["skip_summary"] = "true"
     job = await submit_video_source_job(
         input_text=str(payload.get("input") or "").strip(),
         title=str(payload.get("title") or "").strip(),

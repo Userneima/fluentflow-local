@@ -306,7 +306,7 @@ def _next_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[st
         if value is None:
             next_preferences.pop(key, None)
         elif key == "link_note_writer":
-            if value not in ("codex", "claude", "configured"):
+            if value not in ("codex", "claude", "configured", "transcript"):
                 raise ValueError("请选择链接笔记的写作者。")
             next_preferences[key] = value
         elif key == "lark_export_route":

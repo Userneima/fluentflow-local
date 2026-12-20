@@ -214,16 +214,18 @@ const MediaText = () => {
     // The first-run note setup (lib/noteKeyOnboarding.js). Decided once, when
     // the key status first arrives; after that only the person opens or
     // closes it, so a status refresh cannot pop it back up.
-    const linkUsesAgent = mode === 'media' && sourceMode === 'link' && !!linkWriter.name;
+    const linkTranscriptOnly = linkWriter.transcriptOnly || !!loadSettings().skipAiSummary;
+    const linkHasOwnChoice = mode === 'media' && sourceMode === 'link'
+        && (linkWriter.required || !!linkWriter.name || linkTranscriptOnly);
     const [keySetupOpen, setKeySetupOpen] = useState(false);
     const keySetupDecidedRef = useRef(false);
     useEffect(() => {
-        if (keySetupDecidedRef.current || credentialStatus === null || linkUsesAgent || (sourceMode === 'link' && linkWriter.required)) return;
+        if (keySetupDecidedRef.current || credentialStatus === null || linkHasOwnChoice) return;
         keySetupDecidedRef.current = true;
         if (shouldAutoOpenNoteKeyOnboarding({writer: noteWriter, credentialStatus, dismissed: noteKeyOnboardingDismissed()})) {
             setKeySetupOpen(true);
         }
-    }, [credentialStatus, noteWriter, linkUsesAgent, sourceMode, linkWriter.required]);
+    }, [credentialStatus, noteWriter, linkHasOwnChoice]);
     const closeKeySetup = ({completed} = {}) => {
         if (!completed) dismissNoteKeyOnboarding();
         setKeySetupOpen(false);
@@ -234,7 +236,7 @@ const MediaText = () => {
     const subtitleNeedsTextKey = mode === 'subtitle' && credentialStatus !== null
         && !textModelKeyConfigured({credentialStatus, settings: choiceSettings()});
     // The subtitle notice says the same thing more precisely; one is enough.
-    const showWriterBanner = !linkUsesAgent && !subtitleNeedsTextKey && noteAttention.length > 0;
+    const showWriterBanner = !linkHasOwnChoice && !subtitleNeedsTextKey && noteAttention.length > 0;
     const subtitleKeyText = lang === 'zh'
         ? '用字幕生成笔记需要一个文本模型的 Key（例如 DeepSeek），去设置填写'
         : 'Turning subtitles into a note needs a text-model key (for example DeepSeek). Add one in Settings';
@@ -620,7 +622,7 @@ const MediaText = () => {
                     ...jobToCurrentJob({...job, progress: job.progress ?? 2, created_at: job.created_at || new Date().toISOString()}),
                     sourceType: 'video_link',
                     resume: true,
-                    skipSummary: !!settings.skipAiSummary,
+                    skipSummary: linkTranscriptOnly,
                     exportToLark: !!settings.exportToLark,
                     noteMode: settings.noteMode || 'auto',
                     sttProvider,
@@ -980,7 +982,7 @@ const MediaText = () => {
                             {mode === 'media' && sourceMode === 'link' && (
                                 <button type="button" onClick={() => handleVideoLinkSubmit()} disabled={submitting || backendDown || setupBlocked} data-testid="submit-video-link" className={button('primary', 'lg')}>
                                     {submitting ? <SvgIcon name="sync" className="size-4 animate-spin"/> : <SvgIcon name="arrow-right" className="size-4"/>}
-                                    {lang === 'zh' ? '开始生成笔记' : 'Start'}
+                                    {linkTranscriptOnly ? (lang === 'zh' ? '开始转录' : 'Transcribe') : (lang === 'zh' ? '开始生成笔记' : 'Start')}
                                 </button>
                             )}
                         </div>

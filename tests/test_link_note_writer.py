@@ -55,6 +55,13 @@ def test_link_binding_survives_reload_and_cannot_be_switched_by_submission(tmp_p
     assert len(calls) == 3
     client.post(job, json={})
     assert calls[-1] == {} and calls[0]["link_note_writer"] == "codex"
+    assert client.put(path, json={"writer": "transcript"}).status_code == 200
+    assert client.get(path).json()["writer"] == "transcript"
+    assert client.post(job, json={"writer": "configured"}).status_code == 409
+    assert client.post(job, json={"writer": "transcript"}).status_code == 200
+    assert calls[-1] == {"skip_summary": "true"}
+    client.post(job, json={"options": {"download_only": "true"}})
+    assert calls[-1] == {"download_only": "true"}
 
 
 def test_clean_codex_process_for_each_link(tmp_path, monkeypatch):
