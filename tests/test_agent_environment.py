@@ -415,6 +415,41 @@ def test_a_relative_path_is_refused(client, env_file):
     assert not env_file.exists()
 
 
+@pytest.mark.parametrize("key", ["data_dir", "model_dir"])
+def test_only_dedicated_folders_below_shared_roots_are_allowed(client, env_file, tmp_path, monkeypatch, key):
+    home = tmp_path / "users" / "person"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    shared = home / ("AppData" if os.name == "nt" else "Library")
+    for root in (Path(tmp_path.anchor), home, shared):
+        response = _update(client, {key: str(root)})
+        assert response.status_code == 400
+        assert "专用子目录" in response.json()["detail"]
+        assert not env_file.exists()
+    assert not shared.exists()
+    dedicated = shared / "FluentFlow" / key
+    assert _update(client, {key: str(dedicated)}).status_code == 200
+    assert dedicated.is_dir()
+
+
+def test_protected_root_alias_and_legacy_revert(client, env_file, tmp_path, monkeypatch):
+    home = tmp_path / "users" / "person"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(home, target_is_directory=True)
+    except OSError:
+        pytest.skip("Cannot create symlinks here")
+    monkeypatch.setenv("FLUENTFLOW_HOME", str(alias))
+    assert _update(client, {"model_dir": "${FLUENTFLOW_HOME}"}).status_code == 400
+    assert not env_file.exists()
+    env_file.write_bytes(f"HF_HOME={alias}\n".encode())
+    result = _update(client, {"model_dir": str(home / "models")}).json()
+    assert result["how_to_revert"]["model_dir"]["argument"] is None
+    assert Path(result["backup"]).read_bytes() == f"HF_HOME={alias}\n".encode()
+
+
 def test_a_folder_inside_the_code_folder_is_refused_and_not_made(client, env_file):
     inside = ROOT / "environment-test-folder"
 

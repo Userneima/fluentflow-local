@@ -38,11 +38,11 @@ def get_environment(api_base: str | None = None, client_id: str | None = None) -
         "restarts the service), existing tasks are not moved to the new data folder (FluentFlow then reads only "
         "the new one, so the old folder's tasks disappear from the list unless its files are copied over), and "
         "the transcription models are downloaded again into a new model folder (about 1.5-3 GB). "
-        "Checks before anything is written: an absolute path (~ allowed), writable, not inside the code or "
-        "install folder (it would be lost with an update); the folder is created when missing. Refused while a "
+        "Checks before anything is written: an absolute path (~ allowed), writable, outside the code folder. Use a dedicated "
+        "subfolder, never a volume root, home or shared system directory. Missing folders are created. Refused while a "
         "task is being worked on, and on a test copy. An explicit empty string removes the line and goes back to "
         "the default folder. Answer: changed (from/to per name), restart_required, in_effect_now, after_restart, "
-        "how_to_revert (call again with argument), backup (the .env as it was), and notes worth telling the user. "
+        "how_to_revert (only reuse a non-null argument; protected locations cannot be restored), backup (the .env as it was), and notes worth telling the user. "
         "Read the from/to and how_to_revert back to them afterwards."),
     input_schema={
         "type": "object",

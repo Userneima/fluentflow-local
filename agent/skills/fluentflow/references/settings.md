@@ -39,7 +39,9 @@ back a history name or the product default.
 
 Move the data or the speech-model folder with `get_environment`, then
 `update_environment` (`data_dir`, `model_dir`; an explicit `""` puts the default
-back). Say what moves and that it waits for a restart, then ask the user to
+back). Choose dedicated subfolders, never a volume root, user home or shared
+system directory. A null revert argument means the old location cannot be
+selected again. Say what moves and that it waits for a restart, then ask the user to
 restart FluentFlow: a running service keeps the folders it started with whatever
 `.env` says now, and this conversation cannot restart it. The port is read only:
 changing it means running the installer again (it re-registers the tools), not

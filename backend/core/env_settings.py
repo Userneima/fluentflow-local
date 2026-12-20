@@ -266,6 +266,9 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
         old = written.get(name) or None
         if old:
             resolves = stated.get(name) or None
+            if resolves and _unsafe_revert(resolves):
+                revert[key] = {"argument": None, "says": "旧位置受保护或无法确认，不能直接改回。请保留备份并选择专用子目录。"}
+                continue
             note = f"（也就是 {resolves}）" if resolves and resolves != old else ""
             revert[key] = {
                 "argument": old,
@@ -378,6 +381,35 @@ def _location(text: str, stated: dict[str, str]) -> Path | None:
     return path.resolve()
 
 
+def _protected_root(folder: Path) -> bool:
+    """Reject shared roots themselves, not dedicated folders beneath them."""
+    if folder.parent == folder or os.path.ismount(folder):
+        return True
+    home = Path.home().resolve()
+    roots = [home, home.parent]
+    if os.name == "nt":
+        for name in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"):
+            if value := os.environ.get(name):
+                roots.append(Path(value))
+        roots.append(home / "AppData")
+    else:
+        roots.extend(Path(name) for name in (
+            "/System", "/Library", "/Applications", "/Users", "/Volumes", "/home",
+            "/bin", "/sbin", "/etc", "/usr", "/usr/local", "/opt", "/var", "/tmp", "/root",
+        ))
+        roots.extend([home / "Library", home / "Library" / "Application Support"])
+    return any(str(folder).casefold() == str(root.resolve()).casefold() for root in roots)
+
+
+def _unsafe_revert(value: str) -> bool:
+    try:
+        folder = Path(value).expanduser()
+        return folder.is_absolute() and _protected_root(folder.resolve())
+    except (RuntimeError, OSError, ValueError):
+        # An unreadable old location must not turn a successful save into a failure.
+        return True
+
+
 def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
     """The folder a setting's value means, or a refusal; nothing is made here."""
     folder = _location(text, stated)
@@ -389,6 +421,9 @@ def _checked_folder(text: str, key: str, stated: dict[str, str]) -> Path:
                 "或者直接写完整路径。"
             )
         raise ValueError(f"{key} 要给绝对路径（可以以 ~/ 开头），{text} 不是。")
+    if _protected_root(folder):
+        raise ValueError(f"{key} 不能直接使用磁盘根目录、用户主目录或系统公共目录（{folder}）。"
+                         "请在可写位置下选一个专用子目录。")
     code = Path(runtime_paths.PROJECT_ROOT).resolve()
     if _inside(folder, code):
         raise ValueError(
