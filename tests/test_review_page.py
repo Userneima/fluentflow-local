@@ -202,6 +202,48 @@ def test_a_word_written_differently_at_the_true_place_is_found_there():
     assert at is not None and 6661.7 <= rows[at]["start"] <= 6674.0
 
 
+def test_a_word_quoted_from_the_transcript_is_played_where_it_is_said(tmp_path, monkeypatch):
+    """Kickoff place 40: one sentence of the note sums up 70 seconds, and its
+    other words are all at the start; the clip must still hold the quoted word."""
+    rows = [
+        {"start": 13161.3, "end": 13163.6, "text": "智能策略的一个营销"},
+        {"start": 13163.6, "end": 13165.3, "text": "就是根据用户"},
+        {"start": 13165.3, "end": 13166.7, "text": "它的那个底层标签"},
+        {"start": 13166.7, "end": 13168.3, "text": "或者是用户借款的情况"},
+        {"start": 13168.3, "end": 13169.5, "text": "去给用户推荐"},
+        {"start": 13169.5, "end": 13173.8, "text": "他适合的这个分期的这个"},
+        {"start": 13184.3, "end": 13188.2, "text": "分期的这个推荐规则逻辑复杂"},
+        {"start": 13233.0, "end": 13235.5, "text": "都会在这个页面"},
+        {"start": 13235.5, "end": 13236.6, "text": "给他谈那个办谈层"},
+        {"start": 13236.6, "end": 13237.7, "text": "去告诉他"},
+        {"start": 13237.7, "end": 13239.0, "text": "我想对这个办谈层"},
+    ]
+    monkeypatch.setattr(rp, "_timeline", lambda *_: (rows, tmp_path / "talk.mp4"))
+    monkeypatch.setattr(rp, "_clip", lambda *_: False)
+    note = "根据用户底层标签或借款情况，推荐适合的分期策略，以及其他营销策略、广告页、半弹层（转录为「办谈层」）等。"
+
+    built, _ = rp.items("t", {"summary_markdown": note}, tmp_path)
+
+    assert "办谈层" in built[0]["said"]
+    assert built[0]["start"] <= 13235.5 and built[0]["start"] + built[0]["duration"] >= 13236.6
+
+
+def test_a_word_said_seconds_from_its_sentence_is_in_the_clip():
+    """「手法（存疑）」 was said six seconds before the row the note's other
+    words point at: the same passage, so the clip goes to the word."""
+    rows = [
+        {"start": 100.0, "end": 102.0, "text": "这个手法是另一回事"},
+        {"start": 855.0, "end": 857.0, "text": "如果手法不够可以我推荐国内用"},
+        {"start": 857.0, "end": 859.0, "text": "这一家的"},
+        {"start": 859.0, "end": 861.0, "text": "理由是"},
+        {"start": 861.0, "end": 863.0, "text": "插件的配置能力上限特别高"},
+        {"start": 863.0, "end": 865.0, "text": "并且简洁没有广告费"},
+    ]
+    context = "不够的话，理由是插件的配置能力上限特别高，并且简洁、没有广告费。"
+
+    assert rp.locate(rows, "手法", context) == 1
+
+
 def test_a_word_said_twice_with_nothing_in_common_still_plays_the_first():
     rows = [
         {"start": 10.0, "end": 12.0, "text": "这里出现了那个词"},

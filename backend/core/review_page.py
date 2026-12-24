@@ -74,6 +74,10 @@ MAX_CLIP_SECONDS = 40.0
 # shared rare word, so the margin is required too.
 CONTEXT_OVER_WORD_RATIO = 3.0
 CONTEXT_OVER_WORD_MARGIN = 2.0
+# The word said this close to where the note's other words point is the same
+# passage, so the clip goes to the word. The two real misplacements above lie
+# 34 and 106 seconds from the nearest row carrying the word.
+SAME_PASSAGE_SECONDS = 20.0
 # Vercel cuts a function's request body at 4.5 MB. All clips travel inside one
 # JSON body (base64), so a long note with many clips could not be published at
 # all; keep a little room and shorten the clips instead (see `_publish`).
@@ -125,6 +129,9 @@ _QUOTED = re.compile(r"[「『\"\']([^」』\"\']{1,24})[」』\"\']")
 # 「转录作「起微群」」, 「转录稿此处作「进化大学」」, 「转录为「高的code」」, and
 # the same word without quotes: 「（存疑，转录作高的code）」.
 _TRANSCRIBED = re.compile(r"转录[^「」（）()，。；]{0,8}?(?:作|为)\s*[「『\"\']?([^」』\"\'）)，。；\s]{1,24})")
+# The words right before a word the note quotes from the transcript
+# (「（转录为「」, 「（存疑：转录原文「」).
+_QUOTES_TRANSCRIPT = re.compile(r"转录[^「」（）()，。；]{0,8}[「『\"\']?\s*$")
 _QUOTE_CLOSE = "」』\"'"
 _BRACKETS = (("（", "）"), ("(", ")"), ("「", "」"), ("『", "』"))
 
@@ -360,7 +367,7 @@ def _refine(phrase: str, transcript: str) -> str:
     return phrase
 
 
-def locate(rows: list[dict[str, Any]], phrase: str, context: str) -> int | None:
+def locate(rows: list[dict[str, Any]], phrase: str, context: str, verbatim: bool = False) -> int | None:
     """The row that said this: the one carrying the word itself when the
     transcript has it, else the one sharing the rarest words with it.
 
@@ -370,7 +377,14 @@ def locate(rows: list[dict[str, Any]], phrase: str, context: str) -> int | None:
     can be a different sentence altogether — the note's word heard as
     another (「晶晶」 written down as 「金金」, 「GPG5.6」 as 「gbt5.6」). When
     the best row by the note's own words alone scores far above every row
-    carrying the word, that row is where the sentence was actually said."""
+    carrying the word, that row is where the sentence was actually said.
+
+    Two things keep the clip on the word even then, at the row carrying it
+    nearest to that place: the note quotes the word from the transcript
+    (`verbatim`, 「（转录为「办谈层」）」), so it cannot have been heard as
+    another; or the word is said within `SAME_PASSAGE_SECONDS` of there. One
+    sentence of the note can sum up more than a minute of talk, and its other
+    words then point at the start of it."""
     wanted_word = phrase.lower().strip("「」『』\"'")
     hits = [at for at, row in enumerate(rows) if wanted_word and wanted_word in row["text"].lower()]
     index = [_terms(row["text"]) for row in rows]
@@ -407,6 +421,10 @@ def locate(rows: list[dict[str, Any]], phrase: str, context: str) -> int | None:
         if (best_any is not None
                 and best_any_score >= best_hit_score * CONTEXT_OVER_WORD_RATIO
                 and best_any_score - best_hit_score >= CONTEXT_OVER_WORD_MARGIN):
+            there = rows[best_any]["start"]
+            nearest = min(hits, key=lambda at: abs(rows[at]["start"] - there))
+            if verbatim or abs(rows[nearest]["start"] - there) <= SAME_PASSAGE_SECONDS:
+                return nearest
             return best_any
         return best_hit
     wanted = _terms(phrase)
@@ -482,7 +500,10 @@ def items(task_id: str, result: dict[str, Any], workdir: Path,
             # (「及三叶提到的李迪」): the words the word loses stay in the
             # sentence, only the word itself is marked.
             before += full[:len(full) - len(phrase)]
-        at = locate(rows, phrase, before + after)
+        # Only the whole quoted word counts: a tail of it (「tp7 的接口」 found
+        # as 「的接口」) can be said anywhere.
+        verbatim = tagged and phrase == full and bool(_QUOTES_TRANSCRIPT.search(before))
+        at = locate(rows, phrase, before + after, verbatim)
         entry: dict[str, Any] = {"n": number, "phrase": phrase, "before": before, "after": after,
                                  "tagged": tagged, "said": "", "start": 0.0,
                                  "duration": 0.0, "audio": ""}
