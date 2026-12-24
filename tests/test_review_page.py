@@ -228,6 +228,13 @@ def test_a_word_quoted_from_the_transcript_is_played_where_it_is_said(tmp_path, 
     assert built[0]["start"] <= 13235.5 and built[0]["start"] + built[0]["duration"] >= 13236.6
 
 
+def test_only_wordings_that_quote_the_transcript_pin_the_word():
+    for quoting in ("（转录为「", "（转录「", "（存疑：转录原文「", "（转录稿此处作「", "（转录稿写作 "):
+        assert rp._QUOTES_TRANSCRIPT.search(quoting), quoting
+    for guessing in ("（转录不清疑为「", "（转录有误，应为「", "（存疑，疑为「"):
+        assert not rp._QUOTES_TRANSCRIPT.search(guessing), guessing
+
+
 def test_a_word_said_seconds_from_its_sentence_is_in_the_clip():
     """「手法（存疑）」 was said six seconds before the row the note's other
     words point at: the same passage, so the clip goes to the word."""

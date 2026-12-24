@@ -130,8 +130,9 @@ _QUOTED = re.compile(r"[「『\"\']([^」』\"\']{1,24})[」』\"\']")
 # the same word without quotes: 「（存疑，转录作高的code）」.
 _TRANSCRIBED = re.compile(r"转录[^「」（）()，。；]{0,8}?(?:作|为)\s*[「『\"\']?([^」』\"\'）)，。；\s]{1,24})")
 # The words right before a word the note quotes from the transcript
-# (「（转录为「」, 「（存疑：转录原文「」).
-_QUOTES_TRANSCRIPT = re.compile(r"转录[^「」（）()，。；]{0,8}[「『\"\']?\s*$")
+# (「（转录为「」, 「（存疑：转录原文「」). Only wordings that quote: after
+# 「转录不清疑为」 stands the note's guess, which may never have been said.
+_QUOTES_TRANSCRIPT = re.compile(r"转录(?:稿|原文|中|里|此处|这里)*写?(?:作|为|成)?\s*[「『\"\']?\s*$")
 _QUOTE_CLOSE = "」』\"'"
 _BRACKETS = (("（", "）"), ("(", ")"), ("「", "」"), ("『", "』"))
 
