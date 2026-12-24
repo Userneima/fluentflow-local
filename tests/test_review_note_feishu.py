@@ -158,6 +158,7 @@ def test_the_review_note_s_own_heading_is_not_a_second_title_in_feishu(wiki, tmp
         patch.setattr(rnf, "_without_heading", lambda markdown: markdown)
         wiki.blocks.clear()
         rnf.push(other, runner=wiki)
+    rnf._record(other, heading_left_out=None)
     assert "第四课：复习笔记" in wiki.texts()
     other_md.write_text(other_md.read_text(encoding="utf-8").replace("一句话。", "改过的一句话。"), encoding="utf-8")
     rnf.push(other, runner=wiki)
@@ -174,6 +175,7 @@ def _pushed_with_heading(wiki, tmp_path, monkeypatch) -> tuple[str, object]:
     with monkeypatch.context() as patch:
         patch.setattr(rnf, "_without_heading", lambda markdown: markdown)
         rnf.push(task_id, runner=wiki)
+    rnf._record(task_id, heading_left_out=None)
     assert wiki.texts()[:2] == ["第三课：复习笔记", "这节课讲缓存。"]
     md.write_text(md.read_text(encoding="utf-8").replace("一句话。", "改过的一句话。"), encoding="utf-8")
     return task_id, md
@@ -220,6 +222,30 @@ def test_a_heading_changed_in_feishu_is_kept_before_it_is_deleted(wiki, tmp_path
     assert len(kept) == 1 and "第三课：我改的标题" in kept[0].read_text(encoding="utf-8")
     assert "第三课：我改的标题" not in wiki.texts()
     assert next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。") == intro
+
+
+def test_a_heading_deleted_in_feishu_and_the_md_leaves_the_introduction_as_it_is(wiki, tmp_path, monkeypatch):
+    task_id, md = _pushed_with_heading(wiki, tmp_path, monkeypatch)
+    wiki.blocks = [b for b in wiki.blocks if b.get("text") != "第三课：复习笔记"]
+    md.write_text(md.read_text(encoding="utf-8").replace("# 第三课：复习笔记\n\n", ""), encoding="utf-8")
+    intro = next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。")
+
+    rnf.push(task_id, runner=wiki)
+
+    assert wiki.texts()[:3] == ["这节课讲缓存。", "主线", "改过的一句话。"]
+    assert next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。") == intro
+
+
+def test_a_first_level_chapter_first_in_a_new_document_is_not_taken_for_the_title(wiki, tmp_path):
+    task_id, md = _lesson(tmp_path, review="# 第三课：复习笔记\n\n# 一、主线\n\n一句话。\n\n## 术语表\n\n缓存。\n")
+    rnf.push(task_id, runner=wiki)
+    chapter = next(b["id"] for b in wiki.blocks if b.get("text") == "一、主线")
+    md.write_text(md.read_text(encoding="utf-8").replace("缓存。", "缓存：从前往后比对。"), encoding="utf-8")
+
+    rnf.push(task_id, runner=wiki)
+
+    assert next(b["id"] for b in wiki.blocks if b.get("text") == "一、主线") == chapter
+    assert "缓存：从前往后比对。" in wiki.texts()
 
 
 def test_a_follow_along_note_not_kept_in_feishu_sends_nothing(wiki, tmp_path):

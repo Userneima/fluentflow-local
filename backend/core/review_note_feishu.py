@@ -231,7 +231,8 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
             # copy too many is cheap, losing an edit made in Feishu is not.
             if modified is None or modified > int(record.get("feishu_modified_at") or 0):
                 keep = _keep_feishu_version(review)
-            previous, keep = _heading_dropped(runner, bin_path, previous, full_markdown, markdown, task_id, keep)
+            if not record.get("heading_left_out"):
+                previous, keep = _heading_dropped(runner, bin_path, previous, full_markdown, markdown, task_id, keep)
             if record.get("layout") != LAYOUT:
                 previous = _relaid(runner, bin_path, previous, task_id)
             response = cli.export_markdown_via_lark_cli(
@@ -257,7 +258,8 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
                 previous=_made_unrecorded(runner, bin_path, node, title, str(follow.get("url") or ""), task_id),
             )
             # Recorded before the move, so a failed move never makes a second document.
-            _record(task_id, sync=response.get("sync"), url=response.get("url"), title=title, moved=False)
+            _record(task_id, sync=response.get("sync"), url=response.get("url"), title=title, moved=False,
+                    heading_left_out=True)
             moved = _move_under(runner, bin_path, node, str(response["doc_id"]), task_id)
     except Exception as exc:  # noqa: BLE001 - the review note itself is fine
         if previous is not None and feishu_sync._gone(exc):
@@ -274,7 +276,7 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
     modified_at = cli.modified_times(runner, bin_path, [str(sync.get("doc_id"))]).get(str(sync.get("doc_id")))
     _record(task_id, sync=sync, url=response.get("url"), moved=moved, md_digest=cli.note_digest(text),
             feishu_modified_at=modified_at or 0, pushed_at=datetime.now(timezone.utc).isoformat(),
-            layout=LAYOUT, error=None if moved else _MOVE_FAILED)
+            layout=LAYOUT, heading_left_out=True, error=None if moved else _MOVE_FAILED)
     return response
 
 
@@ -303,7 +305,9 @@ def _heading_dropped(
     under it stays as it is (blocks and comments) unless its words changed. A
     heading already deleted in Feishu is left alone; its introduction is then
     already there. A document changed in Feishu is kept (``keep``) before the
-    heading goes, and not a second time by the push."""
+    heading goes, and not a second time by the push. Run only for a document
+    last pushed with the heading (``heading_left_out`` not yet recorded): in a
+    later one a first-level chapter of the note comes first."""
     from backend.core import feishu_note
     from backend.core import lark_cli_exporter as cli
 
@@ -317,8 +321,12 @@ def _heading_dropped(
     before, after = feishu_note.sections(full_markdown), feishu_note.sections(markdown)
     intro = after[0].body if after and after[0].level == 0 else ""
     # The record's digest covers the heading too: the introduction is unchanged
-    # when it matches under the heading as the md or Feishu has it now.
-    headings = {before[0].heading} if before and before[0].level == 1 else set()
+    # when it matches under the heading as the md or Feishu has it now, or as
+    # its recorded words spell it (exact for a heading without spaces or
+    # emphasis, as the review note's own is).
+    headings = {str(records[0].get("key") or "")}
+    if before and before[0].level == 1:
+        headings.add(before[0].heading)
     heading_id = records[0].get("heading_id")
     if heading_id:
         document = cli._run(runner, [bin_path, "docs", "+fetch", "--doc", doc_id, "--detail", "with-ids",
