@@ -16,6 +16,8 @@ Requirements (owner, 2026-11-06):
 
 from __future__ import annotations
 
+import json
+import subprocess
 import uuid
 
 import pytest
@@ -365,3 +367,33 @@ def test_a_chapter_written_alone_keeps_the_whole_note_figure_numbers(tmp_path):
     first = "## 一\n~~~md\n![例子](/jobs/t/artifacts/frame?file=a.jpg)\n~~~\n"
     assert lark_cli_images._local_images_in(first) == 0
     assert lark_cli_images._local_images_in("## 二\n![画面](/jobs/t/artifacts/frame?file=b.jpg)\n") == 1
+
+
+def test_only_the_unfolded_questions_under_the_self_test_are_folded():
+    doc = "docSELF"
+
+    def heading(block_id, level, text, folded=False):
+        kind = f"heading{level}"
+        return {"block_id": block_id, "block_type": level + 2, "parent_id": doc,
+                "children": [], kind: {"elements": [{"text_run": {"content": text}}], "style": {"folded": folded}}}
+
+    blocks = [
+        {"block_id": doc, "block_type": 1, "children": []},
+        heading("h-point", 3, "（一）一个知识点"),
+        heading("h-test", 2, "自测题"),
+        heading("q1", 3, "1. 第一题"),
+        {"block_id": "a1", "block_type": 2, "parent_id": doc, "text": {"elements": []}},
+        heading("q2", 3, "2. 第二题", folded=True),
+        heading("h-open", 2, "还没弄清的"),
+        heading("later", 3, "不是题目"),
+    ]
+    calls = []
+
+    def runner(cmd, **_kwargs):
+        calls.append(cmd)
+        data = {"items": blocks} if cmd[2] == "GET" else {"blocks": []}
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"ok": True, "data": data}), stderr="")
+
+    assert rnf.fold_self_test(runner, "lark-cli", doc) == 1
+    patch = json.loads(calls[1][calls[1].index("--data") + 1])
+    assert patch == {"requests": [{"block_id": "q1", "update_text_style": {"style": {"folded": True}, "fields": [3]}}]}

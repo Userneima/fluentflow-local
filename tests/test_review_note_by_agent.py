@@ -106,9 +106,9 @@ def test_an_incomplete_note_is_refused_and_nothing_is_written(tmp_path):
     _text, version = _whole("t-agent-4")
 
     with pytest.raises(review_note.ReviewNoteError) as refused:
-        review_note.save_from_agent(ANSWER.split("## 术语表")[0], version, task_id="t-agent-4")
+        review_note.save_from_agent(ANSWER.split("## 自测题")[0], version, task_id="t-agent-4")
 
-    assert "术语表" in str(refused.value)
+    assert "自测题" in str(refused.value)
     assert not (folder / "课_复习笔记.md").exists()
 
 

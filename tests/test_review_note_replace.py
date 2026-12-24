@@ -91,7 +91,7 @@ def test_text_that_occurs_twice_says_how_many_times_and_changes_nothing(review):
 def test_one_bad_pair_among_many_changes_nothing(review):
     response = _replace(replacements=[
         {"old_text": "先拆读，再拆写。", "new_text": "改了"},
-        {"old_text": "## 术语表", "new_text": "## 名词"},
+        {"old_text": "## 还没弄清的", "new_text": "## 名词"},
         {"old_text": "为什么要扩容", "new_text": "x"},
     ])
 

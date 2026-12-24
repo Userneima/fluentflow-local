@@ -17,6 +17,10 @@ How:
   so an earlier lesson's page ends up at the end of the list.
 - Afterwards each change of the review note md (written, revised, replaced,
   or edited in Obsidian) rewrites the chapters that changed in that document.
+- After every push the questions under 「自测题」 (third-level headings, the
+  answer under each) are folded, so a reader sees only the questions and
+  unfolds one to check the answer (owner, 2026-12-24). Feishu's import has no
+  way to say a heading starts folded; it is set on the blocks afterwards.
   It goes one way: the md is the review note. A document edited in Feishu
   since the last push is kept in 「过程文件/历史版本」 before it is written over.
 - Pushes run on ``feishu_sync``'s single worker, so they never overlap a push
@@ -26,6 +30,7 @@ How:
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import subprocess
@@ -86,6 +91,39 @@ def _node(runner: Any, bin_path: str, doc_id: str) -> dict[str, Any]:
     if not node.get("node_token"):
         raise cli.LarkCliError(f"飞书没说这篇文档在知识库的哪里（{doc_id}）。")
     return node
+
+
+SELF_TEST = "自测题"
+
+
+def _text_of(block: dict[str, Any], kind: str) -> str:
+    body = block.get(kind) if isinstance(block.get(kind), dict) else {}
+    return "".join(str((element.get("text_run") or {}).get("content") or "") for element in body.get("elements") or [])
+
+
+def fold_self_test(runner: Any, bin_path: str, doc_id: str) -> int:
+    """Fold every question heading under 「自测题」 that is not folded yet;
+    returns how many were folded."""
+    from backend.core import lark_cli_exporter as cli
+
+    data = cli._run(runner, [bin_path, "api", "GET", f"/open-apis/docx/v1/documents/{doc_id}/blocks",
+                             "--params", '{"page_size":500}', "--page-all", "--as", "user"], timeout=120)
+    blocks = [block for block in data.get("items") or [] if isinstance(block, dict)]
+    top = [block for block in blocks if block.get("parent_id") == doc_id]
+    inside, unfolded = False, []
+    for block in top:
+        kind = block.get("block_type")
+        if kind in (3, 4):  # a first- or second-level heading starts the next part
+            inside = kind == 4 and _text_of(block, "heading2").strip() == SELF_TEST
+        elif inside and kind == 5 and not (block.get("heading3") or {}).get("style", {}).get("folded"):
+            unfolded.append(str(block["block_id"]))
+    if unfolded:
+        requests = [{"block_id": block_id, "update_text_style": {"style": {"folded": True}, "fields": [3]}}
+                    for block_id in unfolded]
+        cli._run(runner, [bin_path, "api", "PATCH", f"/open-apis/docx/v1/documents/{doc_id}/blocks/batch_update",
+                          "--params", '{"document_revision_id":-1}', "--data", json.dumps({"requests": requests}),
+                          "--as", "user"], timeout=120)
+    return len(unfolded)
 
 
 def _keep_feishu_version(review: Path) -> Any:
@@ -222,6 +260,10 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
         _record(task_id, error=f"复习笔记没发到飞书（{exc}）。笔记本身没受影响，下次检查时会再试。")
         return None
     sync = response.get("sync") if isinstance(response.get("sync"), dict) else {}
+    try:
+        fold_self_test(runner, bin_path, str(sync.get("doc_id") or response.get("doc_id")))
+    except Exception as exc:  # noqa: BLE001 - the note is in Feishu, only unfolded
+        logger.warning("self-test questions of %s not folded in Feishu: %s", task_id, exc)
     modified_at = cli.modified_times(runner, bin_path, [str(sync.get("doc_id"))]).get(str(sync.get("doc_id")))
     _record(task_id, sync=sync, url=response.get("url"), moved=moved, md_digest=cli.note_digest(text),
             feishu_modified_at=modified_at or 0, pushed_at=datetime.now(timezone.utc).isoformat(),

@@ -45,7 +45,7 @@ RESULT_KEY = "review_note"
 # answer length would cut it off partway.
 ANSWER_MAX_TOKENS = 64_000
 # Headings the note must end with; one missing means the answer was cut off.
-REQUIRED_HEADINGS = ("## 主线", "## 术语表", "## 自测题", "## 还没弄清的", "## 出处信息")
+REQUIRED_HEADINGS = ("## 主线", "## 自测题", "## 还没弄清的")
 
 SKILL_PATH = Path(__file__).resolve().parent.parent / "note_skills" / "fluentflow-review-note" / "SKILL.md"
 REVIEW_SUFFIX = "_复习笔记"
@@ -435,13 +435,6 @@ def _strip_fence(text: str) -> str:
     return text.strip()
 
 
-def _with_base_line(text: str, version: dict[str, Any]) -> str:
-    """The base version as FluentFlow read it, under 出处信息: the model's own
-    copy of it is not trusted to be exact."""
-    line = f"- 底稿版本：{Path(version['path']).name}，修改于 {version['modified_at']}，内容指纹 {version['sha256'][:12]}"
-    return text.rstrip() + "\n" + line + "\n"
-
-
 def _keep_previous(target: Path, label: str = "重新生成前") -> None:
     """Copy the review note about to be replaced into 「过程文件/历史版本」,
     made when the folder has none: an earlier version is never just lost.
@@ -562,7 +555,7 @@ def _finish_write(
     version = inputs["version"]
     # The rules ask for no sources; one written anyway out of habit names a
     # chapter table the model was never given, so it is dropped.
-    note = note_spacing.tidy(_with_base_line(_LEFTOVER_CITE.sub("", answer), version))
+    note = note_spacing.tidy(_LEFTOVER_CITE.sub("", answer))
     target = review_path_for(path)
     _write_in_place(target, note)
     pdf = _pdf(note, target)
@@ -582,12 +575,14 @@ def _finish_write(
     return {"task_id": (job or {}).get("task_id"), **record}
 
 
+# Review notes written before 2026-12-24 end with a 出处信息 section that
+# carries this line; a revision keeps it where it was.
 _BASE_LINE = re.compile(r"(?m)^- 底稿版本：.*\n?")
 
 REVISE_RULES = (
     "\n\n## 这次是修改一份已经写好的复习笔记\n\n"
     "用户读过下面这份复习笔记，提了意见。只按意见改；意见没提到的内容"
-    "（知识点的正文、「我的笔记」框、判断框、术语表、自测题、还没弄清的）原样保留，"
+    "（知识点的正文、「我的笔记」框、判断框、自测题、还没弄清的）原样保留，"
     "只在结构变了需要跟着改时才改（比如三级标题的编号和顺序变了，自测题、知识地图和"
     "「还没弄清的」里链到它的地方逐字跟着改）。"
     "早先写的笔记里可能还有〔S12 1:05:20〕〔L1〕这样的出处记号（现在的写法不再写出处）："

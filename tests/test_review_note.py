@@ -75,21 +75,15 @@ ANSWER = """# 数据库扩容：复习笔记
 
 - 读请求按小时统计，高峰在晚上。
 
-## 术语表
-
-- **从库**：只负责被读取的副本。
-
 ## 自测题
 
-1. 为什么要扩容？→ [[#（一）读请求占九成|看答案]]
+### 1. 为什么要扩容？
+
+读请求占九成。详见：[[#（一）读请求占九成|（一）读请求占九成]]
 
 ## 还没弄清的
 
 底稿里没有剩下的存疑。
-
-## 出处信息
-
-- 录像日期：未知。
 """
 
 # A review note written before 2026-11-06, when each point carried its
@@ -98,8 +92,8 @@ LEGACY = ANSWER.replace(
     "- 读请求按小时统计，高峰在晚上。",
     f"- 读请求按小时统计，高峰在晚上。[[{STEM}#一、为什么要扩容#（一）读太多|第一章（一）]] 0:20",
 ).replace(
-    "## 术语表",
-    f"**出处**：[[{STEM}#一、为什么要扩容|第一章]] 0:40、[[{STEM}#一、为什么要扩容#（一）读太多|第一章（一）]] 0:20\n\n## 术语表",
+    "## 自测题",
+    f"**出处**：[[{STEM}#一、为什么要扩容|第一章]] 0:40、[[{STEM}#一、为什么要扩容#（一）读太多|第一章（一）]] 0:20\n\n## 自测题",
 )
 
 SECTION_ROWS = [
@@ -178,7 +172,7 @@ def test_written_beside_the_base_without_sources_and_with_the_base_version(tmp_p
     assert f"[[{STEM}#" not in text and "〔S" not in text
     assert "（转录稿补充）：\n- 读请求按小时统计，高峰在晚上。\n" in text
     sha = hashlib.sha256(BASE.encode("utf-8")).hexdigest()
-    assert f"内容指纹 {sha[:12]}" in text
+    assert "底稿版本" not in text  # the base is recorded on the task, not printed in the note
     assert (folder / f"{STEM}.md").read_text(encoding="utf-8") == BASE
     assert no_browser and no_browser[0][1] == folder and no_browser[0][2] == "课_复习笔记"
     record = job_store.get_job("t-review-1")["result"]["review_note"]
@@ -203,7 +197,9 @@ def test_the_model_sees_the_users_corrections_and_the_transcript_and_no_chapter_
     assert "章节表" not in user and "〔S" not in user and "0:20–0:50" not in user
     # The rules ask for no source: no citation form, no 出处 item, none per supplement.
     assert "〔编号" not in system and "**出处**" not in system and "每项带" not in system
-    assert "正文里不写出处" in system and "（转录稿补充）：" in system and "## 出处信息" in system
+    assert "正文里不写出处" in system and "（转录稿补充）：" in system
+    # No glossary and no source section; each self-test question is a heading with its answer under it.
+    assert "## 出处信息" not in system and "`## 术语表" not in system and "### 1. " in system
     assert "转录里说读请求占九成" in user
     assert "复习笔记不设字数上限：底稿里的实质内容全部保留" in user
 
@@ -386,7 +382,7 @@ def test_on_paper_a_link_back_to_the_follow_along_note_keeps_only_its_words():
 def test_the_writing_rules_use_no_example_from_the_interview_they_were_tried_on():
     skill = review_note.skill_text()
     assert not any(word in skill for word in ("罗福莉", "MiMo", "OpenClaw", "MTP", "MLA"))
-    for heading in ("## 主线", "## 术语表", "## 自测题", "## 还没弄清的", "## 出处信息"):
+    for heading in review_note.REQUIRED_HEADINGS:
         assert f"`{heading}" in skill or heading in skill
 
 
