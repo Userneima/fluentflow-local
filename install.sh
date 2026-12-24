@@ -315,7 +315,8 @@ fail() {
 desktop_app() {
 	local app
 	for app in "${HOME}/Desktop/HourNote.app" "${HOME}/Desktop/FluentFlow Local.app"; do
-		if [[ -d "$app" ]]; then
+		# 只认安装装的那个（看 CFBundleIdentifier），别打开用户自己的同名应用。
+		if [[ -d "$app" && "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${app}/Contents/Info.plist" 2>/dev/null)" == "com.fluentflow.local.launcher" ]]; then
 			echo "$app"
 			return 0
 		fi

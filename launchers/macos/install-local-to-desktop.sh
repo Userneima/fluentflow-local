@@ -6,7 +6,9 @@
 # 不是 .command，是为了和这台机器上 VerbaLab / CrystalSay / Glimmer Web 一致。
 #
 # 产品 2026-12-24 从 FluentFlow 改名为 HourNote：新应用装好后，删掉这个脚本以前装的
-# 「FluentFlow Local.app」（按 CFBundleIdentifier 认，用户自己的同名东西不动）。
+# 「FluentFlow Local.app」。是不是这个脚本装的按 CFBundleIdentifier 认：桌面上已有
+# 一个不是它装的「HourNote.app」时不碰，照旧装成「FluentFlow Local.app」；两个名字
+# 都被别的东西占了就停下，什么都不删。
 # 更早装的桌面「FluentFlow Local.command」不删，两者可以共存。
 set -euo pipefail
 
@@ -17,8 +19,17 @@ LAUNCHER="${SCRIPT_DIR}/FluentFlowLocal.command"
 APP_NAME="HourNote"
 OLD_APP="${HOME}/Desktop/FluentFlow Local.app"
 DEST="${HOME}/Desktop/${APP_NAME}.app"
+BUNDLE_ID="com.fluentflow.local.launcher"
 
 fail() { echo "✗ $1" >&2; exit 1; }
+ours() { [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$1/Contents/Info.plist" 2>/dev/null)" == "$BUNDLE_ID" ]]; }
+
+if [[ -e "$DEST" ]] && ! ours "$DEST"; then
+	echo "  桌面上已有一个不是 HourNote 装的「HourNote.app」，不动它，图标照旧叫「FluentFlow Local」。"
+	APP_NAME="FluentFlow Local"
+	DEST="$OLD_APP"
+	[[ -e "$DEST" ]] && ! ours "$DEST" && fail "桌面上的「HourNote.app」和「FluentFlow Local.app」都不是 HourNote 装的，没有覆盖；挪走其中一个再装"
+fi
 
 [[ -f "$SOURCE" ]] || fail "找不到 $SOURCE"
 [[ -f "$LAUNCHER" ]] || fail "找不到 $LAUNCHER"
@@ -53,7 +64,6 @@ done
 # 所以先 Add 再 Set。改完 plist 会让 osacompile 刚打的签名对不上，必须重签，
 # 否则 Gatekeeper 可能拒绝启动。
 PLIST="${DEST}/Contents/Info.plist"
-BUNDLE_ID="com.fluentflow.local.launcher"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string ${BUNDLE_ID}" "$PLIST" >/dev/null 2>&1 ||
 	/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${BUNDLE_ID}" "$PLIST" >/dev/null 2>&1 || true
 /usr/libexec/PlistBuddy -c "Set :CFBundleName ${APP_NAME}" "$PLIST" >/dev/null 2>&1 || true
@@ -66,7 +76,7 @@ echo "✓ 已安装：${DEST}"
 echo "  代码目录：${REPO}"
 echo "  启动入口：backend.local_main（本地版）"
 echo "  日志：${HOME}/Library/Logs/FluentFlow/local.log"
-if [[ -d "$OLD_APP" && "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${OLD_APP}/Contents/Info.plist" 2>/dev/null)" == "$BUNDLE_ID" ]]; then
+if [[ "$DEST" != "$OLD_APP" && -d "$OLD_APP" ]] && ours "$OLD_APP"; then
 	rm -rf "$OLD_APP" && echo "  已删掉桌面上改名前的「FluentFlow Local」。"
 fi
 if [[ -e "${HOME}/Desktop/FluentFlow Local.command" ]]; then

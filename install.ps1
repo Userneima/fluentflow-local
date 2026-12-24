@@ -349,7 +349,8 @@ function Get-DesktopLauncher {
     $Desktop = [Environment]::GetFolderPath("Desktop")
     foreach ($Name in @("HourNote.cmd", "FluentFlow Local.cmd")) {
         $Path = Join-Path $Desktop $Name
-        if (Test-Path -LiteralPath $Path) { return $Path }
+        # Only the shortcut the installer made (it sets FLUENTFLOW_REPO), not a user's own file of that name.
+        if ((Test-Path -LiteralPath $Path) -and ((Get-Content -Raw -LiteralPath $Path) -match "FLUENTFLOW_REPO=")) { return $Path }
     }
     return $null
 }

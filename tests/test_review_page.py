@@ -229,7 +229,7 @@ def test_a_word_quoted_from_the_transcript_is_played_where_it_is_said(tmp_path, 
 
 
 def test_only_wordings_that_quote_the_transcript_pin_the_word():
-    for quoting in ("（转录为「", "（转录「", "（存疑：转录原文「", "（转录稿此处作「", "（转录稿写作 "):
+    for quoting in ("（转录为「", "（转录「", "（存疑：转录原文「", "（转录稿此处作「", "（转录稿写作 ", "（转录稿显示为「", "（转录记为「"):
         assert rp._QUOTES_TRANSCRIPT.search(quoting), quoting
     for guessing in ("（转录不清疑为「", "（转录有误，应为「", "（存疑，疑为「"):
         assert not rp._QUOTES_TRANSCRIPT.search(guessing), guessing

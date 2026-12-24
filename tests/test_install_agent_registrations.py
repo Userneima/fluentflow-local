@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -345,6 +346,99 @@ def test_the_windows_desktop_icon_failure_is_a_warning():
     before = text[:at]
     assert before.rstrip().endswith("try {"), "the icon is made inside try"
     assert "Write-Warning" in text[at:text.index("}", text.index("catch", at)) + 1]
+
+
+_BUNDLE_ID = "com.fluentflow.local.launcher"
+
+
+def _app(path: Path, bundle_id: str) -> Path:
+    (path / "Contents").mkdir(parents=True)
+    subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Add :CFBundleIdentifier string {bundle_id}",
+                    str(path / "Contents" / "Info.plist")], check=True, capture_output=True)
+    return path
+
+
+def _bundle_id(app: Path) -> str:
+    return subprocess.run(["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleIdentifier", str(app / "Contents" / "Info.plist")],
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _make_mac_icon(home: Path, tmp_path: Path) -> subprocess.CompletedProcess:
+    stubs = tmp_path / "stubs"
+    stubs.mkdir(exist_ok=True)
+    (stubs / "open").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")  # no Finder window from a test
+    (stubs / "open").chmod(0o755)
+    env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}"}
+    return subprocess.run(["bash", str(ROOT / "launchers" / "macos" / "install-local-to-desktop.sh")],
+                          capture_output=True, text=True, timeout=120, env=env)
+
+
+@mac_only
+def test_a_users_own_hournote_app_is_left_alone_and_the_icon_keeps_the_old_name(tmp_path):
+    # Codex review of the rename (2026-12-24): the installer removed whatever HourNote.app was on the Desktop.
+    home = tmp_path / "home"
+    theirs = _app(home / "Desktop" / "HourNote.app", "com.example.notes")
+    (theirs / "mine.txt").write_text("keep", encoding="utf-8")
+
+    result = _make_mac_icon(home, tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (theirs / "mine.txt").read_text(encoding="utf-8") == "keep" and _bundle_id(theirs) == "com.example.notes"
+    assert _bundle_id(home / "Desktop" / "FluentFlow Local.app") == _BUNDLE_ID
+
+
+@mac_only
+def test_the_mac_icon_made_before_the_rename_is_replaced_by_hournote(tmp_path):
+    home = tmp_path / "home"
+    _app(home / "Desktop" / "FluentFlow Local.app", _BUNDLE_ID)
+
+    result = _make_mac_icon(home, tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _bundle_id(home / "Desktop" / "HourNote.app") == _BUNDLE_ID
+    assert not (home / "Desktop" / "FluentFlow Local.app").exists()
+
+
+@mac_only
+def test_install_sh_opens_only_the_icon_it_made(tmp_path):
+    function = _bash_function(_read(ROOT / "install.sh"), "desktop_app")
+    home = tmp_path / "home"
+    _app(home / "Desktop" / "HourNote.app", "com.example.notes")
+    ours = _app(home / "Desktop" / "FluentFlow Local.app", _BUNDLE_ID)
+    run = lambda: subprocess.run(["bash", "-c", function + "desktop_app"], capture_output=True, text=True,  # noqa: E731
+                                 env={**os.environ, "HOME": str(home)}).stdout.strip()
+
+    assert run() == str(ours)
+    subprocess.run(["rm", "-rf", str(ours)], check=True)
+    assert run() == ""
+
+
+_POWERSHELL = shutil.which("powershell") if sys.platform == "win32" else shutil.which("pwsh")
+
+
+@pytest.mark.skipif(_POWERSHELL is None, reason="needs PowerShell")
+def test_a_users_own_hournote_cmd_is_left_alone_and_the_icons_keep_the_old_name(tmp_path):
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+    (desktop / "HourNote.cmd").write_bytes("@echo my own script\r\n".encode())
+    # The script asks Windows for the Desktop, which is the real one even with HOME changed
+    # (it wrote to a real Desktop once); point it at the scratch one and skip opening Explorer.
+    text = _read(ROOT / "launchers" / "windows" / "install-local-to-desktop.ps1")
+    asked = '$Desktop = [Environment]::GetFolderPath("Desktop")'
+    shown = text[text.index("Start-Process explorer.exe"):].splitlines()[0]
+    assert text.count(asked) == 1
+    script = tmp_path / "install-local-to-desktop.ps1"
+    script.write_text(text.replace(asked, f"$Desktop = '{desktop}'").replace(shown, "")
+                      .replace("$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path",
+                               f"$ScriptDir = '{ROOT / 'launchers' / 'windows'}'"), encoding="utf-8")
+
+    result = subprocess.run([_POWERSHELL, "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=120)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (desktop / "HourNote.cmd").read_bytes() == "@echo my own script\r\n".encode()
+    assert "FLUENTFLOW_REPO=" in (desktop / "FluentFlow Local.cmd").read_text(encoding="utf-8")
+    assert "FLUENTFLOW_REPO=" in (desktop / "停止 FluentFlow Local.cmd").read_text(encoding="utf-8")
+    assert not (desktop / "停止 HourNote.cmd").exists()
 
 
 # --- uninstalling -------------------------------------------------------------
