@@ -83,7 +83,7 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 export const agentConnectionSentence = (status, now = Date.now()) => {
     if (!status || status.unavailable) return '';
     if (!status.token_configured) return '还连不上：这台电脑没有设访问令牌，重新运行一次安装脚本会写好。';
-    if (!status.last_agent_request_at) return '这次启动 FluentFlow 后还没有 agent 调用过；已经接入过的不用重新接。';
+    if (!status.last_agent_request_at) return '这次启动 HourNote 后还没有 agent 调用过；已经接入过的不用重新接。';
     const minutes = Math.max(0, Math.round((now - status.last_agent_request_at * 1000) / 60000));
     return minutes < 1 ? '这次启动后有 agent 调用过，刚刚还在用。' : `这次启动后有 agent 调用过，最近一次在 ${minutes} 分钟前。`;
 };
@@ -109,7 +109,7 @@ const LocalAgentAccessPanel = ({compact = false, onClose = null, embedded = fals
     const [token, setToken] = useState(() => localStorage.getItem(ACCESS_TOKEN_KEY) || '');
     const [copied, setCopied] = useState('');
     const apiBase = typeof window === 'undefined' ? 'http://127.0.0.1:8000' : window.location.origin;
-    // Opened on the machine that runs FluentFlow, nothing needs a token. From
+    // Opened on the machine that runs HourNote, nothing needs a token. From
     // another device (LAN mode) the page itself needs it to read anything.
     const onThisMachine = typeof window === 'undefined' || LOOPBACK_HOSTS.has(window.location.hostname);
     const runtimeConfig = useApp()?.runtimeConfig || {};
@@ -141,12 +141,12 @@ const LocalAgentAccessPanel = ({compact = false, onClose = null, embedded = fals
                 <div className="mb-4 rounded-[12px] border border-[#e5e5e5] bg-white p-4 dark:border-white/[0.12] dark:bg-white/[0.05]">
                     <label className="mb-2 block text-[14px] font-extrabold text-[#111111] dark:text-white" htmlFor="local-agent-access-token">访问令牌</label>
                     <input id="local-agent-access-token" value={token} onChange={(event) => saveToken(event.target.value)} type="password" autoComplete="off" placeholder="FLUENTFLOW_ACCESS_TOKEN" className="h-10 w-full rounded-[10px] border border-[#dedada] bg-white px-3 text-[14px] font-semibold text-[#111111] outline-none transition focus:border-primary dark:border-white/[0.14] dark:bg-white/[0.06] dark:text-white"/>
-                    <p className="mt-2 text-[12px] font-semibold leading-5 text-[#686a70] dark:text-white/60">从别的设备打开时要填，值在运行 FluentFlow 的电脑的 .env 里，只存在这个浏览器。</p>
+                    <p className="mt-2 text-[12px] font-semibold leading-5 text-[#686a70] dark:text-white/60">从别的设备打开时要填，值在运行 HourNote 的电脑的 .env 里，只存在这个浏览器。</p>
                 </div>
             )}
             <div className="grid gap-3 md:grid-cols-2">
                 <StepCard number="1" icon={ClipboardCopy} title="复制接入命令" body="按你用的 AI 工具复制下面的命令，到终端运行一次。"/>
-                <StepCard number="2" icon={Rocket} title="直接交给 AI" body="例如：“用 FluentFlow 把这个视频做成笔记：&lt;链接&gt;”。"/>
+                <StepCard number="2" icon={Rocket} title="直接交给 AI" body="例如：“用 HourNote 把这个视频做成笔记：&lt;链接&gt;”。"/>
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
                 <CodeBlock label="Claude Code" value={commands.claude} copied={copied === 'claude'} onCopy={onCopy('claude')}/>
@@ -159,7 +159,7 @@ const LocalAgentAccessPanel = ({compact = false, onClose = null, embedded = fals
                 <span>
                     {commands.complete
                         ? '验证会提交一段测试文字，任务列表里会多一条测试任务。'
-                        : `命令里的 ${PATH_PLACEHOLDER} 要换成 FluentFlow 所在的文件夹。`}
+                        : `命令里的 ${PATH_PLACEHOLDER} 要换成 HourNote 所在的文件夹。`}
                 </span>
             </div>
         </>
@@ -170,7 +170,7 @@ const LocalAgentAccessPanel = ({compact = false, onClose = null, embedded = fals
         <section className={compact ? 'flex min-h-0 flex-1 flex-col' : 'mx-auto w-full max-w-5xl px-6 py-8 lg:px-10'}>
             <header className={`${compact ? 'border-b border-[#e5e5e5] px-5 py-4 dark:border-white/[0.12]' : 'mb-6'} flex items-start justify-between gap-4`}>
                 <div className="min-w-0">
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#85868c] dark:text-white/50">FluentFlow MCP</p>
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#85868c] dark:text-white/50">HourNote MCP</p>
                     <h1 id={compact ? 'agent-access-title' : undefined} className={`${compact ? 'text-[16px] leading-6' : 'text-[20px] leading-7'} mt-1 font-extrabold text-[#111111] dark:text-white`}>连接本机 AI 工具</h1>
                     <p className="mt-2 max-w-[68ch] text-[14px] font-semibold leading-6 text-[#686a70] dark:text-white/60">配置后，Codex 或 Claude Code 可以在这台电脑上提交视频、等待处理并读取笔记。</p>
                 </div>

@@ -42,7 +42,7 @@ def in_place_source_path(job: dict | None) -> Path | None:
 
     A task submitted by absolute path — the folder intake, the system file
     dialog, the Agent API — is read where it sits and never copied into
-    FluentFlow's own store, so :func:`find_source_file` has nothing to find. Any
+    HourNote's own store, so :func:`find_source_file` has nothing to find. Any
     caller that treats that as "the file is gone" tells the user their recording
     expired while it is sitting on their disk. The path was recorded when the
     task was queued; this reads it back and confirms it is still there.
@@ -53,7 +53,7 @@ def in_place_source_path(job: dict | None) -> Path | None:
     origin = metadata.get("folder_intake")
     recorded = str(origin.get("original_path") or "").strip() if isinstance(origin, dict) else ""
     # A video downloaded from a link is kept in its folder under
-    # ~/Movies/FluentFlow (``output_folder``); that copy outlives FluentFlow's
+    # ~/Movies/FluentFlow (``output_folder``); that copy outlives HourNote's
     # own, which is cleaned up after the retention window.
     recorded = recorded or str(metadata.get("kept_original_path") or "").strip()
     if not recorded:

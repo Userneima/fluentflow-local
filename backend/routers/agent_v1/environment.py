@@ -1,4 +1,4 @@
-"""Agent routes for where FluentFlow keeps its data and its speech models.
+"""Agent routes for where HourNote keeps its data and its speech models.
 
 The judgements live in ``backend/core/env_settings.py``, which reads the paths
 with ``runtime_paths``'s rule and writes ``.env``; these routes only turn a

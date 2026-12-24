@@ -212,8 +212,8 @@ const pickDiagnosis = (diagnosis, lang, raw) => {
 const LOCAL_DIAGNOSES = {
     backend_unreachable: {
         retryable: true,
-        zh: ['本机服务没有响应', '本机服务没有响应，请重新打开 FluentFlow Local；任务和记录都还在。', '重新打开 FluentFlow Local 后再试一次。'],
-        en: ['The local service is not responding', 'The local service is not responding. Reopen FluentFlow Local; your tasks and records are still there.', 'Reopen FluentFlow Local and try again.'],
+        zh: ['本机服务没有响应', '本机服务没有响应，请重新打开 HourNote；任务和记录都还在。', '重新打开 HourNote 后再试一次。'],
+        en: ['The local service is not responding', 'The local service is not responding. Reopen HourNote; your tasks and records are still there.', 'Reopen HourNote and try again.'],
     },
     no_reason: {
         retryable: true,

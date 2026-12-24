@@ -10,7 +10,7 @@ Claude Code's, it lives in the OS keychain, and nothing here reads, copies, or
 forwards it. The only thing this module knows how to do is start the program.
 
 Scope, recorded because it decides whether this file is allowed to exist:
-FluentFlow Local is a private tool for the one person who maintains it, running
+HourNote is a private tool for the one person who maintains it, running
 on their own machine against their own subscription. Anthropic's Agent SDK
 documentation says third-party developers may not offer claude.ai login or
 subscription rate limits *in their products* without prior approval, so the

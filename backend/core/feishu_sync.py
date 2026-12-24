@@ -5,7 +5,7 @@ Requirement (owner, 2026-10-21). A note exported with the user's own identity
 From then on:
 
 - Exporting it again updates that document instead of creating another.
-- When the note changes (edited in FluentFlow, or in Obsidian and taken back
+- When the note changes (edited in HourNote, or in Obsidian and taken back
   in), the document is updated once the changes have stopped for
   ``QUIET_SECONDS``. Only the chapters that changed are rewritten
   (``lark_cli_update._update``).
@@ -715,7 +715,7 @@ _watch_started = False
 def start_watch() -> None:
     """Every ``CHECK_SECONDS``, bring back edits made in Feishu. Started once,
     at service start; the first look comes right away, so edits made while
-    FluentFlow was closed come back."""
+    HourNote was closed come back."""
     global _watch_started
     if _watch_started:
         return

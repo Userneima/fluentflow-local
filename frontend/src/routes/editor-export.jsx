@@ -1,7 +1,7 @@
 // The note pane's 「导出」 menu: the note into the user's Obsidian vault
 // (backend/core/obsidian_export.py; the vault is picked once when there are
 // several, then remembered), or to Notion through the user's own agent, which
-// has the Notion connection FluentFlow does not (backend/core/notion_export.py):
+// has the Notion connection HourNote does not (backend/core/notion_export.py):
 // the item copies the sentence to paste to it. The agent records the page it
 // made after the editor opened, so the menu asks the service for it each time
 // it opens.
@@ -15,7 +15,7 @@ import {useDismissable} from '../lib/useDismissable.js';
 import {button, floatingLayer, optionCard} from '../lib/ui.js';
 
 // What to paste to the agent; it names the task so the agent finds it.
-export const notionAsk = (title, taskId) => `用 FluentFlow 把笔记《${title}》导出到我的 Notion（任务 ${taskId}）。`;
+export const notionAsk = (title, taskId) => `用 HourNote 把笔记《${title}》导出到我的 Notion（任务 ${taskId}）。`;
 
 const VaultDialog = ({zh, vaults, onPick, onCancel}) => {
     const dialogRef = useDismissable(true, onCancel, {closeOnOutsideClick: true, trapFocus: true});

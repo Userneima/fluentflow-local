@@ -3,7 +3,7 @@
 Requirements (owner, 2026-10-15):
 1. When the model names where the content ends and more than half a minute of
    leftover follows, the cut video ends one second after that last line, in
-   FluentFlow's store and in the user's folder, and the transcript stops there.
+   HourNote's store and in the user's folder, and the transcript stops there.
 2. When the model says the content runs to the end, or is unsure, nothing
    changes.
 3. An answer that would cut away more than a quarter of what was said, or

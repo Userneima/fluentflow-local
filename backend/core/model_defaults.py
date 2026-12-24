@@ -4,7 +4,7 @@ Requirement (owner, 2026-10-16): users do not change models themselves, so a
 default fixed in the code left everyone on an old name, or a retired one
 (deepseek-reasoner went unnoticed for months), until they installed a new
 release. The defaults live in one small table, ``recommended_models.json``;
-FluentFlow reads the copy on GitHub at most once a day and keeps the last good
+HourNote reads the copy on GitHub at most once a day and keeps the last good
 one, so changing that file reaches every user without a release. Offline, or
 when the file there is unreadable, the copy shipped with this build is used.
 Only model names travel; nothing about the user is sent.

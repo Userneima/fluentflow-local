@@ -52,11 +52,11 @@ def cut_reminders(
 
 
 @tool(
-    description=("Give up waiting for this conversation to judge the cut: FluentFlow judges it itself "
-        "(让 FluentFlow 自己判断). Use it when the task is waiting for you (get_task's activity has "
+    description=("Give up waiting for this conversation to judge the cut: HourNote judges it itself "
+        "(让 HourNote 自己判断). Use it when the task is waiting for you (get_task's activity has "
         "waiting_for_agent, 等 agent 判断剪辑) and the user says they do not want to judge it, or the "
         "conversation is ending and they agree: otherwise the task waits until the time limit. "
-        "FluentFlow cuts the recording as soon as it may, and the note follows; follow with wait_task. "
+        "HourNote cuts the recording as soon as it may, and the note follows; follow with wait_task. "
         "Refused with 409 (not_waiting) when the task is no longer waiting — already judged, or handed "
         "back before. Only on the user's word."),
     input_schema={
@@ -131,14 +131,14 @@ def list_link_jobs(
 
 
 @tool(
-    description=("Whether a newer FluentFlow is out, and how to update this copy: current (the version "
+    description=("Whether a newer HourNote is out, and how to update this copy: current (the version "
         "running now), latest (the newest release known; null when it is not known), update_available, "
         "update_command (run it to update; releases include the folder, port and bundled installer fallback), checkout (release = the install "
         "command run again, git = a developer's checkout, updated with git pull), enabled (whether "
-        "FluentFlow checks on its own) and reason, which says why latest is null: off (the check is "
+        "HourNote checks on its own) and reason, which says why latest is null: off (the check is "
         "turned off), test_run (a test run with the fake model fetches nothing), checking (the first read "
         "has not come back yet — say it is not known yet, do not promise a version) or unreachable (the "
-        "last attempt reached neither host; FluentFlow tries again on its own). Asking never waits on "
+        "last attempt reached neither host; HourNote tries again on its own). Asking never waits on "
         "the network: the release is read in the background at most once a day. Updating is the user's "
         "to do — show them the command, do not run it. Use it when the user asks whether there is a new "
         "version."),
@@ -149,15 +149,15 @@ def check_release(api_base: str | None = None, client_id: str | None = None) -> 
 
 
 @tool(
-    description=("Stop FluentFlow's local service (停止服务), gracefully, after this answer is sent. "
+    description=("Stop HourNote's local service (停止服务), gracefully, after this answer is sent. "
         "Refused with 409 (tasks_running) while any task is being worked on — the answer names what is "
         "running and the message says to wait; a task waiting for you to judge its cut does not count, "
         "and a restart resumes it. Only on the user's word. It never starts the service to stop it: when "
         "nothing is running the answer says already_stopped and nothing happens. A task submitted in the "
         "moment between the check and the stop is interrupted; it resumes after the next start, so tell "
         "the user not to submit anything just after asking to stop. After it stops, do not "
-        "call any FluentFlow tool in this conversation — a tool call starts the service again and the "
-        "tasks carry on. To use FluentFlow again the user opens it, or asks you to do something that "
+        "call any HourNote tool in this conversation — a tool call starts the service again and the "
+        "tasks carry on. To use HourNote again the user opens it, or asks you to do something that "
         "needs it and your next tool call starts it. The pages go down with the service; say that before "
         "calling."),
     input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},
@@ -174,7 +174,7 @@ def stop_service(api_base: str | None = None, client_id: str | None = None) -> d
             "ok": True,
             "stopping": True,
             "unknown": True,
-            "sentence": "停止的请求已经发出去了，之后连接断了：服务多半已经停了。别调 FluentFlow 的工具去确认，一调就会把它重新启动。",
+            "sentence": "停止的请求已经发出去了，之后连接断了：服务多半已经停了。别调 HourNote 的工具去确认，一调就会把它重新启动。",
         }
     if answer.get("ok") is False and answer.get("status") is None:
         # Nothing answered: there is no service to stop, and starting one to
@@ -183,6 +183,6 @@ def stop_service(api_base: str | None = None, client_id: str | None = None) -> d
             "ok": True,
             "stopping": False,
             "already_stopped": True,
-            "sentence": "FluentFlow 现在没有在运行（这个地址上没有应答），不用停。",
+            "sentence": "HourNote 现在没有在运行（这个地址上没有应答），不用停。",
         }
     return answer

@@ -1,4 +1,4 @@
-"""Resolve and download shared video links for FluentFlow."""
+"""Resolve and download shared video links for HourNote."""
 
 # yt-dlp is started with an empty stdin (``_run_process``): a child that
 # inherits the terminal can sit waiting on it (an ffmpeg did, 2026-11-25; the
@@ -477,7 +477,7 @@ def link_of_task(job: dict[str, Any]) -> str | None:
 
 
 def extract_first_url(input_text: str) -> str | None:
-    """The link to fetch: the first one FluentFlow supports, else the first one.
+    """The link to fetch: the first one HourNote supports, else the first one.
 
     Share text can carry more than one link (a shop link before the video, two
     videos pasted together); only one is fetched, and ``extra_urls_ignored``
@@ -1514,8 +1514,8 @@ def _browser_label(browser: str) -> str:
 
 def _unreadable_login_message(browser: str, site: str) -> str:
     return (
-        f"读不到 {_browser_label(browser)} 里的{site}登录：系统不允许 FluentFlow 读取这个浏览器的数据。"
-        "可以在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里允许启动 FluentFlow 的程序，"
+        f"读不到 {_browser_label(browser)} 里的{site}登录：系统不允许 HourNote 读取这个浏览器的数据。"
+        "可以在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里允许启动 HourNote 的程序，"
         "或者先把视频下载到本机，用「本机文件」处理。"
     )
 
@@ -1916,9 +1916,9 @@ _MAC_BROWSER_DATA = {
 
 def _permission_denied_message(name: str) -> str:
     return (
-        f"macOS 不允许 FluentFlow 读取 {name} 的数据，所以读不到登录态。"
-        "到「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开启动 FluentFlow 的那个程序（通常是「终端」），"
-        "然后退出 FluentFlow 再打开，权限才会生效。"
+        f"macOS 不允许 HourNote 读取 {name} 的数据，所以读不到登录态。"
+        "到「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开启动 HourNote 的那个程序（通常是「终端」），"
+        "然后退出 HourNote 再打开，权限才会生效。"
     )
 
 

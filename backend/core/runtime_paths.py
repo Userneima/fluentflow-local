@@ -1,4 +1,4 @@
-"""Runtime storage paths for FluentFlow.
+"""Runtime storage paths for HourNote.
 
 Code lives in the repository. Runtime data belongs in a user/system data
 directory unless an explicit environment variable says otherwise.
@@ -277,7 +277,7 @@ def bundled_tools_bin() -> Path:
     """Where the installer puts the tools it downloads (FFmpeg, uv).
 
     The installer downloads them here instead of going through a package manager
-    that would ask for a password, so an agent can install FluentFlow unattended.
+    that would ask for a password, so an agent can install HourNote unattended.
     """
     return app_data_root() / "bin"
 

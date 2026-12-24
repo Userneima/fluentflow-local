@@ -14,7 +14,7 @@ are saved in the service (decision 6.31) and read here like any other
 preference, so the page and an agent asking get the same lines. Voice cleanup
 and the start page's default source still live in the browser and come in
 ``choices``; without them (an agent asking) the line describes a job an agent
-submits, and the cut is judged by that agent when FluentFlow has no model of
+submits, and the cut is judged by that agent when HourNote has no model of
 its own.
 
 Every sentence comes in Chinese and English: ``{"zh": ..., "en": ...}``.
@@ -157,7 +157,7 @@ def _cutting(for_agent: bool) -> dict[str, Any]:
         label = _provider_label(str(local_ai_kwargs().get("provider") or ""))
         who = (f"{label} 只按转录稿判断剪哪里", f"{label} decides the cuts from the transcript only")
     elif for_agent:
-        who = ("FluentFlow 没有判断模型，由提交任务的 agent 判断剪哪里", "FluentFlow has no model, so the agent that submits decides the cuts")
+        who = ("HourNote 没有判断模型，由提交任务的 agent 判断剪哪里", "HourNote has no model, so the agent that submits decides the cuts")
     else:
         who = ("没有判断模型，只按音量剪", "No model to decide, so cuts follow loudness only")
     return {
@@ -372,10 +372,10 @@ def _agent() -> dict[str, Any]:
         summary = _t("还连不上：这台电脑没有设访问令牌，重新运行一次安装脚本会写好。",
                      "Cannot connect yet: no access token is set on this computer; running the installer again writes one.")
     elif not status["last_agent_request_at"]:
-        summary = _t("这次启动 FluentFlow 后还没有 agent 调用过；已经接入过的不用重新接。",
-                     "No agent has called FluentFlow since it started; one already set up needs nothing more.")
+        summary = _t("这次启动 HourNote 后还没有 agent 调用过；已经接入过的不用重新接。",
+                     "No agent has called HourNote since it started; one already set up needs nothing more.")
     else:
-        summary = _t("这次启动后有 agent 调用过。", "An agent has called FluentFlow since it started.")
+        summary = _t("这次启动后有 agent 调用过。", "An agent has called HourNote since it started.")
     return {"id": "agent", "title": _t("你的 agent", "Your agent"), "summary": summary, "level": "ok",
             "last_agent_request_at": status["last_agent_request_at"]}
 

@@ -1,6 +1,6 @@
 {
   "updated": "2026-10-18",
-  "note": "Each provider's default: the cheapest model that is good enough to write notes, by the provider's own name that follows its newest model where one exists. FluentFlow reads this file from GitHub once a day, so a change here reaches every user without a new release. Check each provider's official model and pricing pages before changing it.",
+  "note": "Each provider's default: the cheapest model that is good enough to write notes, by the provider's own name that follows its newest model where one exists. HourNote reads this file from GitHub once a day, so a change here reaches every user without a new release. Check each provider's official model and pricing pages before changing it.",
   "providers": {
     "deepseek": {
       "text": "deepseek-flash"

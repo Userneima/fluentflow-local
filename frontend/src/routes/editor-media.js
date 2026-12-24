@@ -177,7 +177,7 @@ export const useMediaSource = ({result, matchedLocalSourceFile, lang}) => {
         return () => { cancelled = true; };
     }, [mediaSourceKey, replaceMediaUrl, loadMediaFile, openJobMedia]);
 
-    // Why FluentFlow has no audio of its own to play, when making it failed
+    // Why HourNote has no audio of its own to play, when making it failed
     // after the transcription started (decision 4.23): the service words it,
     // only the task's own record carries it, and the player says it when
     // nothing plays. A retry that made the audio after all leaves the old

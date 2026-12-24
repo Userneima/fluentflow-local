@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize FluentFlow STT performance events from SQLite."""
+"""Summarize HourNote STT performance events from SQLite."""
 
 from __future__ import annotations
 
@@ -241,7 +241,7 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
 def write_markdown(summary: dict[str, Any], output: Path | None) -> None:
     speed = summary["weighted_realtime_speed"]
     lines = [
-        "# FluentFlow STT Performance Report",
+        "# HourNote STT Performance Report",
         "",
         f"- STT samples: {summary['event_count']}",
         f"- Total source duration: {summary['source_duration_seconds']} sec",

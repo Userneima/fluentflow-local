@@ -63,7 +63,7 @@ const changelogUpdatedAt = String(
 const config = {
   apiBase: normalizeApiBase(process.env.FLUENTFLOW_API_BASE),
   version: {
-    app: "FluentFlow",
+    app: "HourNote",
     component: "frontend",
     version: appVersion,
     commit,

@@ -1,7 +1,7 @@
 import {noteProgressDetail, noteProgressShort, noteProgressStatus} from './noteProgress.js';
 import {msgs} from '../app/shared.jsx';
 
-// Translates FluentFlow's own message keys, English when a language lacks one.
+// Translates HourNote's own message keys, English when a language lacks one.
 export const noteProgressT = (lang) => (key) => msgs[lang]?.[key] ?? msgs.en[key] ?? key;
 
 export const TASK_STATE_IDLE = 'idle';
@@ -116,7 +116,7 @@ export const noteWritingLabel = (job = {}, lang = 'zh') => {
 
 // The sentence for a task whose transcript is stored (the service counts it
 // completed) while its note is being written: said as both, with how far the
-// writer has got when it reports (FluentFlow's own writer does; Claude and the
+// writer has got when it reports (HourNote's own writer does; Claude and the
 // user's agent do not). '' for any other task. The owner saw 「已完成」 and an
 // empty note for the 7 minutes the note took (2026-11-21).
 export const noteWritingSentence = (job = {}, lang = 'zh') => {
@@ -204,7 +204,7 @@ export const resumeOffer = (job = {}, lang = 'zh') => {
     return null;
 };
 
-// How long the task's note is, in characters; 0 when FluentFlow holds no note
+// How long the task's note is, in characters; 0 when HourNote holds no note
 // (only a transcript, the note skipped, failed or not written yet). The list
 // carries only the note's first characters, so its length comes separately.
 export const noteCharsOf = (job = {}) => {

@@ -1,4 +1,4 @@
-# One-command install of FluentFlow Local on Windows, for agents (people can run it too):
+# One-command install of HourNote on Windows, for agents (people can run it too):
 #
 #   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.ps1 | iex"
 #
@@ -13,7 +13,7 @@
 #   $env:FLUENTFLOW_INSTALL_SOURCE = "$d\package\source"
 #   iex (Get-Content "$d\package\install.ps1" -Raw -Encoding UTF8)
 #
-# The whole product goes into one folder, FluentFlow, on the drive chosen:
+# The whole product goes into one folder, HourNote, on the drive chosen:
 #   app\        the code and its Python environment
 #   data\       task history, notes, media, the downloaded FFmpeg and Node.js
 #   models\     the transcription models (the Hugging Face cache, HF_HOME)
@@ -29,7 +29,7 @@
 # that same default. Drive C goes to %USERPROFILE%\FluentFlow, another drive to
 # X:\FluentFlow.
 #
-# Then it runs the setup script, starts FluentFlow, registers its MCP tools with
+# Then it runs the setup script, starts HourNote, registers its MCP tools with
 # Claude Code and Codex when they are installed, and checks the MCP server.
 # Nothing asks for administrator rights. An existing install keeps its code
 # (including one from before the one-folder layout, %USERPROFILE%\fluentflow-local);
@@ -248,7 +248,7 @@ function Test-FluentFlowInside([string]$Path, [string]$Folder) {
 # it is now is the update's to remove: a copy or rename the user made of the
 # code folder names another place, or has no marker (the copy in use has none).
 function Set-FluentFlowUpdateCopyAs([string]$Folder, [string]$PlacedAt) {
-    $Lines = @("Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.", [System.IO.Path]::GetFullPath($PlacedAt))
+    $Lines = @("Set aside by a HourNote update; the next update or the uninstaller removes it.", [System.IO.Path]::GetFullPath($PlacedAt))
     [System.IO.File]::WriteAllLines((Join-Path $Folder ".fluentflow-update"), [string[]]$Lines, (New-Object System.Text.UTF8Encoding $false))
 }
 
@@ -273,7 +273,7 @@ function Get-FluentFlowUpdatingMarker([string]$InstallFolder) {
 function Start-FluentFlowUpdating([string]$InstallFolder, [string]$What) {
     $Marker = Get-FluentFlowUpdatingMarker $InstallFolder
     $Busy = "Another update is running (or one was just killed): $Marker is still there. Let it finish, or delete that file once you are sure nothing is running; nothing was changed."
-    $Text = @("FluentFlow Local is being updated ($What); do not start the service from this install while this file exists.", (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
+    $Text = @("HourNote is being updated ($What); do not start the service from this install while this file exists.", (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
     $Bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes(($Text -join "`r`n") + "`r`n")
     for ($Try = 1; $Try -le 2; $Try++) {
         try {
@@ -342,6 +342,18 @@ function Move-FluentFlowFolder([string]$From, [string]$To) {
     }
 }
 
+# The Desktop launcher: HourNote.cmd, or "FluentFlow Local.cmd" made by a
+# version from before the rename (2026-12-24; the latest release may still be
+# one). $null when there is neither.
+function Get-DesktopLauncher {
+    $Desktop = [Environment]::GetFolderPath("Desktop")
+    foreach ($Name in @("HourNote.cmd", "FluentFlow Local.cmd")) {
+        $Path = Join-Path $Desktop $Name
+        if (Test-Path -LiteralPath $Path) { return $Path }
+    }
+    return $null
+}
+
 function Get-FixedDrives {
     $SystemDrive = $env:SystemDrive.TrimEnd('\')
     @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction SilentlyContinue |
@@ -407,7 +419,7 @@ function Find-RunningRoot([string]$ProbePort) {
     # A developer's own git checkout is theirs to update with git; installing the
     # release over it, or running its setup, is not what this command was asked to do.
     if (Test-Path -LiteralPath (Join-Path $Code ".git")) {
-        Write-Host "The FluentFlow answering here runs from a git checkout ($Code); it is not taken over (update it with git pull)."
+        Write-Host "The HourNote answering here runs from a git checkout ($Code); it is not taken over (update it with git pull)."
         return $null
     }
     $Code = (Get-FluentFlowRealPath ([System.IO.Path]::GetFullPath($Code))).TrimEnd('\')
@@ -426,7 +438,7 @@ if (-not $env:FLUENTFLOW_INSTALL_DIR) {
         $ProbePort = if ($env:FLUENTFLOW_LOCAL_PORT) { $env:FLUENTFLOW_LOCAL_PORT } else { "8000" }
         $Running = Find-RunningRoot $ProbePort
         if ($Running) {
-            Write-Host "FluentFlow is running from $Running; updating that install (set FLUENTFLOW_INSTALL_DIR to install elsewhere)."
+            Write-Host "HourNote is running from $Running; updating that install (set FLUENTFLOW_INSTALL_DIR to install elsewhere)."
             $Existing = $Running
         } elseif (-not (Test-Path (Join-Path $LegacyDir "backend\local_main.py"))) {
             Write-Host "For an existing custom install, use the update command on its page or set FLUENTFLOW_INSTALL_DIR, especially if the port changed only in .env."
@@ -443,7 +455,7 @@ if ($env:FLUENTFLOW_INSTALL_DIR) {
     $Drives = Get-FixedDrives
     $Default = Select-DefaultDrive $Drives
     if ($Drives.Count -gt 1 -and (Test-CanAsk)) {
-        Write-Host "FluentFlow needs about 10 GB. Drives on this computer:"
+        Write-Host "HourNote needs about 10 GB. Drives on this computer:"
         foreach ($Drive in $Drives) { Write-Host ("  {0}  {1} GB free" -f $Drive.Name, $Drive.FreeGB) }
         $Answer = (Read-Host "Install to which drive? Press Enter for $Default").Trim().TrimEnd(':', '\')
         if ($Answer) {
@@ -463,15 +475,15 @@ if (Test-Path (Join-Path $Root "backend\local_main.py")) {
 } else {
     $Dir = Join-Path $Root "app"
     $OneFolder = $true
-    # Everything in this folder becomes FluentFlow's, and uninstalling empties
+    # Everything in this folder becomes HourNote's, and uninstalling empties
     # it; so it must be new, empty, or one this installer made (the marker).
     $Marker = Join-Path $Root ".fluentflow-home"
     $HasApp = Test-Path (Join-Path $Dir "backend\local_main.py")
     if ((Test-Path $Marker) -and -not ((Get-Content -Raw $Marker) -match [regex]::Escape($CurrentSid))) {
-        throw "$Root is another Windows account's FluentFlow (its tasks and access token). Install into a folder of your own (FLUENTFLOW_INSTALL_DIR)."
+        throw "$Root is another Windows account's HourNote (its tasks and access token). Install into a folder of your own (FLUENTFLOW_INSTALL_DIR)."
     }
     if ((Test-Path $Root) -and -not (Test-Path $Marker) -and -not $HasApp -and (Get-ChildItem -Force -LiteralPath $Root | Select-Object -First 1)) {
-        throw "$Root already holds other files. Choose a new or empty folder for FluentFlow (FLUENTFLOW_INSTALL_DIR), for example $Root\FluentFlow."
+        throw "$Root already holds other files. Choose a new or empty folder for HourNote (FLUENTFLOW_INSTALL_DIR), for example $Root\FluentFlow."
     }
     # A folder this installer takes for the first time: new, or one that was
     # already there but empty (checked above). Either way it is made private.
@@ -486,7 +498,7 @@ if (Test-Path (Join-Path $Root "backend\local_main.py")) {
         & icacls.exe $Root /inheritance:r /grant:r "*${CurrentSid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
         if ($LASTEXITCODE -ne 0) { Write-Host "Could not make $Root private to this account; other accounts on this computer may read it." }
     }
-    if (-not (Test-Path $Marker)) { Set-Content -Path $Marker -Value "FluentFlow Local lives here; uninstalling removes this folder. Installed by $CurrentSid" -Encoding ASCII }
+    if (-not (Test-Path $Marker)) { Set-Content -Path $Marker -Value "HourNote lives here; uninstalling removes this folder. Installed by $CurrentSid" -Encoding ASCII }
 }
 Write-Host "Installing into $Root"
 
@@ -505,7 +517,7 @@ if (-not (Test-Path -LiteralPath $Dir) -and (Test-FluentFlowUpdateCopy "$Dir.old
 # a folder the user copied or renamed to app.old is theirs.
 function Assert-OwnLeftover([string]$Path) {
     if ((Test-Path $Path) -and -not (Test-FluentFlowUpdateCopy $Path)) {
-        throw "$Path exists and was not made by a FluentFlow update. A copy an interrupted update left behind has no marker either: if it is this install's, delete it and run this again; if it is yours, move or rename it first"
+        throw "$Path exists and was not made by a HourNote update. A copy an interrupted update left behind has no marker either: if it is this install's, delete it and run this again; if it is yours, move or rename it first"
     }
 }
 
@@ -529,7 +541,7 @@ $Current = if ($HaveCode) { (Get-Content -Raw (Join-Path $Dir "VERSION")).Trim()
 if ($IsGit) {
     Write-Host "Using the git checkout in $Dir as it is (update it with git pull, then run this again)."
 } else {
-    if (-not $HaveCode -and (Test-Path $Dir)) { throw "$Dir exists but is not a FluentFlow Local folder. Set FLUENTFLOW_INSTALL_DIR to another place." }
+    if (-not $HaveCode -and (Test-Path $Dir)) { throw "$Dir exists but is not a HourNote folder. Set FLUENTFLOW_INSTALL_DIR to another place." }
   $LocalSource = $env:FLUENTFLOW_INSTALL_SOURCE
   $Unzipped = $null
   if ($LocalSource) {
@@ -539,12 +551,12 @@ if ($IsGit) {
         $Inner = Get-ChildItem $Unzipped -Directory | Where-Object { Test-Path (Join-Path $_.FullName "backend\local_main.py") } | Select-Object -First 1
         $LocalSource = if (Test-Path (Join-Path $Unzipped "backend\local_main.py")) { $Unzipped } else { $Inner.FullName }
     }
-    if (-not $LocalSource -or -not (Test-Path (Join-Path $LocalSource "backend\local_main.py"))) { throw "FLUENTFLOW_INSTALL_SOURCE is not a FluentFlow Local release: $($env:FLUENTFLOW_INSTALL_SOURCE)" }
+    if (-not $LocalSource -or -not (Test-Path (Join-Path $LocalSource "backend\local_main.py"))) { throw "FLUENTFLOW_INSTALL_SOURCE is not a HourNote release: $($env:FLUENTFLOW_INSTALL_SOURCE)" }
     $Latest = (Get-Content -Raw (Join-Path $LocalSource "VERSION")).Trim()
     if ($HaveCode) {
-        if ([version]$Latest -gt [version]$Current) { $Updating = $true; Write-Host "Updating FluentFlow Local $Current to $Latest from $LocalSource." }
+        if ([version]$Latest -gt [version]$Current) { $Updating = $true; Write-Host "Updating HourNote $Current to $Latest from $LocalSource." }
         else {
-            Write-Host "FluentFlow Local $Current in $Dir is not older than $Latest in $LocalSource."
+            Write-Host "HourNote $Current in $Dir is not older than $Latest in $LocalSource."
             if ($Unzipped) { Remove-Item -Recurse -Force -LiteralPath $Unzipped -ErrorAction SilentlyContinue }
         }
     }
@@ -598,14 +610,14 @@ if ($IsGit) {
     if ($HaveCode) {
         if ($Latest -and $Current -and ([version]$Latest -gt [version]$Current)) {
             $Updating = $true
-            Write-Host "Updating FluentFlow Local $Current to $Latest."
+            Write-Host "Updating HourNote $Current to $Latest."
         } elseif ($Latest) {
-            Write-Host "FluentFlow Local $Current in $Dir is the latest release."
+            Write-Host "HourNote $Current in $Dir is the latest release."
         } else {
             Write-Host "Could not learn the latest release; keeping $Current in $Dir."
         }
     } elseif (-not $GithubZip -and -not $NpmMeta) {
-        throw "Could not reach github.com or registry.npmmirror.com to download FluentFlow; check the network or proxy."
+        throw "Could not reach github.com or registry.npmmirror.com to download HourNote; check the network or proxy."
     }
   if (-not $HaveCode -or $Updating) {
     Claim-FluentFlowUpdating
@@ -771,15 +783,15 @@ if ($Updating) {
     $OldPort = Get-InstalledPort $Dir
     $Listening = @(Get-NetTCPConnection -LocalPort ([int]$OldPort) -State Listen -ErrorAction SilentlyContinue).Count -gt 0
     if ($Listening -and -not (Test-ServiceUp $OldPort) -and $env:FLUENTFLOW_UPDATE_FORCE -ne "1") {
-        throw "Something on port $OldPort is not answering like FluentFlow (busy, or another program); run this again later, or set FLUENTFLOW_UPDATE_FORCE=1 once you know it may be stopped"
+        throw "Something on port $OldPort is not answering like HourNote (busy, or another program); run this again later, or set FLUENTFLOW_UPDATE_FORCE=1 once you know it may be stopped"
     }
     if (Test-ServiceUp $OldPort) {
         $Busy = Get-BusyTaskCount $OldPort
         if ($Busy -ne 0 -and $env:FLUENTFLOW_UPDATE_FORCE -ne "1") {
-            $What = if ($Busy -lt 0) { "The running FluentFlow could not say whether tasks are being processed" } else { "$Busy task(s) are still being processed" }
+            $What = if ($Busy -lt 0) { "The running HourNote could not say whether tasks are being processed" } else { "$Busy task(s) are still being processed" }
             throw "$What; run this again when they finish (or set FLUENTFLOW_UPDATE_FORCE=1 to stop them; they carry on after the restart)"
         }
-        Write-Host "Stopping the running FluentFlow Local..."
+        Write-Host "Stopping the running HourNote..."
         $StoppedOld = $true
         Get-NetTCPConnection -LocalPort ([int]$OldPort) -State Listen -ErrorAction SilentlyContinue |
             ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
@@ -807,11 +819,11 @@ if ($Updating) {
     Remove-Item -Recurse -Force -LiteralPath "$Dir.new" -ErrorAction SilentlyContinue
     if ($StoppedOld) {
         # It was stopped for the swap that did not happen: start it again.
-        $Launcher = Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd"
-        if (Test-Path $Launcher) { Start-Process $Launcher }
+        $Launcher = Get-DesktopLauncher
+        if ($Launcher) { Start-Process $Launcher }
     }
     Stop-FluentFlowUpdating $UpdatingMarker
-    throw "$Why. Nothing was changed; FluentFlow Local $Current is still in $Dir."
+    throw "$Why. Nothing was changed; HourNote $Current is still in $Dir."
   }
     try {
         Move-FluentFlowFolder "$Dir.new" $Dir
@@ -819,7 +831,7 @@ if ($Updating) {
         Move-FluentFlowFolder "$Dir.old" $Dir
         Remove-Item -Force -LiteralPath (Join-Path $Dir ".fluentflow-update") -ErrorAction SilentlyContinue
         Stop-FluentFlowUpdating $UpdatingMarker
-        throw "Could not put the new version in place ($($_.Exception.Message)); FluentFlow Local $Current is back in $Dir."
+        throw "Could not put the new version in place ($($_.Exception.Message)); HourNote $Current is back in $Dir."
     }
     # The copy in use carries no marker: a copy the user makes of it later is not an update's.
     Remove-Item -Force -LiteralPath (Join-Path $Dir ".fluentflow-update") -ErrorAction SilentlyContinue
@@ -830,19 +842,19 @@ try {
     # A release from before this installer (v0.11.0 and older) has neither its
     # scripts nor its layout: it is installed by the installer it came with.
     if (-not (Test-Path (Join-Path $Dir "launchers\windows\fluentflow-env.ps1"))) {
-        Write-Host "FluentFlow Local $((Get-Content -Raw (Join-Path $Dir 'VERSION')).Trim()) predates this installer; running the installer that came with it."
+        Write-Host "HourNote $((Get-Content -Raw (Join-Path $Dir 'VERSION')).Trim()) predates this installer; running the installer that came with it."
         $env:FLUENTFLOW_INSTALL_DIR = $Dir
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir "install.ps1")
         if ($LASTEXITCODE -ne 0) { throw "Its installer failed; see the lines above." }
         $Port = if ($env:FLUENTFLOW_LOCAL_PORT) { $env:FLUENTFLOW_LOCAL_PORT } else { "8000" }
     } else {
         . (Join-Path $Dir "launchers\windows\fluentflow-env.ps1")
-        # The whole FluentFlow folder may have been moved to another drive since
+        # The whole HourNote folder may have been moved to another drive since
         # the last run: .env still names the old place. Point it here again
         # before anything reads it (a value written as ${FLUENTFLOW_HOME}\… then
         # follows on its own).
         $Repaired = @(Repair-FluentFlowHome $Dir)
-        if ($Repaired.Count -gt 0) { Write-Host "The FluentFlow folder moved; .env now points at $Root again ($($Repaired -join ', '))." }
+        if ($Repaired.Count -gt 0) { Write-Host "The HourNote folder moved; .env now points at $Root again ($($Repaired -join ', '))." }
         Add-FluentFlowFolderLines $Dir $Root $OneFolder
         $Port = Get-FluentFlowPort $Dir
         & powershell -ExecutionPolicy Bypass -File (Join-Path $Dir "launchers\windows\setup-local.ps1") @args
@@ -856,13 +868,13 @@ try {
         $Python = Join-Path $Dir ".venv\Scripts\python.exe"
         $McpScript = Join-Path $Dir "scripts\fluentflow_mcp_server.py"
 
-        Write-Host "== Starting FluentFlow Local =="
+        Write-Host "== Starting HourNote =="
         function Test-Healthy {
             try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:$Port/health").Content -match '"edition":"local"' } catch { return $false }
         }
         if (-not (Test-Healthy)) {
-            $Launcher = Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd"
-            if (Test-Path $Launcher) {
+            $Launcher = Get-DesktopLauncher
+            if ($Launcher) {
                 Start-Process $Launcher
             } else {
                 $LogDir = Join-Path $env:LOCALAPPDATA "FluentFlow\Logs"
@@ -1006,7 +1018,7 @@ try {
             if (-not (Test-Path $ToolDir)) { continue }
             $Target = Join-Path $ToolDir "skills\fluentflow"
             $Marker = Join-Path $Target ".installed-by-fluentflow"
-            if ((Test-Path $Target) -and -not (Test-Path $Marker)) { Write-Host "$Target exists and was not installed by FluentFlow; left alone."; continue }
+            if ((Test-Path $Target) -and -not (Test-Path $Marker)) { Write-Host "$Target exists and was not installed by HourNote; left alone."; continue }
             New-Item -ItemType Directory -Force -Path $Target | Out-Null
             Copy-Item -Force -Recurse (Join-Path $SkillSrc "*") $Target
             Set-Content -Path $Marker -Value "" -Encoding UTF8
@@ -1031,11 +1043,11 @@ try {
     try { Set-FluentFlowUpdateCopy "$Dir.failed" } catch {}
     Move-FluentFlowFolder "$Dir.old" $Dir
     Remove-Item -Force -LiteralPath (Join-Path $Dir ".fluentflow-update") -ErrorAction SilentlyContinue
-    $Launcher = Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd"
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir "launchers\windows\install-local-to-desktop.ps1") | Out-Null
-    if (Test-Path $Launcher) { Start-Process $Launcher }
+    $Launcher = Get-DesktopLauncher
+    if ($Launcher) { Start-Process $Launcher }
     Stop-FluentFlowUpdating $UpdatingMarker
-    throw "Updating to $Latest failed: $Reason. FluentFlow Local $Current is back in $Dir (the failed copy is in $Dir.failed)."
+    throw "Updating to $Latest failed: $Reason. HourNote $Current is back in $Dir (the failed copy is in $Dir.failed)."
 }
 if ($Updating) {
     Remove-Item -Recurse -Force -LiteralPath "$Dir.old" -ErrorAction SilentlyContinue
@@ -1050,8 +1062,8 @@ if ($Updating) {
 Stop-FluentFlowUpdating $UpdatingMarker
 
 Write-Host ""
-Write-Host "FluentFlow Local is installed and running at http://127.0.0.1:$Port"
-$DesktopLauncher = Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd"
-if (Test-Path -LiteralPath $DesktopLauncher) { Write-Host -NoNewline "Open it later from 'FluentFlow Local' on the Desktop. " }
-else { Write-Host -NoNewline "There is no Desktop icon; that is fine: the agent's tools start FluentFlow in the background when they need it. " }
-Write-Host "For a note, give your agent a video file or link (in this conversation or a later one); it transcribes with FluentFlow and writes the note itself, no API key needed."
+Write-Host "HourNote is installed and running at http://127.0.0.1:$Port"
+$DesktopLauncher = Get-DesktopLauncher
+if ($DesktopLauncher) { Write-Host -NoNewline "Open it later from '$([IO.Path]::GetFileNameWithoutExtension($DesktopLauncher))' on the Desktop. " }
+else { Write-Host -NoNewline "There is no Desktop icon; that is fine: the agent's tools start HourNote in the background when they need it. " }
+Write-Host "For a note, give your agent a video file or link (in this conversation or a later one); it transcribes with HourNote and writes the note itself, no API key needed."

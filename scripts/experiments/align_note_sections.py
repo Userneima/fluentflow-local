@@ -3,7 +3,7 @@
 Read-only. Takes a copy of a task's result_json (from fluentflow_jobs.sqlite,
 opened read-only), sends the note (headings tagged with ids) and the cut-video
 transcript (lines tagged with their start time) to the local Claude Code
-subscription -- the same channel and model alias FluentFlow writes notes with --
+subscription -- the same channel and model alias HourNote writes notes with --
 and writes the returned section -> time span table as JSON beside the input.
 
 Nothing here is product logic; it exists to decide whether the "note follows

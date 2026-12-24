@@ -300,7 +300,7 @@ def test_cancelling_a_note_already_with_claude_keeps_its_turn_until_it_stops(mon
 
 
 def test_a_subtitle_files_note_does_not_hold_the_next_recording(monkeypatch, tmp_path):
-    """A subtitle file whose note FluentFlow's text model writes: the minutes
+    """A subtitle file whose note HourNote's text model writes: the minutes
     that note waits on the model use nothing on this machine, so a recording
     submitted meanwhile starts transcribing at once."""
     from backend.core import transcript_note as tn

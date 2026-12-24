@@ -1,4 +1,4 @@
-"""Best-effort SQLite event logging for FluentFlow.
+"""Best-effort SQLite event logging for HourNote.
 
 This module is intentionally small and defensive: analytics failures must never
 interrupt the local processing workflow.

@@ -13,7 +13,7 @@ here are mostly about restraint:
   that cannot run;
 - files a previous pass produced are skipped, so running the same folder twice does
   not cut the cuts;
-- and it stays out of FluentFlow's own storage, where "beside the original" would
+- and it stays out of HourNote's own storage, where "beside the original" would
   mean inside the store.
 
 The hosted application must not have this route at all. A server taking a
@@ -47,7 +47,7 @@ TASK = "task-folder-intake"
 
 @pytest.fixture()
 def folder(tmp_path):
-    """A user's own media folder, outside FluentFlow storage."""
+    """A user's own media folder, outside HourNote storage."""
     media = tmp_path / "Movies" / "lectures"
     media.mkdir(parents=True)
     (media / "0811-morning.mov").write_bytes(b"recording one")
@@ -113,7 +113,7 @@ def test_fluentflows_own_storage_is_refused(tmp_path, monkeypatch):
     (store / "task-1").mkdir(parents=True)
     monkeypatch.setenv("FLUENTFLOW_SOURCE_DIR", str(store))
 
-    with pytest.raises(fi.FolderIntakeError, match="FluentFlow 自己存文件的目录"):
+    with pytest.raises(fi.FolderIntakeError, match="HourNote 自己存文件的目录"):
         fi.resolve_folder(str(store / "task-1"))
 
 
@@ -227,7 +227,7 @@ def test_delivery_never_replaces_another_tasks_folder(folder, monkeypatch):
 
 
 def test_an_upload_gets_no_delivery_because_there_is_nowhere_to_deliver(tmp_path, monkeypatch):
-    """The "original" for an upload is FluentFlow's own copy, inside the store."""
+    """The "original" for an upload is HourNote's own copy, inside the store."""
     store = tmp_path / "store" / "sources" / TASK
     store.mkdir(parents=True)
     monkeypatch.setenv("FLUENTFLOW_SOURCE_DIR", str(tmp_path / "store" / "sources"))
@@ -457,7 +457,7 @@ def test_a_dropped_file_nobody_has_seen_is_answered_no_not_guessed(local_client,
 
 # ── running one of these again ─────────────────────────────────────────────
 #
-# Retry looks for the recording in FluentFlow's own store, which is exactly where
+# Retry looks for the recording in HourNote's own store, which is exactly where
 # a task read in place never put it: the answer was "source file not found" for a
 # file sitting in the user's folder the whole time. On 2026-08-23 that left
 # restarting the service as the only way to re-run a folder that had failed.
@@ -530,7 +530,7 @@ def test_retrying_says_where_the_file_was_when_it_has_moved(local_client, in_pla
 
 
 def test_retrying_from_the_stored_copy_queues_and_writes_the_note(local_client, tmp_path, monkeypatch):
-    """The copy FluentFlow kept goes through the same chain as everything else.
+    """The copy HourNote kept goes through the same chain as everything else.
 
     It used to start its pipeline at once, beside whatever was already running,
     and end at the transcript with no note.

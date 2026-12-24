@@ -1,7 +1,7 @@
 """The note skills: the product's default style, and each user's own.
 
 A skill is a ``SKILL.md`` file of writing rules for the model that writes the
-note. FluentFlow reads it itself and hands it to Claude on every note, on both
+note. HourNote reads it itself and hands it to Claude on every note, on both
 channels, so it is always applied. Claude Code's own skill loading is not used:
 there the model decides whether to open a skill, and the API-key channel has no
 such mechanism (see ``docs/方案/2026-10-09-写笔记改用skill.md``).

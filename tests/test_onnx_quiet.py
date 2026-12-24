@@ -1,6 +1,6 @@
 """onnxruntime's usage reporting is off in the service and in test runs.
 
-Requirement (owner, 2026-10-25): running FluentFlow or its tests must not make
+Requirement (owner, 2026-10-25): running HourNote or its tests must not make
 macOS show "Python quit unexpectedly". The aborts came from onnxruntime's
 reporting thread sending events while the process exited (backend/core/onnx_quiet.py).
 """

@@ -162,7 +162,7 @@ def agent_note_material(
     job = _job_for_request(request, task_id)
     result = job.get("result") or {}
     # While this task's own cut renders it holds the queue, so nothing else
-    # transcribes: taking frames now overlaps the render, as FluentFlow's own
+    # transcribes: taking frames now overlaps the render, as HourNote's own
     # note does (``survey_cut.ranges_while_rendering``).
     if (not instructions_only and not agent_note._stored_frames(task_id, result)
             and not survey_cut.ranges_while_rendering(result) and queue_is_busy()):
@@ -215,7 +215,7 @@ def save_agent_note(
                 "remaining_parts": saved["remaining_parts"],
                 "completed": saved["completed"],
                 "next": saved["next"],
-                # What FluentFlow's check found this part does not say. Non-empty
+                # What HourNote's check found this part does not say. Non-empty
                 # asks the agent to write those points in and save the part again.
                 "coverage": {
                     "checked": any(part.get("checked") for part in saved["coverage"]["parts"]),
@@ -262,7 +262,7 @@ def save_agent_note(
         "ok": True,
         "task_id": task_id,
         "previous_note_restorable": True,
-        # What FluentFlow's own check found the note does not say. The note is
+        # What HourNote's own check found the note does not say. The note is
         # saved either way; a non-empty ``missing`` asks the agent to write
         # those points in and save again.
         "coverage": {

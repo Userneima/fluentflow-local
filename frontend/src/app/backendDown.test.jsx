@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // The local service is not answering. Written from what the person should see:
-// one line at the top saying to reopen FluentFlow Local and that nothing is
+// one line at the top saying to reopen HourNote and that nothing is
 // lost, and no way to submit a job into the void.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -68,7 +68,7 @@ describe('when the local service does not answer', () => {
     it('shows the reopen banner and disables submitting', async () => {
         mount();
         const banner = await screen.findByTestId('backend-down-banner');
-        expect(banner.textContent).toContain('本机服务没有响应，请重新打开 FluentFlow Local；任务和记录都还在。');
+        expect(banner.textContent).toContain('本机服务没有响应，请重新打开 HourNote；任务和记录都还在。');
         expect(screen.getByTestId('submit-video-link').disabled).toBe(true);
     });
 

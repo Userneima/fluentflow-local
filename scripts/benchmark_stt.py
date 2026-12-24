@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark FluentFlow's local STT path on one media file.
+"""Benchmark HourNote's local STT path on one media file.
 
 This uses the same core functions as the app: FFmpeg extraction via
 ``extract_stt_wav`` and transcription via ``transcribe_audio``. It does not

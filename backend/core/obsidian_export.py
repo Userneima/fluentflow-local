@@ -16,7 +16,7 @@ Like the md in the output folder, nothing else is added to the body: section
 times stay in the task (decision 6.37).
 
 Exporting again writes over the same file. When the file was changed in the
-vault since FluentFlow wrote it, that version is kept first, with
+vault since HourNote wrote it, that version is kept first, with
 ``note_versions.keep``, in the task's own storage (not in the vault, where it
 would show up as another note).
 """
@@ -203,7 +203,7 @@ def _copy_shots(task_id: str, files: list[Path], shots: Path, written: dict[str,
 
     A regenerated note reuses screenshot names for new pictures, so a changed
     one is copied again. One the user changed in the vault (marked it up,
-    say) stays when FluentFlow's picture is the one it wrote last time; when
+    say) stays when HourNote's picture is the one it wrote last time; when
     both changed, the user's is kept in the task's storage first."""
     out: dict[str, str] = {}
     if not files:
@@ -279,7 +279,7 @@ def _export(task_id: str, *, client_id: str | None, vault: str | None, page_url:
         # Replacing a note it cannot read would lose it with no copy kept.
         raise ObsidianExportError(f"读不了库里已有的「{md.name}」（{exc}），没有覆盖它。", "unreadable") from exc
     if on_disk and on_disk != text and _digest(on_disk) != previous.get("written_digest"):
-        # Changed in the vault since FluentFlow wrote it: keep that version first.
+        # Changed in the vault since HourNote wrote it: keep that version first.
         kept_md = _artifact_storage_dir() / task_id / "obsidian" / md.name
         kept = note_versions.keep(kept_md, on_disk, note_versions.LOCAL, note_versions.EXPORT)
     written_shots = _copy_shots(task_id, files, shots, previous.get("shot_digests") or {})

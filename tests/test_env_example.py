@@ -1,4 +1,4 @@
-"""The settings template lists only settings FluentFlow Local reads.
+"""The settings template lists only settings HourNote reads.
 
 Requirement: a user who copies ``distribution/local.env.example`` and sets a
 ``FLUENTFLOW_*`` line there gets an effect. A line nothing reads looks like a

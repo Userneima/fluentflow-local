@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// What the note pane says while FluentFlow writes a note (user feedback,
+// What the note pane says while HourNote writes a note (user feedback,
 // 2026-11-09): the stage the writer is really on, the chapters or parts and
 // which are done, the time so far, and the text written so far. With nothing
 // reported it keeps the editor's one sentence.

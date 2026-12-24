@@ -413,7 +413,7 @@ def diagnose_error(
     if raw == "client_disconnect" or "网页在文件传完之前被关掉或刷新了" in raw:
         return _diagnosis(
             "client_disconnect", "上传中断了",
-            "网页在文件传完之前被关掉或刷新了，FluentFlow 没收到完整的文件。",
+            "网页在文件传完之前被关掉或刷新了，HourNote 没收到完整的文件。",
             "重新提交一次，传完之前别关网页；本机文件可以用「本机文件」直接选，不用上传。",
             "Upload interrupted",
             "The page was closed or reloaded before the file finished uploading.",
@@ -427,13 +427,13 @@ def diagnose_error(
         return _diagnosis(
             "backend_folder_access_lost", "后台服务没有文件夹权限",
             "后台服务失去了访问自己程序文件夹的权限（macOS 隐私保护），重试不会好。",
-            "退出 FluentFlow 再重新打开；还不行就到「系统设置 → 隐私与安全性 → 文件与文件夹」，给启动它的终端或应用打开「文稿」权限。",
+            "退出 HourNote 再重新打开；还不行就到「系统设置 → 隐私与安全性 → 文件与文件夹」，给启动它的终端或应用打开「文稿」权限。",
             "The background service lost folder access",
             ("The background service lost permission to its own program folder (macOS privacy protection); retrying will not help."
              if permission_denied else
              "The background service lost permission to its own folder (macOS privacy protection). Retrying will not help."),
-            "Quit and reopen FluentFlow. If it persists, open System Settings → Privacy & Security → "
-            f"Files and Folders and allow Documents for the terminal or app that starts {'it' if permission_denied else 'FluentFlow'}.",
+            "Quit and reopen HourNote. If it persists, open System Settings → Privacy & Security → "
+            f"Files and Folders and allow Documents for the terminal or app that starts {'it' if permission_denied else 'HourNote'}.",
             retryable=False,
         )
     if permission_denied:
@@ -443,19 +443,19 @@ def diagnose_error(
         windows = sys.platform == "win32"
         return _diagnosis(
             "file_permission", "没有权限读写这个文件",
-            (f"Windows 不让 FluentFlow 读写这个位置{path_zh}：文件可能正被别的程序打开，或者放在受保护的文件夹里（Windows 安全中心的「受控文件夹访问」）。"
+            (f"Windows 不让 HourNote 读写这个位置{path_zh}：文件可能正被别的程序打开，或者放在受保护的文件夹里（Windows 安全中心的「受控文件夹访问」）。"
              if windows else
-             f"macOS 的隐私设置挡住了 FluentFlow 读写这个位置{path_zh}，常见于「下载」「桌面」、外接硬盘和别的 App 的文件夹。"),
+             f"macOS 的隐私设置挡住了 HourNote 读写这个位置{path_zh}，常见于「下载」「桌面」、外接硬盘和别的 App 的文件夹。"),
             ("关掉正在用这个文件的程序再重试，或把文件挪到「视频」「文档」里再提交。"
              if windows else
-             "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里允许启动 FluentFlow 的程序，或把文件挪到「影片」「文稿」里再提交。"),
+             "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里允许启动 HourNote 的程序，或把文件挪到「影片」「文稿」里再提交。"),
             "No permission to read or write this file",
-            (f"Windows kept FluentFlow from this location{path_en}: the file may be open in another program, or sit in a protected folder (Controlled folder access in Windows Security)."
+            (f"Windows kept HourNote from this location{path_en}: the file may be open in another program, or sit in a protected folder (Controlled folder access in Windows Security)."
              if windows else
-             f"macOS privacy settings kept FluentFlow from this location{path_en} (often Downloads, Desktop, external drives or another app's folder)."),
+             f"macOS privacy settings kept HourNote from this location{path_en} (often Downloads, Desktop, external drives or another app's folder)."),
             ("Close the program using the file and try again, or move the file to Videos or Documents."
              if windows else
-             "Allow the program that starts FluentFlow under System Settings → Privacy & Security → Full Disk Access, or move the file to Movies or Documents."),
+             "Allow the program that starts HourNote under System Settings → Privacy & Security → Full Disk Access, or move the file to Movies or Documents."),
         )
     if (
         "failed to fetch" in lower
@@ -467,11 +467,11 @@ def diagnose_error(
     ):
         return _diagnosis(
             "backend_unreachable", "本机服务没有响应",
-            "本机服务没有响应，请重新打开 FluentFlow Local；任务和记录都还在。",
-            "重新打开 FluentFlow Local 后再试一次。",
+            "本机服务没有响应，请重新打开 HourNote；任务和记录都还在。",
+            "重新打开 HourNote 后再试一次。",
             "The local service is not responding",
-            "The local service is not responding. Reopen FluentFlow Local; your tasks and records are still there.",
-            "Reopen FluentFlow Local and try again.",
+            "The local service is not responding. Reopen HourNote; your tasks and records are still there.",
+            "Reopen HourNote and try again.",
         )
     if "抖音的登录信息过期了" in raw:
         return _diagnosis(
@@ -504,19 +504,19 @@ def diagnose_error(
         return _diagnosis(
             "non_local_request_refused", "不是本机的请求，已拒绝",
             raw,
-            "在运行 FluentFlow 的这台电脑上用 http://127.0.0.1 打开它。",
+            "在运行 HourNote 的这台电脑上用 http://127.0.0.1 打开它。",
             "Refused: not a request from this computer",
-            "FluentFlow only answers pages opened on the computer that runs it.",
-            "Open FluentFlow at http://127.0.0.1 on the computer that runs it.",
+            "HourNote only answers pages opened on the computer that runs it.",
+            "Open HourNote at http://127.0.0.1 on the computer that runs it.",
             retryable=False,
         )
-    if "从其他设备访问需要访问令牌" in raw or "从局域网里的其他设备打开 FluentFlow" in raw:
+    if "从其他设备访问需要访问令牌" in raw or "从局域网里的其他设备打开 HourNote" in raw:
         return _diagnosis(
             "lan_access_token_missing", "这台设备还没填访问令牌",
-            "从局域网里的其他设备打开 FluentFlow，要先填入运行它的那台电脑上设置的访问令牌。",
+            "从局域网里的其他设备打开 HourNote，要先填入运行它的那台电脑上设置的访问令牌。",
             "打开「菜单 → Agent 接入」，填入访问令牌后刷新页面。",
             "This device has no access token yet",
-            "Opening FluentFlow from another device on the network needs the access token set on the computer that runs it.",
+            "Opening HourNote from another device on the network needs the access token set on the computer that runs it.",
             "Open Menu → Agent access, enter the access token, then reload the page.",
             retryable=False,
         )
@@ -852,7 +852,7 @@ def diagnose_error(
             "暂时无法自动解析这个视频链接。请换一个分享链接，或直接选本机上的视频文件。",
             "换一个分享链接，或直接选本机上的视频文件。",
             "Link cannot be parsed",
-            "FluentFlow cannot parse this video link yet. Try another share link, or upload the video file directly.",
+            "HourNote cannot parse this video link yet. Try another share link, or upload the video file directly.",
             "Try another share link, or upload the video file directly.",
         )
     if "downloaded video is too large" in lower or "file is too large" in lower or "视频文件过大" in raw or "文件超过当前上传限制" in raw:
@@ -933,19 +933,19 @@ def diagnose_error(
             "render_failed", "导出剪后视频时出错了",
             "导出这一步出错了，原片没有动，剪辑判断和转录稿都还在。"
             + ("出错的是这台 Mac 的硬件编码器。" if "videotoolbox" in lower else ""),
-            "让 FluentFlow 再导出一次：处理记录里有「重做这一步」就点它（agent 用 resume_task），没有就在处理说明里点任意一处改判（agent 用 flip_cut_decision）。连续失败的话把这条任务的报错发给维护者。",
+            "让 HourNote 再导出一次：处理记录里有「重做这一步」就点它（agent 用 resume_task），没有就在处理说明里点任意一处改判（agent 用 flip_cut_decision）。连续失败的话把这条任务的报错发给维护者。",
             'Exporting the cut video failed',
             'Exporting failed; the original was not changed, and the cut decisions and transcript are still there.',
-            "Have FluentFlow export again: use Redo this step in the task record (or resume_task for an agent), or change any cut decision to redo it (flip_cut_decision for an agent). If it keeps failing, send this task's error to the maintainer.",
+            "Have HourNote export again: use Redo this step in the task record (or resume_task for an agent), or change any cut decision to redo it (flip_cut_decision for an agent). If it keeps failing, send this task's error to the maintainer.",
         )
     if "no module named yt_dlp" in lower or "no module named 'yt_dlp'" in lower or "本机缺少视频链接解析组件" in raw:
         return _diagnosis(
             "video_parser_config_missing", "视频解析组件缺失",
             "本机缺少视频链接解析组件。",
-            "安装项目依赖后重启 FluentFlow，或暂时改用本机上的视频文件。",
+            "安装项目依赖后重启 HourNote，或暂时改用本机上的视频文件。",
             'Video parser component missing',
             'This computer is missing the video-link parser component.',
-            'Install the project dependencies and restart FluentFlow, or use a local video file for now.',
+            'Install the project dependencies and restart HourNote, or use a local video file for now.',
             retryable=False,
         )
     bilibili_link_failed = "这个 B 站链接" in raw
@@ -985,14 +985,14 @@ def diagnose_error(
         )
     if any(
         token in raw
-        for token in ("视频链接只允许使用公网", "视频下载地址不属于允许的公网媒体域名", "视频链接端口无效", "无账号信息的公网地址", "FluentFlow 不访问的端口或域名")
+        for token in ("视频链接只允许使用公网", "视频下载地址不属于允许的公网媒体域名", "视频链接端口无效", "无账号信息的公网地址", "HourNote 不访问的端口或域名")
     ):
         return _diagnosis(
             "video_source_address_refused", "视频地址不在允许范围",
-            "这个视频的下载地址用了 FluentFlow 不访问的端口或域名，重试也是同样结果。",
+            "这个视频的下载地址用了 HourNote 不访问的端口或域名，重试也是同样结果。",
             "把视频下载到本机后用「本机文件」处理。",
             'Video address is not allowed',
-            "This video's download address uses a port or domain FluentFlow does not access; retrying gives the same result.",
+            "This video's download address uses a port or domain HourNote does not access; retrying gives the same result.",
             'Download the video to this computer and process it with Local files.',
             retryable=False,
         )
@@ -1160,7 +1160,7 @@ def playback_audio_diagnosis(result: Any) -> dict[str, Any] | None:
         action = "腾出磁盘空间后重新提交这条（agent 用 retry_task）；只想边听边校对的话，选择原始音视频就行。"
     else:
         detail = "播放用的音频没做成：把录音转成播放用的音频时出错了。转录稿和笔记不受影响。"
-        action = "选择原始音视频就能边听边校对；要 FluentFlow 自己存一份，重新提交这条（agent 用 retry_task）。"
+        action = "选择原始音视频就能边听边校对；要 HourNote 自己存一份，重新提交这条（agent 用 retry_task）。"
     return {
         "code": "playback_audio_failed",
         "title": "播放用的音频没做成",

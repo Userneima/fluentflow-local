@@ -1,6 +1,6 @@
 """How long each step of a task took, as the task page and agents show it.
 
-Requirements (owner, 2026-10-28: 「在 FluentFlow 里补上每个环节的耗时记录，任务详情里能看到一张分环节耗时表」),
+Requirements (owner, 2026-10-28: 「在 HourNote 里补上每个环节的耗时记录，任务详情里能看到一张分环节耗时表」),
 in the user's terms:
 
 - Every step that ran has a row with how long it took; a step that never ran
@@ -16,14 +16,14 @@ in the user's terms:
   to its save, and reads done, though the flow had recorded the note skipped.
   Until it saves, it reads as still being written.
 - When the user's agent judges the cut (2026-11-05), the cut's row starts
-  where FluentFlow began preparing what the agent reads, and its parts show
+  where HourNote began preparing what the agent reads, and its parts show
   preparing, waiting for the agent to fetch it, the agent judging, and the
   work after the decision; they add up to the row.
 - Transcript corrections the agent did are timed from its first page read to
   the save that left none, and matching the note's sections to playback is a
   row of its own once the agent did it.
 - Only the first note is timed: reading or saving again later (an edit, a
-  rewrite) does not change it, and a note FluentFlow wrote itself keeps its
+  rewrite) does not change it, and a note HourNote wrote itself keeps its
   own time.
 """
 

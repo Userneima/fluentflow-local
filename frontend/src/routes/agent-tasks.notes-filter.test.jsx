@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // The 有笔记 filter (2026-11-19, decision 6.77). Requirements:
-// - 有笔记 shows only records with a note in FluentFlow, and counts them;
+// - 有笔记 shows only records with a note in HourNote, and counts them;
 //   transcript-only records (an agent's batch of clips) and failed ones are left out;
 // - the 全部 / 有笔记 choice is kept: the page opens the way it was left;
 //   the other filters are not kept;

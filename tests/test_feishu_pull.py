@@ -5,7 +5,7 @@ Requirements (owner, 2026-10-21):
    edited there keeps the note's own text, exactly.
 2. It comes back the way the note writes it: a Feishu callout as an Obsidian
    callout of the kind its emoji says, a link to a chapter as [[#标题|文字]],
-   a screenshot FluentFlow put in as the note's own image line (its caption not
+   a screenshot HourNote put in as the note's own image line (its caption not
    doubled), a picture added in Feishu fetched into the screenshots, Feishu's
    escapes undone.
 3. The document only looked at (no chapter different) leaves the note alone.

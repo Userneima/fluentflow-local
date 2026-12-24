@@ -58,7 +58,7 @@ def _rows(task_id):
 
 class FakeDeepSeek:
     """Stands in for DeepSeek's OpenAI-compatible endpoint. It answers each
-    FluentFlow request in the shape that request asks for, and reports usage
+    HourNote request in the shape that request asks for, and reports usage
     the way DeepSeek does (the prompt counts its cache hits)."""
 
     def __init__(self, seen, *, api_key=None, base_url=None, **_kwargs):

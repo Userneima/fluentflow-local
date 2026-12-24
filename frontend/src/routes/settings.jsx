@@ -226,7 +226,7 @@ const Settings = () => {
                         <h2 className="text-sm font-extrabold">{zh ? '账号和 Key' : 'Accounts and keys'}</h2>
                         <p className="mt-0.5 text-xs text-on-surface-variant">{claudeWritesNote
                             ? (zh ? '现在由 Claude 写笔记和判断剪辑；这里的模型 Key 在 Claude 用不了时才用。飞书应用凭证也在这里。' : 'Claude does the work now; these model keys are used only when it is unavailable. Feishu app credentials are here too.')
-                            : (zh ? '填模型 Key 让 FluentFlow 自己写笔记、判断剪辑；飞书应用凭证也在这里。' : 'Model keys let FluentFlow write notes and judge cuts itself; Feishu app credentials are here too.')}</p>
+                            : (zh ? '填模型 Key 让 HourNote 自己写笔记、判断剪辑；飞书应用凭证也在这里。' : 'Model keys let HourNote write notes and judge cuts itself; Feishu app credentials are here too.')}</p>
                     </span>
                     <span className="text-xs font-bold text-on-surface-variant">{accountsOpen ? (zh ? '收起' : 'Close') : (zh ? '展开' : 'Open')}</span>
                 </button>

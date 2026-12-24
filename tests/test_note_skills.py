@@ -1,4 +1,4 @@
-"""The note skills FluentFlow writes with.
+"""The note skills HourNote writes with.
 
 Requirements (2026-10-09, docs/方案/2026-10-09-写笔记改用skill.md):
 

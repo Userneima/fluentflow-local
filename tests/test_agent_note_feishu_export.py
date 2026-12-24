@@ -2,7 +2,7 @@
 
 Requirement (10-18 review, item 13): a task submitted with "export to Feishu
 automatically" on, whose note the user's agent writes, gets its Feishu
-document once the note is saved, the same as a note FluentFlow writes. The
+document once the note is saved, the same as a note HourNote writes. The
 flow's own export step ran before the agent wrote anything. Not exported:
 a task that did not ask, a task still being processed (its own export step
 comes after), and a task that already has a document or an export error.

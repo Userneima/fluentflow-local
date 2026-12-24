@@ -1,6 +1,6 @@
 """Whether a finished note still carries every knowledge point it was written from.
 
-Every way FluentFlow gets a note runs this once the note is written: the text
+Every way HourNote gets a note runs this once the note is written: the text
 model (DeepSeek, OpenAI, Qwen), Claude from the frames, and the user's own agent
 saving through MCP. The check reads the note that will actually be stored, not
 an intermediate plan of it: a point counts as covered when the final text says
@@ -50,7 +50,7 @@ MIN_REVISION_RATIO = 0.9
 # real lectures). The default note skill says the same in its own words.
 NOT_KNOWLEDGE = "课程安排、考勤作业和考试说明、讲者的个人经历和闲聊（用来说明某个观点的例子除外）、口头鼓励、没有具体内容的总结和感想、寒暄、口头语、重复前文的话"
 
-_CHECK_TRANSCRIPT_SYSTEM = f"""你是 FluentFlow 的笔记查漏助手。
+_CHECK_TRANSCRIPT_SYSTEM = f"""你是 HourNote 的笔记查漏助手。
 输入是一段转录文字（原稿的一部分）和根据原稿写成的笔记。
 
 先列出这段原稿讲到的每个知识点：概念和定义、观点和它的依据、方法和步骤、例子、数字、限制条件、讲者特意强调的地方。{NOT_KNOWLEDGE}不算知识点。
@@ -61,7 +61,7 @@ _CHECK_TRANSCRIPT_SYSTEM = f"""你是 FluentFlow 的笔记查漏助手。
 {{"points": [{{"point": "知识点，一句话", "in_note": true}}]}}
 没写到的项加一个 "source" 字段：原稿里讲这一点的要点或原话，供补写用。"""
 
-_CHECK_POINTS_SYSTEM = f"""你是 FluentFlow 的笔记查漏助手。
+_CHECK_POINTS_SYSTEM = f"""你是 HourNote 的笔记查漏助手。
 输入是一份知识点清单（每项有 id）和一份笔记。逐项判断笔记里有没有写到它。
 意思写到了就算写到：换了说法、合并进别的句子、压缩成一句都算。笔记里找不到这个意思才算没写到。
 清单里属于{NOT_KNOWLEDGE}的项，不算没写到。

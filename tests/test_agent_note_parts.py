@@ -16,7 +16,7 @@ than the code:
 - Each part is saved as soon as it is written. The task's note does not change
   until every part is in; then it is the parts joined, and the note before the
   agent started can still be put back.
-- Saved parts live in FluentFlow, not in the conversation: a later call (another
+- Saved parts live in HourNote, not in the conversation: a later call (another
   conversation) carries on from what is saved, and can read a saved part back.
 - Once the note is whole, the answer asks the agent for a read-through; re-saving
   one part updates that part in the note, and the note that can be put back is
@@ -176,7 +176,7 @@ def test_saved_parts_outlive_the_conversation_and_can_be_read_back(job_store, tm
     _material(tmp_path)
     _save(1, _note(1) + "\n\n这是第一部分独有的一句。")
 
-    # Nothing from the first call is passed in: everything comes from FluentFlow.
+    # Nothing from the first call is passed in: everything comes from HourNote.
     read = an.saved_part(TASK, part=1, client_id="anonymous")
     assert "这是第一部分独有的一句" in read["markdown"]
     assert read["total_parts"] == _material(tmp_path)["total_parts"]

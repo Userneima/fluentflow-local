@@ -280,7 +280,7 @@ const Editor = () => {
     const mediaInputRef = useRef(null);
     const splitContainerRef = useRef(null);
 
-    // A file picked here plays for this visit only. FluentFlow keeps no copy:
+    // A file picked here plays for this visit only. HourNote keeps no copy:
     // on this machine that would mean copying a recording of several gigabytes
     // through the browser, for the rare case where both the original and the
     // cut file have gone missing.
@@ -290,8 +290,8 @@ const Editor = () => {
         loadMediaFile(file);
         if (!result?.task_id) return;
         showToast(lang === 'zh'
-            ? '这次可以播放了。FluentFlow 不另存这个文件，下次打开还读不到的话需要再选一次。'
-            : 'Playing now. FluentFlow does not keep a copy, so choose it again next time if it still cannot be found.');
+            ? '这次可以播放了。HourNote 不另存这个文件，下次打开还读不到的话需要再选一次。'
+            : 'Playing now. HourNote does not keep a copy, so choose it again next time if it still cannot be found.');
     };
 
     if (openingUrlTask) return (

@@ -177,7 +177,7 @@ export const LocalAppProvider = ({children}) => {
     }, [checkBackendHealth, reportBackendError]);
 
     // While the service is down, knock every ten seconds so the banner clears
-    // on its own once FluentFlow Local is reopened.
+    // on its own once HourNote is reopened.
     useEffect(() => {
         if (backendHealthy !== false) return undefined;
         const timer = setInterval(() => { checkBackendHealth(); }, HEALTH_RECHECK_MS);

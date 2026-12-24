@@ -214,7 +214,7 @@ def test_the_guide_carries_the_six_options_word_for_word():
 def test_the_skill_is_found_by_the_phrase_and_points_at_the_guide():
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     description = re.search(r"^description: (.*)$", skill, re.M).group(1)
-    assert "带我用一次 FluentFlow" in description
+    assert "带我用一次 HourNote" in description
     assert len(description) <= 1024, "Claude Code cuts a skill description at 1,024 characters"
     assert "first-use.md" in skill and "should_onboard" in skill
 
@@ -224,7 +224,7 @@ def test_the_install_conversation_does_not_send_the_user_away():
     section = text[text.index("## First use"):text.index("## Tell the user how to use it")]
     assert "do not ask them to restart" in section
     assert "first-use.md" in section and "record_first_use" in section and "should_onboard" in section
-    assert "带我用一次 FluentFlow" in section
+    assert "带我用一次 HourNote" in section
 
 
 # --- review of 3b677fa (2026-11-27) -----------------------------------------------

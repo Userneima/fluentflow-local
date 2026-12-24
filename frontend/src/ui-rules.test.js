@@ -1,4 +1,4 @@
-// FluentFlow's interface rules that a machine can check (docs/06-界面规矩.md).
+// HourNote's interface rules that a machine can check (docs/06-界面规矩.md).
 // Each block below is one rule from that document, read off the source files,
 // so a new page or button is held to it without anyone remembering to look.
 import {describe, expect, it} from 'vitest';
@@ -493,7 +493,7 @@ describe('the Chinese interface shows no English placeholders', () => {
     });
 });
 
-// ---- FluentFlow's words ------------------------------------------------------
+// ---- HourNote's words ------------------------------------------------------
 
 // A file chosen on this computer is read where it is, so it is a 本机 file, not
 // an upload or a 本地 one (decision 1.7). 上传 stays for the one path that does

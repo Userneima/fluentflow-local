@@ -1,4 +1,4 @@
-"""Where FluentFlow keeps its data and its models, and moving those two (plan
+"""Where HourNote keeps its data and its models, and moving those two (plan
 2026-11-29, phase 3B).
 
 Requirements:

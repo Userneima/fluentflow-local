@@ -1,7 +1,7 @@
 (*
-  FluentFlow Local — 桌面启动器（AppleScript applet 源文件）
+  HourNote — 桌面启动器（AppleScript applet 源文件）
 
-  由 install-local-to-desktop.sh 用 osacompile 编译成「FluentFlow Local.app」装到
+  由 install-local-to-desktop.sh 用 osacompile 编译成「HourNote.app」装到
   桌面。做成 .app 而不是 .command，是为了在桌面显示应用图标和名称，和这台机器上
   VerbaLab / CrystalSay / Glimmer Web 的做法一致（它们都是 osacompile 的 applet）。
 
@@ -37,7 +37,7 @@
   别把另一个启动器里的注释当成这台机器的既定事实，测一下比抄一遍便宜。
 *)
 
-property bundleDisplayName : "FluentFlow Local"
+property bundleDisplayName : "HourNote"
 -- 安装时由 install-local-to-desktop.sh 替换成真实路径
 property repoPath : "@@REPO@@"
 -- 默认端口，与 FluentFlowLocal.command 一致。on run 开头会按同样的规则读仓库 .env
@@ -90,7 +90,7 @@ on pageServes(theURL)
 end pageServes
 
 on localEditionServes(theURL)
-	-- 页面出得来，还得是本地版。8000 端口上能出页面的不一定是 FluentFlow Local——
+	-- 页面出得来，还得是本地版。8000 端口上能出页面的不一定是 HourNote——
 	-- hosted 版默认也是 8000。FluentFlowLocal.command 一直是查 "execution":"local"
 	-- 才认，这里必须同口径：认错了就会把别人的进程 kill 掉。
 	if not pageServes(theURL) then return false
@@ -140,18 +140,18 @@ on stopService(theURL)
 		set pidList to sh("lsof -nP -iTCP:" & appPort & " -sTCP:LISTEN -t 2>/dev/null | /usr/bin/sort -u | /usr/bin/tr '\\n' ' ' | /usr/bin/sed 's/ *$//'")
 	end try
 	if pidList is "" then
-		display dialog "没有找到正在监听 " & appPort & " 端口的 FluentFlow 进程。它可能已经停止。" buttons {"好"} default button 1 with title bundleDisplayName with icon caution
+		display dialog "没有找到正在监听 " & appPort & " 端口的 HourNote 进程。它可能已经停止。" buttons {"好"} default button 1 with title bundleDisplayName with icon caution
 		return true
 	end if
 
 	try
-		-- pageServes 已先确认这一端口是 FluentFlow Local；这里只发 TERM（而非 KILL），
+		-- pageServes 已先确认这一端口是 HourNote；这里只发 TERM（而非 KILL），
 		-- 让 uvicorn 正常退出。最多等 10 秒，避免 applet 无限卡住。
 		sh("kill " & pidList & "; for i in {1..40}; do curl -sS --max-time 1 " & q(theURL & "health") & " >/dev/null 2>&1 || exit 0; sleep 0.25; done; exit 1")
 		display notification "本地服务已停止" with title bundleDisplayName
 		return true
 	on error
-		display dialog "10 秒内没有确认服务停止。它可能仍在退出；请稍后再打开 FluentFlow。" buttons {"好"} default button 1 with title bundleDisplayName with icon caution
+		display dialog "10 秒内没有确认服务停止。它可能仍在退出；请稍后再打开 HourNote。" buttons {"好"} default button 1 with title bundleDisplayName with icon caution
 		return false
 	end try
 end stopService
@@ -176,7 +176,7 @@ on run
 	try
 		do shell script "test -f " & q(repoPath & "/backend/local_main.py")
 	on error
-		display dialog "找不到 FluentFlow 代码目录：" & return & return & repoPath & return & return & "如果代码目录移动过，请到新目录运行：" & return & "launchers/macos/install-local-to-desktop.sh" buttons {"好"} default button 1 with title bundleDisplayName with icon stop
+		display dialog "找不到 HourNote 代码目录：" & return & return & repoPath & return & return & "如果代码目录移动过，请到新目录运行：" & return & "launchers/macos/install-local-to-desktop.sh" buttons {"好"} default button 1 with title bundleDisplayName with icon stop
 		return
 	end try
 
@@ -196,11 +196,11 @@ on run
 		-- display dialog 最多三个按钮，所以先问「打开 / 其他操作 / 取消」，停止和重启
 		-- 收在第二层。打开是绝大多数双击的目的，必须留在第一层的默认按钮上。
 		try
-			set existingChoice to button returned of (display dialog "FluentFlow Local 已在运行。" & return & return & "「打开」直接跳到页面，不动后台。" & return & "「停止或重启」里可以停掉后台，或用最新代码重新起一个。" buttons {"打开 FluentFlow", "停止或重启", "取消"} default button "打开 FluentFlow" cancel button "取消" with title bundleDisplayName)
+			set existingChoice to button returned of (display dialog "HourNote 已在运行。" & return & return & "「打开」直接跳到页面，不动后台。" & return & "「停止或重启」里可以停掉后台，或用最新代码重新起一个。" buttons {"打开 HourNote", "停止或重启", "取消"} default button "打开 HourNote" cancel button "取消" with title bundleDisplayName)
 		on error number -128
 			return
 		end try
-		if existingChoice is "打开 FluentFlow" then
+		if existingChoice is "打开 HourNote" then
 			try
 				sh("open " & q(appURL))
 			end try

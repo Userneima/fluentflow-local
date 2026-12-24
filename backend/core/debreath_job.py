@@ -315,7 +315,7 @@ def already_cut_reason(source: Path, runner: Callable[..., Any] = silence_cuts.r
     """
     try:
         if silence_cuts.carries_cut_mark(source, runner=runner):
-            return "这份文件是 FluentFlow 剪过的（文件里有标记），空白已经去掉了，不再花一次编码重剪。"
+            return "这份文件是 HourNote 剪过的（文件里有标记），空白已经去掉了，不再花一次编码重剪。"
     except (SilenceCutError, OSError, subprocess.TimeoutExpired):  # pragma: no cover - probing only
         pass
     if CUT_FILE_NAME_MARKER in source.stem:
@@ -725,14 +725,14 @@ def cut_file_on_disk(task_id: str, result: Any) -> Path | None:
 def resolve_source(task_id: str) -> Path:
     """The file to cut, whether it was copied in or left where it sits.
 
-    Looking only in FluentFlow's own store told by-path tasks their source had
+    Looking only in HourNote's own store told by-path tasks their source had
     expired while it sat untouched on the disk — and because the note needs cut
     media, that answer also dead-ended the note with no way out (reported
     2026-09-03 on an 18-minute meeting recording under ~/Movies).
     """
     source = find_source_file(task_id) or in_place_source_path(get_job(task_id))
     if not source:
-        raise DebreathError("源文件已不在本机（可能被挪走、删掉，或处理完一周没动后被 FluentFlow 清理了），无法剪辑；在首页重新提交原片")
+        raise DebreathError("源文件已不在本机（可能被挪走、删掉，或处理完一周没动后被 HourNote 清理了），无法剪辑；在首页重新提交原片")
     if source.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise DebreathError(f"不支持这种文件（{source.suffix or '无扩展名'}）")
     return source

@@ -1,8 +1,8 @@
-"""The connection to FluentFlow and what every tool shares.
+"""The connection to HourNote and what every tool shares.
 
 Holds the call to the backend (``_agent_request``, the access token, the
 client id, which edition answers), the hold that answers a long call "still
-working" (``_held``), the heartbeat that tells FluentFlow which tasks this
+working" (``_held``), the heartbeat that tells HourNote which tasks this
 conversation watches (``_watch``), the result-length helper, and the ``tool``
 decorator every tool module registers with. Tool modules call these through
 this module (``core._agent_request(...)``) so a test that replaces one here
@@ -73,7 +73,7 @@ def _client_id(value: str | None = None) -> str:
     return (value or os.environ.get("FLUENTFLOW_CLIENT_ID") or DEFAULT_CLIENT_ID).strip() or DEFAULT_CLIENT_ID
 
 
-# Which FluentFlow is answering, asked rather than assumed.
+# Which HourNote is answering, asked rather than assumed.
 #
 # Two editions serve the same ``/agent/v1`` routes with different intake, and for
 # a while both answered on 127.0.0.1:8000. The rejection a path submission gets
@@ -83,21 +83,21 @@ def _client_id(value: str | None = None) -> str:
 # scripts. ``/health`` now declares the edition; only the tools that actually
 # need one ask, so pointing this client at either backend still works for the
 # ten tools both editions serve.
-_START_MANUALLY = "请双击桌面上的「FluentFlow Local」启动它，等它把浏览器打开之后重试。"
+_START_MANUALLY = "请双击桌面上的「HourNote」启动它，等它把浏览器打开之后重试。"
 # A 401 is almost always two copies of one token that drifted: the backend reads
 # FLUENTFLOW_ACCESS_TOKEN from the repository .env, the MCP client sends whatever
 # its own config says, and nobody can see both at once from inside a chat.
 _UNAUTHORIZED_HINT = (
     "（后端拒绝了访问令牌。请核对仓库根目录 .env 里的 FLUENTFLOW_ACCESS_TOKEN "
     "和 MCP 客户端配置（例如 ~/.claude.json 或 Codex 的 config.toml）里的 "
-    "FLUENTFLOW_ACCESS_TOKEN 是否完全一致；改过 .env 之后要重启 FluentFlow Local 才生效。）"
+    "FLUENTFLOW_ACCESS_TOKEN 是否完全一致；改过 .env 之后要重启 HourNote 才生效。）"
 )
 
 
 def _start_hint() -> str:
     if _autostart_allowed() and _launcher_path() is not None:
         return (
-            "FluentFlow Local 没在运行时，工具会自己在后台启动它、不打开浏览器；"
+            "HourNote 没在运行时，工具会自己在后台启动它、不打开浏览器；"
             f"启动不成功时再{_START_MANUALLY}"
         )
     return _START_MANUALLY
@@ -106,7 +106,7 @@ def _start_hint() -> str:
 def _unreachable(api_base: str, reason: str) -> dict[str, Any]:
     return {
         "ok": False,
-        "error": f"FluentFlow Local 没有在 {api_base} 应答（{reason}）。{_start_hint()}",
+        "error": f"HourNote 没有在 {api_base} 应答（{reason}）。{_start_hint()}",
         "status": None,
         "payload": None,
     }
@@ -174,7 +174,7 @@ def _require_local_edition(api_base: str) -> dict[str, Any] | None:
         return {
             "ok": False,
             "error": (
-                f"{api_base} 上应答的是 FluentFlow Hosted，这个工具要的是 FluentFlow Local。"
+                f"{api_base} 上应答的是托管版 FluentFlow，这个工具要的是 HourNote。"
                 "托管版按设计不收本机文件路径，它拒绝提交并不代表本地处理这个功能不存在。"
                 f"{_START_MANUALLY}"
             ),
@@ -192,7 +192,7 @@ def _require_local_edition(api_base: str) -> dict[str, Any] | None:
 # (2026-11-26, decision 1.20). When a tool is called and nothing answers on this
 # machine, this process starts the launcher itself, detached, with the page
 # suppressed. The desktop app still opens the page: clicking it is the person
-# saying they want to see FluentFlow.
+# saying they want to see HourNote.
 AUTOSTART_SECONDS = 90.0
 AUTOSTART_POLL_SECONDS = 0.5
 # How long the service gets to answer after the launcher itself has returned:
@@ -274,7 +274,7 @@ def _configured_port() -> int:
 
 
 def _port_answers(host: str, port: int) -> bool:
-    """Whether anything answers on this port here, FluentFlow or not."""
+    """Whether anything answers on this port here, HourNote or not."""
     try:
         with socket.create_connection((host, port), timeout=1):
             return True
@@ -408,9 +408,9 @@ def _start_failed(api_base: str, log_path: Path, reason: str) -> dict[str, Any]:
     return {
         "ok": False,
         "error": (
-            f"FluentFlow Local 没有在 {api_base} 应答。已经试着在后台启动它，但{reason}。\n"
+            f"HourNote 没有在 {api_base} 应答。已经试着在后台启动它，但{reason}。\n"
             f"启动日志：{log_path}\n最后几行：\n{_log_tail(log_path)}\n"
-            "再调一次会重新启动；也可以双击桌面上的「FluentFlow Local」看看它报什么。"
+            "再调一次会重新启动；也可以双击桌面上的「HourNote」看看它报什么。"
         ),
         "status": None,
         "payload": None,
@@ -435,7 +435,7 @@ def _updating_marker() -> Path | None:
 
     One left by a killed run is stale after an hour, the same bound the
     installers use, and is ignored: they clear it and go ahead on their next run,
-    and refusing for ever would leave the agent unable to start FluentFlow.
+    and refusing for ever would leave the agent unable to start HourNote.
     """
     marker = Path(f"{_install_folder()}{UPDATING_MARKER_SUFFIX}")
     try:
@@ -450,7 +450,7 @@ def _updating(marker: Path) -> dict[str, Any]:
         "ok": False,
         "code": "updating",
         "error": (
-            f"FluentFlow Local 正在更新（安装文件夹旁边的 {marker} 还在），这会儿从这份代码起服务会拿到装了一半的一份，所以没有起。"
+            f"HourNote 正在更新（安装文件夹旁边的 {marker} 还在），这会儿从这份代码起服务会拿到装了一半的一份，所以没有起。"
             "更新结束那个文件会被删掉，等几分钟再调一次就行。"
             "确认没有更新在跑时（例如这是被强杀的那次留下的），删掉那个文件再试。"
         ),
@@ -475,7 +475,7 @@ def _port_disagreement(api_base: str, configured: int, asked: int) -> dict[str, 
             f"没有为了凑 {asked} 端口再起一个：同一个代码和数据上两个服务会把对方的任务当成重启中断、重复处理。\n"
             f"两种改法：把 MCP 注册里的 FLUENTFLOW_API_BASE 改成 http://127.0.0.1:{configured}"
             "（Claude Code 用 claude mcp remove/add 重新注册，Codex 改 config.toml），"
-            f"或把 .env 里的 FLUENTFLOW_LOCAL_PORT 改回 {asked} 后重启 FluentFlow Local。"
+            f"或把 .env 里的 FLUENTFLOW_LOCAL_PORT 改回 {asked} 后重启 HourNote。"
         ),
         "status": None,
         "payload": None,
@@ -487,7 +487,7 @@ def _start_local_service(api_base: str) -> dict[str, Any] | None:
 
     None means it was not this tool's to start — an address on another machine,
     the switch turned off, no launcher on this platform, something already
-    holding the port (another program, the hosted edition, a FluentFlow whose
+    holding the port (another program, the hosted edition, a HourNote whose
     health check is failing), or a .env port that disagrees with this client's.
     Nothing is started or stopped then, and the caller keeps its own message
     (except for the port, where the caller has none). An install that is being
@@ -512,7 +512,7 @@ def _start_local_service(api_base: str) -> dict[str, Any] | None:
         if _local_health(api_base) is not None:
             return {"ok": True}  # another caller started it while this one waited
         if not locked:
-            return _start_failed(api_base, log_path, "另一个 FluentFlow 启动还没有结束，服务仍没有应答")
+            return _start_failed(api_base, log_path, "另一个 HourNote 启动还没有结束，服务仍没有应答")
         try:
             process = _run_launcher(log_path)
         except OSError as exc:
@@ -588,7 +588,7 @@ def _outcome_unknown(api_base: str, method: str, exc: FluentFlowApiError) -> dic
         "code": "result_unknown",
         "error": (
             f"调用 {method} {api_base} 时请求已经发出去，之后连接断了（{exc}），"
-            "这一次有没有在 FluentFlow 里生效不确定。先确认现状再决定要不要重试（例如 list_tasks 看有没有多出来的任务，"
+            "这一次有没有在 HourNote 里生效不确定。先确认现状再决定要不要重试（例如 list_tasks 看有没有多出来的任务，"
             "get_task 看这一条到哪一步了）；不确认就重试，提交类的调用会建出第二条任务。"
         ),
         "status": None,
@@ -650,7 +650,7 @@ def _options(**values: Any) -> dict[str, Any]:
 
 # A call that can take longer than a host waits for one tool call. Codex stops
 # waiting after 300 seconds unless its config raises tool_timeout_sec (measured
-# 2026-10-27, decision 5.40) while FluentFlow goes on working; writing a review
+# 2026-10-27, decision 5.40) while HourNote goes on working; writing a review
 # note takes up to 45 minutes. So such a call is answered "still working" after
 # HOLD_SECONDS, and calling the same tool again with the same arguments waits
 # on the same run instead of starting a second one. The run lives on a daemon
@@ -699,7 +699,7 @@ def _held(tool_name: str, arguments: dict[str, Any], work: Any) -> dict[str, Any
         return {
             "ok": True,
             "code": "still_working",
-            "message": "FluentFlow 还在做这一步，没有出错。",
+            "message": "HourNote 还在做这一步，没有出错。",
             "next": (f"Call {tool_name} again with exactly the same arguments: it keeps waiting on this run and "
                      "does not start another. Say nothing to the user in between."),
         }
@@ -709,7 +709,7 @@ def _held(tool_name: str, arguments: dict[str, Any], work: Any) -> dict[str, Any
     return run.answer or {"ok": False, "error": "no answer"}
 
 
-# Which tasks this conversation is responsible for, reported to FluentFlow
+# Which tasks this conversation is responsible for, reported to HourNote
 # every half minute while this process lives. Every agent conversation starts
 # its own MCP process and the process ends with the conversation, so when the
 # reports stop, a task waiting for this agent to judge its cut stops waiting
@@ -747,7 +747,7 @@ def _heartbeat_once() -> None:
             autostart=False,
         )
         if not isinstance(answer, dict) or answer.get("ok") is False or not isinstance(answer.get("watching"), list):
-            continue  # FluentFlow not answering (restarting): keep them all
+            continue  # HourNote not answering (restarting): keep them all
         keep = {str(item) for item in answer["watching"]}
         with _watch_lock:
             for task_id in ids:

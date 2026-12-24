@@ -1,6 +1,6 @@
 ---
 name: fluentflow-note-default
-description: FluentFlow 的默认笔记风格。根据一段录像或录音的转录文字和截图，写一份适合复习和日后查找的中文笔记。
+description: HourNote 的默认笔记风格。根据一段录像或录音的转录文字和截图，写一份适合复习和日后查找的中文笔记。
 ---
 
 # 写一份录像笔记

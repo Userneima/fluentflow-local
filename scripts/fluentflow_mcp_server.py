@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FluentFlow Local's MCP server: the entry point agents run over stdio.
+"""HourNote's MCP server: the entry point agents run over stdio.
 
 The tools live in ``scripts/fluentflow_mcp/`` (one module per group, the
 connection and hold machinery in ``core``); this file loads them in order and
@@ -132,7 +132,7 @@ def handle_jsonrpc_message(message: dict[str, Any]) -> dict[str, Any] | None:
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
-                "instructions": "Use FluentFlow tools to submit video or transcript tasks, wait for them, inspect task packages, diagnose failures, regenerate notes, and export results.",
+                "instructions": "Use HourNote tools to submit video or transcript tasks, wait for them, inspect task packages, diagnose failures, regenerate notes, and export results.",
             },
         )
     # We implement the 2025-06-18 initialize handshake only. Let discovery

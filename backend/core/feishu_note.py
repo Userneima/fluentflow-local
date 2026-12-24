@@ -657,7 +657,7 @@ def from_feishu(feishu_markdown: str, way: Way) -> str:
     """A part of the Feishu document (lark-cli's markdown export) written the
     way the note writes it: callouts back to Obsidian callouts (the emoji says
     which kind), links to a heading of the document back to ``[[#标题|文字]]``,
-    pictures FluentFlow put in back to the note's own image line, pictures
+    pictures HourNote put in back to the note's own image line, pictures
     added in Feishu fetched (``way.fetch_image``), Feishu's escapes undone."""
     by_token = {str(image.get("file_token")): image for image in way.images if image.get("file_token")}
     by_caption = {str(image.get("caption")): image for image in way.images if image.get("caption")}
@@ -714,7 +714,7 @@ def from_feishu(feishu_markdown: str, way: Way) -> str:
         if picture:
             token = picture.group(2).rstrip("/").rsplit("/", 1)[-1]
             known = by_token.get(token)
-            # The caption FluentFlow wrote under it goes with the picture.
+            # The caption HourNote wrote under it goes with the picture.
             after = index + 1
             while after < len(lines) and not lines[after].strip():
                 after += 1

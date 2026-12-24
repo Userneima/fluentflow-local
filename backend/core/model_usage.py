@@ -591,7 +591,7 @@ def reset_budget() -> None:
 
 
 def provider_of_base_url(base_url: str) -> str:
-    """The provider behind an OpenAI-compatible address: one FluentFlow knows
+    """The provider behind an OpenAI-compatible address: one HourNote knows
     by name, else the address's host."""
     from backend.core import text_providers
 

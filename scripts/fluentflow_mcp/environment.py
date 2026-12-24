@@ -1,4 +1,4 @@
-"""Tools for where FluentFlow keeps its data and its speech models: reading
+"""Tools for where HourNote keeps its data and its speech models: reading
 both folders (with where each value comes from) and moving them by writing the
 repository's ``.env``. The port is read only; changing it is the installer's.
 """
@@ -11,7 +11,7 @@ from .core import tool
 
 
 @tool(
-    description=("Where FluentFlow keeps its files right now. data_dir: the 数据目录 (task records, recordings, "
+    description=("Where HourNote keeps its files right now. data_dir: the 数据目录 (task records, recordings, "
         "notes). model_dir: the 模型目录, i.e. HF_HOME, with hub_cache beside it (HF_HUB_CACHE, where the "
         "speech models really are; normally model_dir/hub). port: in_use is the port this service answers "
         "on; source is .env when the file names that port, command when the service was started with another "
@@ -34,8 +34,8 @@ def get_environment(api_base: str | None = None, client_id: str | None = None) -
         "(model_dir, written as HF_HOME). Exactly those two names: the port is not changeable here, because a "
         "new port also has to be registered with the user's agent and only the install script does that — to "
         "change it, have the user run the install script again in the install folder. "
-        "Ask the user before calling: the change takes effect the next time FluentFlow starts (this tool never "
-        "restarts the service), existing tasks are not moved to the new data folder (FluentFlow then reads only "
+        "Ask the user before calling: the change takes effect the next time HourNote starts (this tool never "
+        "restarts the service), existing tasks are not moved to the new data folder (HourNote then reads only "
         "the new one, so the old folder's tasks disappear from the list unless its files are copied over), and "
         "the transcription models are downloaded again into a new model folder (about 1.5-3 GB). "
         "Checks before anything is written: an absolute path (~ allowed), writable, outside the code folder. Use a dedicated "

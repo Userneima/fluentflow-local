@@ -59,7 +59,7 @@ def _local_extra_next_actions(job: dict[str, Any], diagnosis: dict[str, Any]) ->
             "action": "get_agent_correction_material", "method": "POST",
             "path": f"/agent/v1/tasks/{task_id}/agent-correction/material",
             "steps": left,
-            "reason": "修正转录稿（画面字幕、词表）和翻译字幕交给了你，FluentFlow 没有调用模型。"
+            "reason": "修正转录稿（画面字幕、词表）和翻译字幕交给了你，HourNote 没有调用模型。"
                       "按 step 逐页取材料、判断后用 save_agent_correction 交回。",
         }]
     note_settled = str(result.get("summary_status") or "") not in {"pending", "running"}

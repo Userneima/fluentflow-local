@@ -250,7 +250,7 @@ def _agent_note_with_sections(db, task_id: str, *, written_from: str) -> None:
 
 
 def test_the_agent_is_told_to_align_the_note_it_wrote(jobs_db, monkeypatch):
-    """FluentFlow never aligns a note an agent wrote (2026-10-28: the agent
+    """HourNote never aligns a note an agent wrote (2026-10-28: the agent
     had to know to call the alignment tools); the end of the wait says so."""
     from backend.core import note_section_times as times
     from backend.core.result_schema import NOTE_FROM_AGENT

@@ -1,4 +1,4 @@
-"""What the page can show while FluentFlow writes a note (user feedback,
+"""What the page can show while HourNote writes a note (user feedback,
 2026-11-09: minutes of a spinner and 「正在写笔记」 with nothing else).
 
 Written from what the page must be able to say:

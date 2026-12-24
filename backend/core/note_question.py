@@ -352,7 +352,7 @@ def wait_for_agent(asked: Asked) -> dict[str, Any]:
 
 def pending(task_id: str | None = None) -> list[dict[str, Any]]:
     """The questions waiting for the agent, each with what it needs to answer
-    as FluentFlow's own model would: the rules, the words around the moment,
+    as HourNote's own model would: the rules, the words around the moment,
     the passage and the questions asked before. The whole transcript is read
     with read_transcript."""
     waiting = []

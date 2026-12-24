@@ -64,7 +64,7 @@ export const NoteStylePanel = () => {
     return (
         <div className="grid gap-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>现在用的是：<b>{skill.is_default ? 'FluentFlow 默认写法' : '你自己的写法'}</b></span>
+                <span>现在用的是：<b>{skill.is_default ? 'HourNote 默认写法' : '你自己的写法'}</b></span>
                 <button type="button" className={linkButton('blue', 'sm')} onClick={() => setShowSkill((open) => !open)}>
                     {showSkill ? '收起写法全文' : '查看写法全文'}
                 </button>
@@ -109,7 +109,7 @@ export const NoteStylePanel = () => {
                         {!skill.is_default && <button type="button" className={button('secondary', 'sm')} disabled={busy} onClick={() => setConfirm({use_default: true})}>恢复默认写法</button>}
                     </div>
                     {confirm && <div className={`${cellBase} grid gap-2`}>
-                        <p className="text-xs">{confirm.use_default ? '恢复 FluentFlow 默认写法？' : `切回 ${history.find((item) => item.name === confirm.name)?.saved_at} 保存的写法？`}只影响之后生成的笔记，当前写法会保留在历史里。</p>
+                        <p className="text-xs">{confirm.use_default ? '恢复 HourNote 默认写法？' : `切回 ${history.find((item) => item.name === confirm.name)?.saved_at} 保存的写法？`}只影响之后生成的笔记，当前写法会保留在历史里。</p>
                         <div className="flex flex-wrap gap-2">
                             <button type="button" className={button('secondary', 'sm')} disabled={busy} onClick={restore}>{busy ? '正在撤回…' : '确认撤回'}</button>
                             <button type="button" className={button('quiet', 'sm')} disabled={busy} onClick={() => setConfirm(null)}>取消</button>

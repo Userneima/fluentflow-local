@@ -2,7 +2,7 @@
 
 The installer leaves the model downloading in its own process, and a first
 transcription fetches it when it is still missing (``local_stt``). Neither told
-the page anything: someone who opened FluentFlow right after installing saw no
+the page anything: someone who opened HourNote right after installing saw no
 sign that their first recording would wait several gigabytes, and a download
 that failed (no network, a full disk) was only a log line. Every download this
 service makes goes through ``fetch``, so the start page and Settings (through

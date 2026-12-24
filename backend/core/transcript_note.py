@@ -263,7 +263,7 @@ async def summarize_transcript_source(
         "display_segments": segments_payload,
         "raw_segments": segments_payload,
         "stt_raw_segments": raw_segments_payload,
-        # The submitted transcript is FluentFlow's starting text: a later run
+        # The submitted transcript is HourNote's starting text: a later run
         # of the glossary step leaves alone what the user edits from here.
         glossary_correction.FINGERPRINTS: glossary_correction.fingerprints(segments_payload),
         "transcript_cleanup": _cleanup_payload(cleanup_result),
@@ -723,7 +723,7 @@ async def _run_subtitle_in_place(
     resume_at: str = task_steps.FETCH,
 ) -> None:
     """Read the subtitle file, store its transcript (and the note, when
-    FluentFlow's text model writes it), and fill the folder beside it; carried
+    HourNote's text model writes it), and fill the folder beside it; carried
     on at its note, only the note, from the transcript the task holds; at its
     Feishu step, only the export (``stored_resume_point``). The agent's note,
     saved later, refreshes that folder as any note does. A failure is
@@ -745,7 +745,7 @@ async def _run_subtitle_in_place(
     )
     await task_steps.skip_open_off_loop(task_id)
     output_folder.schedule_sync(task_id)
-    # FluentFlow's model wrote the note: sent to Feishu when the user turned
+    # HourNote's model wrote the note: sent to Feishu when the user turned
     # on the automatic export, as the agent's note is once it saves it.
     task_flow.export_agent_note_if_asked(task_id, client_id)
 

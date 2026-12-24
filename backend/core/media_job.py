@@ -406,7 +406,7 @@ async def _run_glossary_correction_stage(
     """Correct misheard words from the series' word list and the context.
 
     Returns the segments to carry on with and the fields for the result,
-    which always record the sentences of the transcript as FluentFlow wrote
+    which always record the sentences of the transcript as HourNote wrote
     them, so a later run of this step can tell the ones the user edits. Never
     fails the task: without a model the transcript goes on as it was."""
     if not glossary_correction.enabled():

@@ -16,7 +16,7 @@ rather than after the bill. The choice is never silent: the channel's name goes
 into the preview, into the job result, and into the note's recorded provenance.
 
 The key is the default and the subscription is opt-in, which is the opposite of
-what this file did while FluentFlow Local was one person's private tool. The
+what this file did while HourNote was one person's private tool. The
 reason is distribution: Anthropic does not allow a third-party product to offer
 claude.ai login or subscription rate limits to its users, and a release is a
 third-party product. Someone running this from source on their own machine

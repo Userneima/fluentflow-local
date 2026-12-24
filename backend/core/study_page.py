@@ -1,8 +1,8 @@
 """A note's 学完了 says the same on the phone's page and on this machine.
 
 Requirement (owner, 2026-12-03): he checks a note's doubtful bits on his phone,
-and marking the note 学完了 there must take the mark back to FluentFlow — and
-the other way round, a click in FluentFlow or an agent's ``mark_studied`` must
+and marking the note 学完了 there must take the mark back to HourNote — and
+the other way round, a click in HourNote or an agent's ``mark_studied`` must
 show on the phone. The site cannot reach this machine, so this side pulls and
 pushes: every ``CHECK_SECONDS`` it asks the page for the notes whose 学完了
 changed since the previous answer (one ``GET /api/studied`` with the publish
@@ -280,7 +280,7 @@ _watch_started = False
 def start_watch() -> None:
     """Every ``CHECK_SECONDS``, make this machine and the phone's page agree
     about 学完了. Started once, at service start; the first look comes right
-    away, so a mark made on the phone while FluentFlow was closed comes back."""
+    away, so a mark made on the phone while HourNote was closed comes back."""
     global _watch_started
     if _watch_started:
         return

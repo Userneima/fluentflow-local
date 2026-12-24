@@ -63,13 +63,13 @@ def test_a_permission_error_names_the_file_on_windows(monkeypatch):
     assert not got.get("picture_note")
     assert got["title"] == "没有权限读写这个文件"
     assert got["detail"] == (
-        "Windows 不让 FluentFlow 读写这个位置（C:\\Users\\a\\Videos\\会.mp4）："
+        "Windows 不让 HourNote 读写这个位置（C:\\Users\\a\\Videos\\会.mp4）："
         "文件可能正被别的程序打开，或者放在受保护的文件夹里（Windows 安全中心的「受控文件夹访问」）。"
     )
     assert got["next_action"] == "关掉正在用这个文件的程序再重试，或把文件挪到「视频」「文档」里再提交。"
     assert got["en"]["title"] == "No permission to read or write this file"
     assert got["en"]["detail"] == (
-        "Windows kept FluentFlow from this location (C:\\Users\\a\\Videos\\会.mp4): "
+        "Windows kept HourNote from this location (C:\\Users\\a\\Videos\\会.mp4): "
         "the file may be open in another program, or sit in a protected folder "
         "(Controlled folder access in Windows Security)."
     )

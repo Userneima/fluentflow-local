@@ -210,7 +210,7 @@ def test_a_screenshot_the_user_marked_up_in_the_vault_is_not_lost(obsidian_lists
     shot.write_bytes(b"marked up")
 
     obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
-    assert shot.read_bytes() == b"marked up", "FluentFlow's picture did not change, so the user's stays"
+    assert shot.read_bytes() == b"marked up", "HourNote's picture did not change, so the user's stays"
 
     artifact_target_path(task_id, "frames/note_0001.jpg").write_bytes(b"\xff\xd8\xffnew")
     obsidian_export.export(task_id, client_id=LOCAL_OWNER_ID)
@@ -262,7 +262,7 @@ def test_the_notion_page_lists_each_screenshot_to_upload():
     assert "\n\n![公式](ffimg-1)\n\n" in page, "an image is a block of its own"
     assert "[[" not in page and "见第二章。" in page
     assert '<callout icon="❓" color="yellow_bg">\n**为什么平方？**\n\n因为可导。\n</callout>' in page
-    assert "[在 FluentFlow 里打开](http://127.0.0.1:8000/editor?task=x)" in page
+    assert "[在 HourNote 里打开](http://127.0.0.1:8000/editor?task=x)" in page
     assert "existing_url" not in package and "notion-create-pages" in package["next_steps"]
 
 
@@ -282,7 +282,7 @@ def test_a_recorded_notion_page_is_left_alone_and_the_next_export_makes_a_new_on
     assert job_store.get_job(task_id)["result"]["notion_export"]["url"] == page
     package = notion_export.package(task_id, client_id=LOCAL_OWNER_ID)
     assert package["existing_url"] == page
-    # FluentFlow cannot read back what the user added in Notion, so the page is never replaced.
+    # HourNote cannot read back what the user added in Notion, so the page is never replaced.
     assert "replace_content" not in package["next_steps"]
     assert "do not change existing_url" in package["next_steps"] and "notion-create-pages" in package["next_steps"]
 

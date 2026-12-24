@@ -1,7 +1,7 @@
 // The product's own confirmation dialog, in place of the browser's
 // window.confirm. That one is drawn by the browser at the top of the window,
 // titled with the page's address ("127.0.0.1:8000 says"), says OK instead of
-// the action, and looks like no part of FluentFlow (user report, 2026-11-09).
+// the action, and looks like no part of HourNote (user report, 2026-11-09).
 //
 //   const [confirm, confirmDialog] = useConfirm();
 //   ...

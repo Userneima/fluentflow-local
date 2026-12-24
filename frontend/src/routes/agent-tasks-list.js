@@ -13,7 +13,7 @@ export const matchesSearch = (job, lang, needle) => [
 
 export const RECORD_FILTERS = [
     {id: 'all', zh: '全部', en: 'All', match: () => true},
-    // Records with a note in FluentFlow. Most records are an agent's batch of
+    // Records with a note in HourNote. Most records are an agent's batch of
     // short clips it only wanted the transcript of (the note it wrote lives
     // elsewhere); this view keeps the ones read here (2026-11-19, decision 6.77).
     {id: 'notes', zh: '有笔记', en: 'With notes', match: (job) => noteCharsOf(job) > 0},

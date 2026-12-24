@@ -235,7 +235,7 @@ function Test-FluentFlowInside([string]$Path, [string]$Folder) {
 # it is now is the update's to remove: a copy or rename the user made of the
 # code folder names another place, or has no marker (the copy in use has none).
 function Set-FluentFlowUpdateCopyAs([string]$Folder, [string]$PlacedAt) {
-    $Lines = @("Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.", [System.IO.Path]::GetFullPath($PlacedAt))
+    $Lines = @("Set aside by a HourNote update; the next update or the uninstaller removes it.", [System.IO.Path]::GetFullPath($PlacedAt))
     [System.IO.File]::WriteAllLines((Join-Path $Folder ".fluentflow-update"), [string[]]$Lines, (New-Object System.Text.UTF8Encoding $false))
 }
 
@@ -353,7 +353,7 @@ function Get-FluentFlowHomeRoot([string]$Repo) {
     return $null
 }
 
-# The whole FluentFlow folder moved to another drive (copied or renamed by the
+# The whole HourNote folder moved to another drive (copied or renamed by the
 # user), so .env still names the old place: the service would look there, find
 # nothing and start with an empty data folder. When this code's folder carries
 # the install's marker, and the old place is gone, point .env at this folder
@@ -441,7 +441,7 @@ function Get-FluentFlowUpdatingMarker([string]$InstallFolder) {
 function Start-FluentFlowUpdating([string]$InstallFolder, [string]$What) {
     $Marker = Get-FluentFlowUpdatingMarker $InstallFolder
     $Busy = "Another update is running (or one was just killed): $Marker is still there. Let it finish, or delete that file once you are sure nothing is running; nothing was changed."
-    $Text = @("FluentFlow Local is being updated ($What); do not start the service from this install while this file exists.", (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
+    $Text = @("HourNote is being updated ($What); do not start the service from this install while this file exists.", (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
     $Bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes(($Text -join "`r`n") + "`r`n")
     for ($Try = 1; $Try -le 2; $Try++) {
         try {
@@ -605,7 +605,7 @@ function Save-FluentFlowVerifiedDownload([string[]]$Urls, [string]$OutFile, [str
 # is created by Windows' own process service (WMI), not as a child of this
 # script: closing the launcher window does not stop it, and neither does an
 # agent's shell ending (a friend's agent started the service in a temporary
-# window, the window was reclaimed, and the agent took FluentFlow for broken,
+# window, the window was reclaimed, and the agent took HourNote for broken,
 # 2026-11). Such a process gets the user's saved environment, so this window's
 # (keys set in it, a PATH with FFmpeg, a data folder, a test copy) goes over in
 # a file in the user's own temp folder that scripts/run_service.py reads and

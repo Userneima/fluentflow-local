@@ -11,12 +11,12 @@ import {button, floatingLayer} from '../lib/ui.js';
 const CHECK_INTERVAL_MS = 20000;
 
 const copy = (lang) => (lang === 'zh' ? {
-    title: (count) => `FluentFlow 服务重启过，${count} 个任务被中断了`,
+    title: (count) => `HourNote 服务重启过，${count} 个任务被中断了`,
     body: '这些任务已标记为失败。可以现在全部重新处理，也可以稍后在「处理记录」里逐个重试。',
     queued: '还在排队',
     started: '处理到一半',
     gone: '原文件不在了，需要重新提交',
-    goneCopy: 'FluentFlow 保存的副本已不在，需要重新选择原文件提交',
+    goneCopy: 'HourNote 保存的副本已不在，需要重新选择原文件提交',
     wasAt: '原位置：',
     link: '原链接：',
     retried: '已重新开始处理',
@@ -24,9 +24,9 @@ const copy = (lang) => (lang === 'zh' ? {
     later: '稍后再说',
     done: '知道了',
     elsewhere: '这些任务已在另一个窗口处理过。',
-    ackFailed: '没能记下已读，下次打开 FluentFlow 还会提醒。',
+    ackFailed: '没能记下已读，下次打开 HourNote 还会提醒。',
 } : {
-    title: (count) => `FluentFlow restarted and interrupted ${count} ${count === 1 ? 'task' : 'tasks'}`,
+    title: (count) => `HourNote restarted and interrupted ${count} ${count === 1 ? 'task' : 'tasks'}`,
     body: 'They are marked failed. Re-run them all now, or retry them one by one later from Processing records.',
     queued: 'Was still queued',
     started: 'Was halfway through',
@@ -39,7 +39,7 @@ const copy = (lang) => (lang === 'zh' ? {
     later: 'Later',
     done: 'Got it',
     elsewhere: 'These were already handled in another window.',
-    ackFailed: 'Could not record this as seen; it will show again next time FluentFlow opens.',
+    ackFailed: 'Could not record this as seen; it will show again next time HourNote opens.',
 });
 
 const InterruptedTaskRow = ({task, text, outcome}) => {

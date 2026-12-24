@@ -68,7 +68,7 @@ export function useJobPolling({hasLiveJobs, refreshFailedZh, refreshFailedEn}) {
         if (fetchedJobs.length) ingestJobs(fetchedJobs);
         if (failed) {
             // The cause, not just the fact: a service that is gone reads as
-            // "reopen FluentFlow Local", anything else as the page's own wording.
+            // "reopen HourNote", anything else as the page's own wording.
             reportBackendError?.(failure);
             setError(isBackendUnreachableError(failure)
                 ? friendlyTaskError(failure?.message || 'Failed to fetch', lang)

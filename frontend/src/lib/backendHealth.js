@@ -19,6 +19,6 @@ export const isBackendUnreachableError = (error) => {
 };
 
 export const BACKEND_DOWN_MESSAGE = {
-    zh: '本机服务没有响应，请重新打开 FluentFlow Local；任务和记录都还在。',
-    en: 'The local service is not responding. Reopen FluentFlow Local; your tasks and records are still there.',
+    zh: '本机服务没有响应，请重新打开 HourNote；任务和记录都还在。',
+    en: 'The local service is not responding. Reopen HourNote; your tasks and records are still there.',
 };

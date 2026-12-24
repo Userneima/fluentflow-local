@@ -193,7 +193,7 @@ def part_transcript(task_id: str, part: int = 1, *, client_id: str | None = None
 def draft_part(task_id: str, *, rules: str, part: int = 1, client_id: str | None = None) -> dict[str, Any]:
     """One part of the note written by the product's own writer with ``rules``.
 
-    For verifying a candidate rule when FluentFlow, not the agent, writes the
+    For verifying a candidate rule when HourNote, not the agent, writes the
     user's notes. Nothing is stored, and the frames are the ones already on
     disk, so the draft sees the same pictures the task's note did. A task whose
     note a text model wrote is tried with the text model, the writer the rule
@@ -225,7 +225,7 @@ def draft_part(task_id: str, *, rules: str, part: int = 1, client_id: str | None
     parts = agent_note._parts(transcript, small=agent_note._small_parts(task_id))
     if parts[0].total == 1 and len(parts[0].text) > claude_vision.MAX_TRANSCRIPT_CHARS:
         raise NoteFeedbackError(
-            "这段录像整段太长，FluentFlow 的模型一次写不完。先用 get_agent_note_material 带 small_parts=true "
+            "这段录像整段太长，HourNote 的模型一次写不完。先用 get_agent_note_material 带 small_parts=true "
             "取一次材料（分成小段），再用出问题那一段的 part 调用。"
         )
     if not 1 <= part <= len(parts):

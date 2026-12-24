@@ -158,8 +158,8 @@ describe('a failed task', () => {
     });
 
     it('falls back to the next step when the diagnosis has no detail', () => {
-        mount(pageFor({stage: 'failed', status: 'failed', progress: 0}, {diagnosis: {next_action: '重新打开 FluentFlow Local 后再试一次。'}}));
-        expect(screen.getByText('重新打开 FluentFlow Local 后再试一次。')).toBeTruthy();
+        mount(pageFor({stage: 'failed', status: 'failed', progress: 0}, {diagnosis: {next_action: '重新打开 HourNote 后再试一次。'}}));
+        expect(screen.getByText('重新打开 HourNote 后再试一次。')).toBeTruthy();
     });
 
     it('says what to do next when there is no diagnosis at all', () => {

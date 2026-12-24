@@ -7,7 +7,7 @@ Requirements (2026-11-26, decision 6.97):
 - Every row reads exactly as it did from the whole result, field for field,
   whatever shape the result has (an empty cut, a part without the keys a row
   reads, an old result without subtitle mode, booleans, long transcripts).
-- A result written without its part (an older FluentFlow, a hand-run UPDATE)
+- A result written without its part (an older HourNote, a hand-run UPDATE)
   still reads right: the part is cleared and the row is read from the result.
 - A database from before this gets the parts on first open, and keeps every
   task.

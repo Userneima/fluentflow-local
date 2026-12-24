@@ -5,7 +5,7 @@
 # Install into the app's venv, stage its models, then choose it in .env:
 #   .venv/bin/python -m pip install -r requirements-speaker.txt
 #   .venv/bin/python scripts/fetch_pyannote_models.py
-#   FLUENTFLOW_SPEAKER_BACKEND=pyannote   (in .env, then restart FluentFlow)
+#   FLUENTFLOW_SPEAKER_BACKEND=pyannote   (in .env, then restart HourNote)
 #
 # torch and torchaudio are pinned: measured 2026-10-14, the unpinned install
 # pulled 2.11, where pyannote.audio 3.4 fails to import

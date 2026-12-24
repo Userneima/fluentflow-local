@@ -34,13 +34,13 @@ describe("the service's diagnosis", () => {
 });
 
 describe('a failure the service did not diagnose', () => {
-    it('tells the user to reopen FluentFlow Local when the service did not answer', () => {
+    it('tells the user to reopen HourNote when the service did not answer', () => {
         for (const message of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
             const diag = diagnoseTaskError(message, 'zh');
             expect(diag.code).toBe('backend_unreachable');
             expect(diag.detail).toContain('任务和记录都还在');
         }
-        expect(friendlyTaskError(new TypeError('Failed to fetch'), 'en')).toMatch(/Reopen FluentFlow Local/);
+        expect(friendlyTaskError(new TypeError('Failed to fetch'), 'en')).toMatch(/Reopen HourNote/);
     });
 
     it('shows the message as it came, and says so when there was none', () => {

@@ -2,7 +2,7 @@
 
 Matching the note's sections to playback times is part of finishing a note, not something
 the user has to ask for: the page's 笔记跟随 (the note following the recording) needs them,
-and FluentFlow's settings keep this on unless the user turned 「写完笔记自动对章节时间」 off.
+and HourNote's settings keep this on unless the user turned 「写完笔记自动对章节时间」 off.
 When it is on, after you finish writing a note (the read-through included: aligning reads
 one version of the note, and a change after it makes the material stale), check `get_task`'s
 note_alignment (`state`, `section_count`, `missing`: how many sections have no time; the
@@ -10,7 +10,7 @@ times themselves come only with `get_agent_alignment_material`) and align the mi
 sections before you say the note is done. `get_task_package` also carries note_alignment
 and offers `get_agent_alignment_material` in `next_actions` when times are missing. Do the
 work yourself in the current agent; Codex, Claude Code and other hosts use the same tools,
-and you never invoke Claude or ask for a model key. FluentFlow never aligns a note an agent
+and you never invoke Claude or ask for a model key. HourNote never aligns a note an agent
 wrote: when `wait_task` (done) or `save_agent_note` answers with a `next` about alignment,
 do it, in a subagent with a fresh context when your host has them, from the material and
 never from memory. With the switch off those answers say nothing, and the page does not

@@ -1,20 +1,20 @@
 """The user's own agent decides what to cut (owner, 2026-10-16/17).
 
-A user who works with FluentFlow from their agent (Claude Code, Codex, ...)
-may have no model key in FluentFlow at all; their agent's subscription can
-make the same judgement FluentFlow's model makes. So after transcription the
+A user who works with HourNote from their agent (Claude Code, Codex, ...)
+may have no model key in HourNote at all; their agent's subscription can
+make the same judgement HourNote's model makes. So after transcription the
 task can stop and wait for the agent: it reads the same material the model
 would read (``survey_cut.prepare_material``: the timeline, the long gaps,
 screenshots of the ones whose picture moved), hands back a decision in the
-model's own answer format, and FluentFlow cuts with it under the same rules
+model's own answer format, and HourNote cuts with it under the same rules
 (``survey_cut.apply_answer``). Whoever judged writes the processing report:
 the agent organises the facts the program lists (``cut_report``).
 
 Who judges (``choice``, set when the agent submits):
 
 - ``agent``: the agent, always;
-- ``fluentflow``: FluentFlow's own judge (``cut_judge``), as from the page;
-- ``auto`` (default for an agent's submission): the agent only when FluentFlow
+- ``fluentflow``: HourNote's own judge (``cut_judge``), as from the page;
+- ``auto`` (default for an agent's submission): the agent only when HourNote
   has no judge of its own at the moment of judging.
 
 The task does not wait forever. Every agent conversation has its own MCP
@@ -23,7 +23,7 @@ process, which reports the tasks it is responsible for every half minute
 that stays open but has moved on is caught by two time limits: the material
 not fetched within ``FETCH_LIMIT_SECONDS``, or no decision within
 ``decision_limit`` of fetching it. Either way, and when the user presses
-"让 FluentFlow 自己判断" on the page, FluentFlow judges as it would have
+"让 HourNote 自己判断" on the page, HourNote judges as it would have
 (its model, or the loudness plan alone without one) and the report says why.
 The limits are estimates, not measurements: every agent's actual time is
 recorded (``decided_after_seconds``) so they can be set from history later.
@@ -163,7 +163,7 @@ def should_wait(task_id: str, client_id: str | None) -> bool:
     try:
         return cut_judge.choose() is None
     except Exception as exc:  # noqa: BLE001 - no judge found is the same answer
-        logger.warning("could not tell whether FluentFlow can judge %s: %s", task_id, exc)
+        logger.warning("could not tell whether HourNote can judge %s: %s", task_id, exc)
         return True
 
 
@@ -262,7 +262,7 @@ AGENT_NOTE = """
 
 DECISION_HOW = (
     "Judge as the instructions say, then call save_agent_cut with keep_gaps and remove exactly as the "
-    "JSON the instructions ask for, and model (which model you are). FluentFlow cuts with it under the "
+    "JSON the instructions ask for, and model (which model you are). HourNote cuts with it under the "
     "same rules as its own judge: spoken words found in the gaps are never cut, and removals that "
     "together take more than a quarter of what was said are not applied but put to the user one by one. "
     "The answer to save_agent_cut lists what was done as numbered facts; organise them into the "
@@ -346,8 +346,8 @@ def _not_waiting(state: dict[str, Any]) -> str:
         return "这个任务的剪辑已经判断过了。"
     if status == FALLBACK:
         reason = str(state.get("fallback_reason") or "").strip()
-        return "这个任务现在不需要判断剪辑：它当时改由 FluentFlow 自己判断了" + (f"（{reason}）。" if reason else "。")
-    return "这个任务没有在等你判断剪辑（提交时 cut_judge 设为 agent，或 FluentFlow 没有判断模型时才会等）。"
+        return "这个任务现在不需要判断剪辑：它当时改由 HourNote 自己判断了" + (f"（{reason}）。" if reason else "。")
+    return "这个任务没有在等你判断剪辑（提交时 cut_judge 设为 agent，或 HourNote 没有判断模型时才会等）。"
 
 
 def decide(task_id: str, client_id: str | None, answer: Any, model: str = "") -> dict[str, Any]:
@@ -399,11 +399,11 @@ def decide(task_id: str, client_id: str | None, answer: Any, model: str = "") ->
         "report_instructions": cut_report.SYSTEM,
         "facts_count": len(facts),
         "next": (
-            "FluentFlow is cutting with your decision now (it waits for its queue). Organise the facts "
+            "HourNote is cutting with your decision now (it waits for its queue). Organise the facts "
             "above into the processing report as report_instructions say and call save_agent_cut_report "
             "with that JSON. Its answer says how many places the user is asked to judge (to_judge, "
-            "including the ones FluentFlow always asks about). Then tell the user the cut is done and that "
-            "number, and point them to the task's page in FluentFlow to judge them there; do not ask them "
+            "including the ones HourNote always asks about). Then tell the user the cut is done and that "
+            "number, and point them to the task's page in HourNote to judge them there; do not ask them "
             "in chat, they need the video to judge."
         ),
         "facts": cut_report.fact_lines(facts),
@@ -514,7 +514,7 @@ def overdue(task_id: str, state: dict[str, Any]) -> str | None:
 
 
 def give_up(task_id: str, client_id: str | None, reason: str) -> bool:
-    """Stop waiting: FluentFlow judges instead. False when it was no longer
+    """Stop waiting: HourNote judges instead. False when it was no longer
     waiting (the agent's decision came first)."""
     def fall_back(state: dict[str, Any], _result: dict[str, Any]) -> None:
         if state.get("status") != WAITING:

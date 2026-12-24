@@ -1,4 +1,4 @@
-"""How far FluentFlow's own note writer has got, while it writes.
+"""How far HourNote's own note writer has got, while it writes.
 
 A note written by a text model or by Claude takes minutes, and the page used to
 say only 「正在写笔记」 the whole time (user feedback, 2026-11-09). Each writer

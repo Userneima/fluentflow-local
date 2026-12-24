@@ -41,14 +41,14 @@ def test_unreachable_backend_says_how_to_start_it(monkeypatch):
     _install(monkeypatch, FluentFlowApiError("Connection refused"))
     result = mcp.submit_local_media("/Users/me/meeting.mov")
     assert result["ok"] is False
-    assert "FluentFlow Local" in result["error"] and "启动" in result["error"]
+    assert "HourNote" in result["error"] and "启动" in result["error"]
 
 
 def test_hosted_backend_is_refused_before_the_submission(monkeypatch):
     calls = _install(monkeypatch, HOSTED_HEALTH)
     result = mcp.submit_local_media("/Users/me/meeting.mov")
     assert result["ok"] is False
-    assert "FluentFlow Hosted" in result["error"]
+    assert "托管版 FluentFlow" in result["error"]
     # The submission never goes out, so the caller never has to interpret the
     # hosted backend's intake rejection.
     assert [path for _, path in calls] == ["/health"]

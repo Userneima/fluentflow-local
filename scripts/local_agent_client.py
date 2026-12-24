@@ -76,4 +76,4 @@ def api_request(
         parsed = _parse_json_bytes(exc.read(), status=exc.code)
         raise FluentFlowApiError(_error_message(parsed, f"HTTP {exc.code}"), status=exc.code, payload=parsed) from exc
     except urllib.error.URLError as exc:
-        raise FluentFlowApiError(f"Cannot reach FluentFlow backend at {url}: {exc.reason}") from exc
+        raise FluentFlowApiError(f"Cannot reach HourNote backend at {url}: {exc.reason}") from exc

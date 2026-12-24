@@ -100,7 +100,7 @@ def copy_source_file(task_id: str, suffix: str, source_path: Path | str) -> Path
 
 
 def adopt_source_file(task_id: str, suffix: str, source_path: Path | str) -> Path:
-    """Give a task its own ``source.*`` from a file FluentFlow is about to drop.
+    """Give a task its own ``source.*`` from a file HourNote is about to drop.
 
     A hard link when both folders are on one disk, so the video is never
     written twice; a copy otherwise. The caller removes the original.

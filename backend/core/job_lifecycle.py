@@ -1,4 +1,4 @@
-"""Shared job/result lifecycle semantics for FluentFlow."""
+"""Shared job/result lifecycle semantics for HourNote."""
 
 from __future__ import annotations
 

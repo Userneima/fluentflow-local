@@ -203,7 +203,7 @@ ff_inside() {
 # app.old 时，标记写的是别的位置（或者没有标记），不动。正在用的那份里没有标记。
 # ff_mark_update_copy_as：挪动之前写，写的是它将被挪到的地方。
 ff_mark_update_copy_as() {
-	printf 'Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.\n%s\n' "$2" >"$1/.fluentflow-update"
+	printf 'Set aside by a HourNote update; the next update or the uninstaller removes it.\n%s\n' "$2" >"$1/.fluentflow-update"
 }
 
 ff_mark_update_copy() {

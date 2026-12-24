@@ -1,5 +1,5 @@
-﻿# Stop FluentFlow Local, which runs in the background (FluentFlowLocal.ps1
-# starts it with Start-FluentFlowService). Double-click 「停止 FluentFlow Local」
+﻿# Stop HourNote, which runs in the background (FluentFlowLocal.ps1
+# starts it with Start-FluentFlowService). Double-click 「停止 HourNote」
 # on the Desktop, or run this file. Work in progress is named first and asked
 # about; -Yes stops without asking.
 #
@@ -13,7 +13,7 @@ $Repo = if ($env:FLUENTFLOW_REPO) { $env:FLUENTFLOW_REPO } else { Split-Path -Pa
 $Port = Get-FluentFlowPort $Repo
 
 if (-not (Test-FluentFlowHealthy $Port)) {
-    Write-Host "FluentFlow Local 没有在运行（端口 $Port）。"
+    Write-Host "HourNote 没有在运行（端口 $Port）。"
     exit 0
 }
 $Busy = Get-FluentFlowBusyCount $Port
@@ -26,4 +26,4 @@ Get-NetTCPConnection -LocalPort ([int]$Port) -State Listen -ErrorAction Silently
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 for ($i = 0; $i -lt 20 -and (Test-FluentFlowHealthy $Port); $i++) { Start-Sleep -Milliseconds 250 }
 if (Test-FluentFlowHealthy $Port) { Write-Host "没能停下来，请在任务管理器里结束 python.exe。"; exit 1 }
-Write-Host "FluentFlow Local 已停止。"
+Write-Host "HourNote 已停止。"

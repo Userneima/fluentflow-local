@@ -42,7 +42,7 @@ def note_chars(job: dict[str, Any]) -> int:
 
 
 def has_note(job: dict[str, Any]) -> bool:
-    """Whether FluentFlow holds a note for this task (the page's 有笔记)."""
+    """Whether HourNote holds a note for this task (the page's 有笔记)."""
     return note_chars(job) > 0
 
 

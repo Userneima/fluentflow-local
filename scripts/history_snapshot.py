@@ -1,4 +1,4 @@
-"""Generate a read-only FluentFlow historical snapshot report.
+"""Generate a read-only HourNote historical snapshot report.
 
 This script intentionally does not read browser storage directly and does not
 modify application data. It summarizes:
@@ -691,7 +691,7 @@ def markdown_report(report: dict[str, Any]) -> str:
     metrics = report["metrics"]
     grouped = group_metrics(metrics)
     lines: list[str] = []
-    lines.append("# FluentFlow 历史任务快照报告")
+    lines.append("# HourNote 历史任务快照报告")
     lines.append("")
     lines.append(f"- 生成时间：{report['generated_at']}")
     lines.append("- 报告性质：historical snapshot, not event log")
@@ -706,7 +706,7 @@ def markdown_report(report: dict[str, Any]) -> str:
     lines.append("")
     lines.append("## localStorage 导出 Console 脚本")
     lines.append("")
-    lines.append("在 FluentFlow 页面打开浏览器 DevTools Console，粘贴并执行下面脚本。它会下载并尽量复制 `fluentflow_localstorage.json`，包含 `fluentflow_history` 和 `fluentflow_lark_exports`。")
+    lines.append("在 HourNote 页面打开浏览器 DevTools Console，粘贴并执行下面脚本。它会下载并尽量复制 `fluentflow_localstorage.json`，包含 `fluentflow_history` 和 `fluentflow_lark_exports`。")
     lines.append("")
     lines.append("```javascript")
     lines.append(BROWSER_EXPORT_SCRIPT)

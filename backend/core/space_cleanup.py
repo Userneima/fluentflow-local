@@ -46,7 +46,7 @@ def plays_cut(result: dict[str, Any]) -> bool:
 
 def link_folder_original(task_id: str, job: dict[str, Any]) -> Path | None:
     """The original a link download left in its output folder, when it is
-    provably FluentFlow's download: the same file (one inode) as the task's
+    provably HourNote's download: the same file (one inode) as the task's
     own copy, under the link output root, with the cut delivered beside it."""
     from backend.core.output_folder import RESULT_KEY, link_root
 
@@ -72,7 +72,7 @@ def link_folder_original(task_id: str, job: dict[str, Any]) -> Path | None:
 def remove_link_folder_original(path: Path) -> bool:
     """Delete the link download's original from the owner's output folder.
 
-    The one deletion outside FluentFlow's own storage, so it is narrow:
+    The one deletion outside HourNote's own storage, so it is narrow:
     only a path :func:`link_folder_original` returned, and only a file."""
     try:
         path.unlink()

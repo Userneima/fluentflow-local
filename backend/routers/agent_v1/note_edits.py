@@ -122,7 +122,7 @@ def revert_subtitle_corrections(
     except subtitle_correction.RevertError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if reverted:
-        # The words put back are FluentFlow's own, not an edit of the user's.
+        # The words put back are HourNote's own, not an edit of the user's.
         result = common._attach_result_artifacts(task_id, glossary_correction.remember(before, result), parts=("transcript",))
     save_result_changes(task_id, before, result, client_id=client_id)
     return {"ok": True, "task_id": task_id, "reverted": reverted, "not_found": missing}

@@ -1,6 +1,6 @@
 """What this backend is, said out loud, so a client never has to guess.
 
-Two editions of FluentFlow serve the same ``/agent/v1`` routes with different
+Two editions of HourNote serve the same ``/agent/v1`` routes with different
 intake capabilities, and for a while both answered on 127.0.0.1:8000. A client
 that submitted a local file path to the hosted edition got back a rejection
 listing the inputs that one accepts, which says nothing about *which* backend
@@ -18,7 +18,7 @@ its own values (see ``docs/05-仓库边界.md``).
 from __future__ import annotations
 
 EDITION = "local"
-EDITION_LABEL = "FluentFlow Local"
+EDITION_LABEL = "HourNote"
 
 # Agent API intake types this edition accepts. Kept beside the rejection message
 # so the declaration and the refusal cannot drift apart.

@@ -1,8 +1,8 @@
 #!/bin/bash
-# FluentFlow Local 的 macOS 一次性安装脚本。
+# HourNote 的 macOS 一次性安装脚本。
 #
 # 和 Windows 的 setup-local.ps1 对等：建项目虚拟环境、装 Python 依赖、装前端
-# 依赖并构建、在后台下载转录模型、跑就绪检查，最后在桌面生成「FluentFlow Local.app」。
+# 依赖并构建、在后台下载转录模型、跑就绪检查，最后在桌面生成「HourNote.app」。
 # 装完双击桌面图标即可使用，不需要再开终端。
 #
 # 中途不问问题。跑这个脚本就是要用这个产品，而它问得出口的每一样东西（FFmpeg、
@@ -59,7 +59,7 @@ fail() {
 }
 
 [[ -f "${REPO}/backend/local_main.py" ]] ||
-	fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 FluentFlow Local 代码目录。"
+	fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 HourNote 代码目录。"
 
 # 和 backend/core/runtime_paths.py 的 app_data_root 一致（先环境变量，再 .env）：
 # 后端启动时会把这里的 bin/ 放到 PATH 最前面，所以装在这里的 FFmpeg 后端找得到。
@@ -457,7 +457,7 @@ step "生成桌面启动器"
 # 注册 MCP 工具、启动服务都不受影响；agent 调用工具时服务会自己在后台起来（1.20）。
 if ! bash "${SCRIPT_DIR}/install-local-to-desktop.sh"; then
 	echo ""
-	echo "⚠ 没能在桌面生成「FluentFlow Local」图标（见上面的报错），安装继续。"
+	echo "⚠ 没能在桌面生成「HourNote」图标（见上面的报错），安装继续。"
 	echo "  以后可以重新运行：bash ${SCRIPT_DIR}/install-local-to-desktop.sh"
 	echo ""
 	echo "✓ 安装完成（没有桌面图标）。"
@@ -465,5 +465,5 @@ if ! bash "${SCRIPT_DIR}/install-local-to-desktop.sh"; then
 fi
 
 echo ""
-echo "✓ 安装完成。双击桌面上的「FluentFlow Local」即可启动。"
+echo "✓ 安装完成。双击桌面上的「HourNote」即可启动。"
 echo "  AI 与飞书凭据在应用的设置页里填写。"

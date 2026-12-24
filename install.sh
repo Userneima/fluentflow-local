@@ -1,5 +1,5 @@
 #!/bin/bash
-# FluentFlow Local 一条命令安装（macOS）。给 agent 用，人也可以直接跑：
+# HourNote 一条命令安装（macOS）。给 agent 用，人也可以直接跑：
 #
 #   curl -fsSL https://raw.githubusercontent.com/Userneima/fluentflow-local/main/install.sh | bash
 #
@@ -7,7 +7,7 @@
 # 代码也从同一个包装；AGENT_INSTALL.md 有 Windows 版）：
 #   d=$(mktemp -d) && curl -fsSL https://registry.npmmirror.com/fluentflow-local/latest -o "$d/m.json" && curl -fsSL -o "$d/p.tgz" "$(plutil -extract dist.tarball raw -o - "$d/m.json")" && tar -xzf "$d/p.tgz" -C "$d" package && FLUENTFLOW_INSTALL_SOURCE="$d/package/source" bash "$d/package/install.sh" && rm -rf "$d"
 #
-# 依次做完：下载最新发布版到 ~/fluentflow-local、运行安装脚本、启动 FluentFlow、
+# 依次做完：下载最新发布版到 ~/fluentflow-local、运行安装脚本、启动 HourNote、
 # 把它的 MCP 工具注册到本机的 Claude Code 和 Codex、自检。全程不要密码，不弹系统窗口，
 # 不调用 git。目录已经存在时沿用里面的代码，只把后面几步重做一遍。
 #
@@ -217,7 +217,7 @@ ff_inside() {
 # app.old 时，标记写的是别的位置（或者没有标记），不动。正在用的那份里没有标记。
 # ff_mark_update_copy_as：挪动之前写，写的是它将被挪到的地方。
 ff_mark_update_copy_as() {
-	printf 'Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.\n%s\n' "$2" >"$1/.fluentflow-update"
+	printf 'Set aside by a HourNote update; the next update or the uninstaller removes it.\n%s\n' "$2" >"$1/.fluentflow-update"
 }
 
 ff_mark_update_copy() {
@@ -260,7 +260,7 @@ ff_stop_folder_programs() {
 
 PORT="${FLUENTFLOW_LOCAL_PORT:-8000}"
 
-# 正在运行的 FluentFlow 把它的代码目录写在 /health 里。装在自选文件夹、没设
+# 正在运行的 HourNote 把它的代码目录写在 /health 里。装在自选文件夹、没设
 # FLUENTFLOW_INSTALL_DIR 再运行一次安装命令时，靠它接着更新那一份；不然这里会在
 # ~/fluentflow-local 另装一份，看上去像更新了，原来的任务和设置却不在页面里。
 # 返回 2 表示应答的是开发者自己的 git 检出：那份由 git 管，这条安装命令不接管它。
@@ -284,10 +284,10 @@ if [[ -z "$DIR" && ! -f "${HOME}/fluentflow-local/backend/local_main.py" ]]; the
 	found="" code=0
 	found="$(ff_code_dir_from_service)" || code=$?
 	if [[ "$code" -eq 0 && -n "$found" ]]; then
-		echo "正在运行的 FluentFlow 装在 ${found}，接着更新那一份（要装到别处就设 FLUENTFLOW_INSTALL_DIR）。"
+		echo "正在运行的 HourNote 装在 ${found}，接着更新那一份（要装到别处就设 FLUENTFLOW_INSTALL_DIR）。"
 		DIR="$found"
 	elif [[ "$code" -eq 2 ]]; then
-		echo "正在运行的 FluentFlow 是 git 检出（${found}），不接管它：那份用 git pull 更新。这次装到默认位置 ${HOME}/fluentflow-local（要装到别处就设 FLUENTFLOW_INSTALL_DIR）。"
+		echo "正在运行的 HourNote 是 git 检出（${found}），不接管它：那份用 git pull 更新。这次装到默认位置 ${HOME}/fluentflow-local（要装到别处就设 FLUENTFLOW_INSTALL_DIR）。"
 	else
 		echo "将在默认位置安装。若要更新自选目录中的版本，请用页面的更新命令，或设置 FLUENTFLOW_INSTALL_DIR（只在 .env 改过端口时也要指定）。"
 	fi
@@ -310,10 +310,24 @@ fail() {
 
 [[ "$(uname -s)" == "Darwin" ]] || fail "这个脚本只用于 macOS。Windows 请运行 install.ps1。"
 
+# 桌面启动器：改名后的 HourNote.app，或 2026-12-24 改名前的版本装的 FluentFlow Local.app
+# （最新发布版可能还是改名前的）。都没有时输出空。
+desktop_app() {
+	local app
+	for app in "${HOME}/Desktop/HourNote.app" "${HOME}/Desktop/FluentFlow Local.app"; do
+		if [[ -d "$app" ]]; then
+			echo "$app"
+			return 0
+		fi
+	done
+}
+
 # 起这个目录里的服务：有桌面启动器就打开它，按要求没生成时直接在后台起。
 start_service() {
 	# 桌面图标生成到一半失败时留下的残缺 .app 打不开，那时照没有图标处理。
-	if [[ -d "${HOME}/Desktop/FluentFlow Local.app" ]] && open "${HOME}/Desktop/FluentFlow Local.app"; then
+	local app
+	app="$(desktop_app)"
+	if [[ -n "$app" ]] && open "$app"; then
 		return 0
 	fi
 	local py="${DIR}/.venv/bin/python"
@@ -340,7 +354,7 @@ fail() {
 		mv "${DIR}.old" "$DIR"
 		rm -f "${DIR}/.fluentflow-update"
 		# 更新前在跑的服务换回后接着跑（没有桌面启动器的安装也一样）。
-		if [[ "${STOPPED_OLD:-0}" -eq 1 || -d "${HOME}/Desktop/FluentFlow Local.app" ]]; then start_service; fi
+		if [[ "${STOPPED_OLD:-0}" -eq 1 || -n "$(desktop_app)" ]]; then start_service; fi
 		fail_plain "$1
 更新到 ${LATEST} 没有成功，已换回 ${CURRENT}（失败的那份在 ${DIR}.failed）。"
 	fi
@@ -371,7 +385,7 @@ ff_claim_updating_marker() {
 	# 这次运行已经拿到（在放 ${DIR}.new 之前就拿过一次）。
 	[[ -n "${UPDATING_MARKER:-}" ]] && return 0
 	marker="$(ff_updating_marker "$1")"
-	text="$(printf 'FluentFlow Local is being updated (to %s); do not start the service from this install while this file exists.\n%s\n' \
+	text="$(printf 'HourNote is being updated (to %s); do not start the service from this install while this file exists.\n%s\n' \
 		"${2:-$LATEST}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
 	for attempt in 1 2; do
 		# set -C（noclobber）下 `>` 用 O_EXCL 建文件，判断和创建是一步：两个更新同时进来
@@ -419,7 +433,7 @@ ff_use_system_proxy
 # （之前某次更新放下的，见 ff_mark_update_copy）才删；用户自己复制或改名出来的不动。
 assert_own_leftover() {
 	if [[ -e "$1" ]] && ! ff_update_marker_says "$1"; then
-		fail_plain "$1 已存在，不是 FluentFlow 的更新留下的。它可能是上一次更新没做完时留下的拷贝（写到一半就停了，没来得及写标记）。确认不是你的文件夹后删掉它，再运行一次。什么都没改。"
+		fail_plain "$1 已存在，不是 HourNote 的更新留下的。它可能是上一次更新没做完时留下的拷贝（写到一半就停了，没来得及写标记）。确认不是你的文件夹后删掉它，再运行一次。什么都没改。"
 	fi
 	return 0
 }
@@ -457,13 +471,13 @@ elif [[ -n "$LOCAL_SOURCE" ]]; then
 		LOCAL_SOURCE="$SRC_TMP"
 		[[ -f "${LOCAL_SOURCE}/backend/local_main.py" ]] || LOCAL_SOURCE="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 	fi
-	[[ -f "${LOCAL_SOURCE}/backend/local_main.py" ]] || fail "FLUENTFLOW_INSTALL_SOURCE 不是 FluentFlow Local 的发布版：${FLUENTFLOW_INSTALL_SOURCE}"
-	[[ "$HAVE_CODE" -eq 0 && -e "$DIR" ]] && fail "${DIR} 已存在但不是 FluentFlow Local 的代码目录。请换一个位置（FLUENTFLOW_INSTALL_DIR）。"
+	[[ -f "${LOCAL_SOURCE}/backend/local_main.py" ]] || fail "FLUENTFLOW_INSTALL_SOURCE 不是 HourNote 的发布版：${FLUENTFLOW_INSTALL_SOURCE}"
+	[[ "$HAVE_CODE" -eq 0 && -e "$DIR" ]] && fail "${DIR} 已存在但不是 HourNote 的代码目录。请换一个位置（FLUENTFLOW_INSTALL_DIR）。"
 	LATEST="$(tr -d '[:space:]' <"${LOCAL_SOURCE}/VERSION")"
 	if [[ "$HAVE_CODE" -eq 1 && "$LATEST" != "$CURRENT" &&
 		"$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -n 1)" == "$LATEST" ]]; then
 		UPDATING=1
-		echo "把 FluentFlow Local 从 ${CURRENT} 更新到 ${LATEST}（来自 ${LOCAL_SOURCE}）。"
+		echo "把 HourNote 从 ${CURRENT} 更新到 ${LATEST}（来自 ${LOCAL_SOURCE}）。"
 		# 先把更新标记拿到手，再去动 ${DIR}.new：另一个更新抢先时在这里就停下，
 		# 不会把这一份已经放好的新代码删掉。
 		ff_claim_updating_marker "$DIR" "$LATEST"
@@ -492,7 +506,7 @@ elif [[ -n "$LOCAL_SOURCE" ]]; then
 		echo "已放到 ${TARGET}"
 	fi
 else
-	[[ "$HAVE_CODE" -eq 0 && -e "$DIR" ]] && fail "${DIR} 已存在但不是 FluentFlow Local 的代码目录。请换一个位置（FLUENTFLOW_INSTALL_DIR）。"
+	[[ "$HAVE_CODE" -eq 0 && -e "$DIR" ]] && fail "${DIR} 已存在但不是 HourNote 的代码目录。请换一个位置（FLUENTFLOW_INSTALL_DIR）。"
 	# 发布版有两个来源：GitHub，和 npmmirror 上的 npm 包 fluentflow-local（见
 	# scripts/stage_npm_package.py），后者在国内打得开。先探 GitHub 几秒，连不上或明显
 	# 慢就先走 npmmirror，和其余下载同一条规则（launchers/macos/fluentflow-env.sh，这时
@@ -516,7 +530,7 @@ else
 		if [[ -n "$LATEST" && -n "$CURRENT" && "$LATEST" != "$CURRENT" &&
 			"$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -n 1)" == "$LATEST" ]]; then
 			UPDATING=1
-			echo "把 FluentFlow Local 从 ${CURRENT} 更新到 ${LATEST}。"
+			echo "把 HourNote 从 ${CURRENT} 更新到 ${LATEST}。"
 		elif [[ -n "$LATEST" ]]; then
 			echo "${DIR} 里的 ${CURRENT} 已经是最新发布版。"
 		else
@@ -627,7 +641,7 @@ if [[ "$UPDATING" -eq 1 ]]; then
 	if [[ "$health" != *'"edition":"local"'* && -n "$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)" &&
 		"${FLUENTFLOW_UPDATE_FORCE:-}" != "1" ]]; then
 		rm -rf "${DIR}.new"
-		fail_plain "端口 ${PORT} 上的程序没有像 FluentFlow 那样应答（忙，或是别的程序）。稍后再运行一次；确认可以停掉时设 FLUENTFLOW_UPDATE_FORCE=1。什么都没改。"
+		fail_plain "端口 ${PORT} 上的程序没有像 HourNote 那样应答（忙，或是别的程序）。稍后再运行一次；确认可以停掉时设 FLUENTFLOW_UPDATE_FORCE=1。什么都没改。"
 	fi
 	STOPPED_OLD=0
 	if [[ "$health" == *'"edition":"local"'* ]]; then
@@ -638,11 +652,11 @@ if [[ "$UPDATING" -eq 1 ]]; then
 		if [[ "$busy" -ne 0 && "${FLUENTFLOW_UPDATE_FORCE:-}" != "1" ]]; then
 			rm -rf "${DIR}.new"
 			if [[ "$busy" -lt 0 ]]; then
-				fail "问不到正在运行的 FluentFlow 有没有任务在处理。确认没有之后设 FLUENTFLOW_UPDATE_FORCE=1 再运行一次。什么都没改。"
+				fail "问不到正在运行的 HourNote 有没有任务在处理。确认没有之后设 FLUENTFLOW_UPDATE_FORCE=1 再运行一次。什么都没改。"
 			fi
 			fail "还有 ${busy} 个任务在处理，等它们做完再运行一次（或设 FLUENTFLOW_UPDATE_FORCE=1 先停掉，重启后接着做）。什么都没改。"
 		fi
-		echo "停止正在运行的 FluentFlow Local…"
+		echo "停止正在运行的 HourNote…"
 		STOPPED_OLD=1
 		# 只停从这个代码目录跑起来的那个，同一端口上别的程序不碰。
 		service_pids="$(ff_port_service_pids "$PORT" "$DIR")"
@@ -686,7 +700,7 @@ VENV_PY="${DIR}/.venv/bin/python"
 MCP_SCRIPT="${DIR}/scripts/fluentflow_mcp_server.py"
 
 # --- 3. 启动 ----------------------------------------------------------------
-step "启动 FluentFlow Local"
+step "启动 HourNote"
 healthy() { curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q '"edition":"local"'; }
 if healthy; then
 	echo "已经在运行。"
@@ -899,11 +913,11 @@ elif ff_update_marker_says "${DIR}.old"; then
 fi
 
 echo ""
-echo "✓ FluentFlow Local 已装好，并已启动：http://127.0.0.1:${PORT}"
-if [[ -d "${HOME}/Desktop/FluentFlow Local.app" ]]; then
-	echo "  以后从桌面的「FluentFlow Local」打开。要笔记时，把视频文件或链接交给你的 agent（这个对话或以后的对话都行），"
+echo "✓ HourNote 已装好，并已启动：http://127.0.0.1:${PORT}"
+if [[ -n "$(desktop_app)" ]]; then
+	echo "  以后从桌面的「$(basename "$(desktop_app)" .app)」打开。要笔记时，把视频文件或链接交给你的 agent（这个对话或以后的对话都行），"
 else
 	echo "  桌面上没有图标，不影响使用：agent 调用工具时会自己把它在后台起来。要笔记时，把视频文件或链接交给你的 agent（这个对话或以后的对话都行），"
 fi
-echo "  它会用 FluentFlow 转写并亲自写笔记，不需要任何 API Key。"
+echo "  它会用 HourNote 转写并亲自写笔记，不需要任何 API Key。"
 }

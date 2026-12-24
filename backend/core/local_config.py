@@ -1,4 +1,4 @@
-"""Local backend-owned configuration for sensitive FluentFlow settings."""
+"""Local backend-owned configuration for sensitive HourNote settings."""
 
 from __future__ import annotations
 

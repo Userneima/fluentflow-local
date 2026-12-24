@@ -1,6 +1,6 @@
 """A task's note made ready for Notion, for the user's own agent to put there.
 
-FluentFlow holds no Notion login: the page is made by the Notion connection
+HourNote holds no Notion login: the page is made by the Notion connection
 the user's agent already has (Claude's or Codex's Notion connector), the way a
 Feishu note goes through the user's own lark-cli. No Notion token to create,
 no setting to fill in (AGENTS.md, decision 6.143).
@@ -17,11 +17,11 @@ What changes on the way: an Obsidian callout (``> [!question] 标题``) becomes 
 Notion ``<callout>`` with the same emoji the Feishu copy uses; a link to a
 heading (``[[#五、标题|第五章]]``) keeps its words only, as on paper; the line
 saying a text model wrote the note is added at the top (decision 5.3). A footer
-names the task and links its page in FluentFlow (note and playback).
+names the task and links its page in HourNote (note and playback).
 
 Once the page exists, ``record`` keeps its address on the task, so the editor
 links it. Exporting again makes a new page and leaves the old one as it is:
-FluentFlow cannot read back what the user added in Notion, so replacing the
+HourNote cannot read back what the user added in Notion, so replacing the
 old page could lose it (a Feishu export keeps the remote copy first; here
 there is nothing to keep it with).
 """
@@ -176,9 +176,9 @@ def package(task_id: str, *, client_id: str | None = None, page_url: str = "") -
         raise NotionExportError("这个任务还没有笔记", "no_note")
     title = note_title(note, result, task_id)
     body, images = notion_markdown(task_id, note_prompt.with_text_model_line(note, result))
-    footer = f"来自 FluentFlow 任务 `{task_id}`"
+    footer = f"来自 HourNote 任务 `{task_id}`"
     if page_url:
-        footer += f"，[在 FluentFlow 里打开]({page_url})"
+        footer += f"，[在 HourNote 里打开]({page_url})"
     content = f"{body}\n\n---\n\n{footer}\n"
     folder = _artifact_storage_dir() / task_id / "notion"
     folder.mkdir(parents=True, exist_ok=True)

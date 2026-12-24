@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register or unregister FluentFlow's MCP server in OpenCode's global config.
+"""Register or unregister HourNote's MCP server in OpenCode's global config.
 
 Run by install.sh / install.ps1 and the two uninstallers; stdlib only, so the
 uninstallers can run it with whatever Python is left.

@@ -1,6 +1,6 @@
 import {fmtCharCount, fmtDuration} from './format.js';
 
-// What the page says while FluentFlow writes a note, from what the writer
+// What the page says while HourNote writes a note, from what the writer
 // reports (backend/core/note_progress.py): the stage it is on, the parts or
 // chapters and which are done, the stretch of the recording a part covers.
 // Every sentence is a fact the writer gave; none is said for its own sake

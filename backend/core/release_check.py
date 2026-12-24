@@ -1,4 +1,4 @@
-"""Whether a newer FluentFlow Local release exists, for the page to say so.
+"""Whether a newer HourNote release exists, for the page to say so.
 
 A friend updated twice by hand and never heard from the product that a new
 version was out (2026-11). The latest version is read at most once a day, in
@@ -178,7 +178,7 @@ def status(*, port: int = 8000, now: float | None = None) -> dict[str, Any]:
     """The running version, the newest one known, whether to offer it, and how
     this copy is updated.
 
-    ``reason`` says why ``latest`` is unknown, so an agent can tell "FluentFlow
+    ``reason`` says why ``latest`` is unknown, so an agent can tell "HourNote
     knows there is no newer version" from "it could not find out": ``off``
     (checking turned off), ``test_run`` (a test run with the fake model fetches
     nothing), ``checking`` (the first read has not come back), ``unreachable``

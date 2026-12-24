@@ -13,7 +13,7 @@ const setup = (first = state()) => { api.read.mockResolvedValue(first); return r
 describe('personal note preferences', () => {
     it('only offers viewing and undo, even if an old response carries candidates', async () => {
         setup(state({unread_edits: 3, candidates: [{rule: 'old'}], proposal: {status: 'ready'}}));
-        expect(await screen.findByText('FluentFlow 默认写法')).toBeTruthy();
+        expect(await screen.findByText('HourNote 默认写法')).toBeTruthy();
         expect(screen.queryByText(/找规则|满意的笔记起步|用新写法|写一份对比/)).toBeNull();
         fireEvent.click(screen.getByText('查看写法全文'));
         expect(screen.getByText('当前写法全文')).toBeTruthy();
@@ -21,11 +21,11 @@ describe('personal note preferences', () => {
     });
     it('refreshes the current rules when returning from the agent without hiding cached content', async () => {
         setup();
-        await screen.findByText('FluentFlow 默认写法');
+        await screen.findByText('HourNote 默认写法');
         let finish;
         api.read.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
         fireEvent.focus(window);
-        expect(screen.getByText('FluentFlow 默认写法')).toBeTruthy();
+        expect(screen.getByText('HourNote 默认写法')).toBeTruthy();
         expect(screen.queryByText('正在读取笔记写法…')).toBeNull();
         finish(state({skill: {...SKILL, is_default: false, version: 'v2'}}));
         await screen.findByText('你自己的写法');
@@ -39,7 +39,7 @@ describe('personal note preferences', () => {
     });
     it('confirms an undo and sends the viewed version without choosing a recording', async () => {
         setup(state({history: [{name: 'old.md', saved_at: '2026-10-26 14:00'}]}));
-        await screen.findByText('FluentFlow 默认写法');
+        await screen.findByText('HourNote 默认写法');
         fireEvent.click(screen.getByLabelText('撤回到'));
         fireEvent.click(screen.getByRole('option', {name: '2026-10-26 14:00'}));
         fireEvent.click(screen.getByText('撤回修改'));
@@ -72,6 +72,6 @@ describe('personal note preferences', () => {
         await screen.findByRole('alert');
         expect(screen.queryByText('HTTP 500')).toBeNull();
         fireEvent.click(screen.getByText('重新读取'));
-        await screen.findByText('FluentFlow 默认写法');
+        await screen.findByText('HourNote 默认写法');
     });
 });

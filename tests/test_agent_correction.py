@@ -3,7 +3,7 @@
 Written from what the owner asked for (2026-11-03), not from the code:
 
 - On an agent submission the three steps are left to the agent, and
-  ``wait_task`` says so once the task is done; FluentFlow calls no model.
+  ``wait_task`` says so once the task is done; HourNote calls no model.
 - The agent takes material, judges, and hands its answer back; what it hands
   back lands in the transcript and the subtitle files the way a background
   correction does, on a cut task in the original's copy too.
@@ -57,7 +57,7 @@ ENGLISH = [
 
 def _forbid_models(monkeypatch):
     def forbidden(*_a, **_kw):
-        pytest.fail("the agent's correction must not call a FluentFlow model")
+        pytest.fail("the agent's correction must not call a HourNote model")
 
     monkeypatch.setattr(note_edits, "_glossary_chat", forbidden)
     monkeypatch.setattr(gc, "decide", forbidden)

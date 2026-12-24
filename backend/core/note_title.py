@@ -88,7 +88,7 @@ def resolve_lark_doc_title(
     fs = (filename_stem or "").strip()
     if fs:
         return fs
-    return "FluentFlow Export"
+    return "HourNote Export"
 
 
 __all__ = ["extract_note_title_from_markdown", "resolve_lark_doc_title"]

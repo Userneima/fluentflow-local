@@ -16,7 +16,7 @@ What it changes, only when the model names an end that leaves at least
 ``MIN_TAIL_SECONDS`` behind it:
 
 - the cut video ends one second after the last line of content (stream copy, no
-  re-encode), in FluentFlow's store and in the user's output folder;
+  re-encode), in HourNote's store and in the user's output folder;
 - the transcript and subtitles stop at the same point;
 - the task records where it ended, how much was removed and why.
 

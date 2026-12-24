@@ -111,7 +111,7 @@ def _fmt(value: Any, suffix: str = "") -> str:
 
 def write_markdown(summary: dict[str, Any], output: Path | None) -> None:
     lines = [
-        "# FluentFlow STT Quality Comparison",
+        "# HourNote STT Quality Comparison",
         "",
         f"- Candidates: {summary['candidate_count']}",
         f"- Best character accuracy: {summary['best_quality_label'] or 'n/a'}",

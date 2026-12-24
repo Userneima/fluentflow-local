@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export FluentFlow SQLite event logs as JSON or CSV."""
+"""Export HourNote SQLite event logs as JSON or CSV."""
 
 from __future__ import annotations
 

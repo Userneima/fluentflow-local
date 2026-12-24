@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build note quality evaluation reports from FluentFlow result JSON files.
+"""Build note quality evaluation reports from HourNote result JSON files.
 
 With ``--compare-skills OLD NEW --task ID``, write each task's note with two
 versions of a note skill and put them side by side; every change to the

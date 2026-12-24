@@ -848,7 +848,7 @@ def test_a_task_submitted_by_path_writes_its_note_from_the_users_own_file(
     job_store, monkeypatch, tmp_path
 ):
     """The cut was declined, so the note reads the recording. A task submitted by
-    path was never copied into FluentFlow's store: the recording is the user's own
+    path was never copied into HourNote's store: the recording is the user's own
     file where it sits, and that is where the note must look."""
     original = tmp_path / "meeting.m4a"
     original.write_bytes(b"pretend audio")

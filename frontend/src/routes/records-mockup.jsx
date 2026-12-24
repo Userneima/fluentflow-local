@@ -41,7 +41,7 @@ const ACTION_WORDS = {
     judge: {zh: '会进入剪辑判断', en: 'would open the cut judgement'},
     steps: {zh: '会打开处理过程', en: 'would open the processing steps'},
     settings: {zh: '会去设置里填模型 Key', en: 'would open the model key in Settings'},
-    takeover: {zh: '会通知 FluentFlow 自己判断剪哪里', en: 'would ask FluentFlow to judge the cut'},
+    takeover: {zh: '会通知 HourNote 自己判断剪哪里', en: 'would ask HourNote to judge the cut'},
     pin: {zh: '会置顶或取消置顶', en: 'would pin or unpin'},
     folder: {zh: '会打开产出文件夹', en: 'would open the output folder'},
     menu: {zh: '会打开「更多」', en: 'would open More'},
@@ -198,7 +198,7 @@ const RecordsMockup = () => {
                     <section className="rounded-[16px] border border-[#e4e1e1] bg-white px-4 py-3 text-[12px] font-semibold leading-5 text-[#57585d] dark:border-white/[0.10] dark:bg-white/[0.055] dark:text-white/60">
                         <h2 className="font-headline text-[13px] font-extrabold text-[#111111] dark:text-white">这一页怎么读</h2>
                         <p className="mt-1">
-                            状态去向：「20 处待你判断」进剪辑判断，「没去成气口」开处理过程，「只有转录稿」去设置填模型 Key；点完这里会写出它去了哪里、那里会说什么。等 agent 的那一条只有一个动作，就是把它交给 FluentFlow。
+                            状态去向：「20 处待你判断」进剪辑判断，「没去成气口」开处理过程，「只有转录稿」去设置填模型 Key；点完这里会写出它去了哪里、那里会说什么。等 agent 的那一条只有一个动作，就是把它交给 HourNote。
                         </p>
                         <p className="mt-1">
                             学完的：「讲故事的分镜怎么排」带一份真实形状的 studied（课程是「剪辑课」），所以「学完的 1」会出现在筛选里、卡片标题右边有学完标记；点「学完的」时按课程分组，用的是线上同一个 groupStudied。

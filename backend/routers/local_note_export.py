@@ -1,7 +1,7 @@
 """The page's export to Obsidian: the vaults to pick from, and writing a
 task's note into one (``backend/core/obsidian_export.py`` does the work).
 
-Notion has no route of the page's own: FluentFlow holds no Notion login, so
+Notion has no route of the page's own: HourNote holds no Notion login, so
 the editor's 「Notion」 hands the export to the user's agent
 (``backend/core/notion_export.py``)."""
 

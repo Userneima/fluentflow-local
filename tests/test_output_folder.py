@@ -313,7 +313,7 @@ def test_a_second_task_in_that_folder_overwrites_nothing(tmp_path, pdfs):
 
 
 def test_a_cut_moved_in_with_the_recording_is_not_replaced(tmp_path, pdfs):
-    """A user-made folder with no FluentFlow marker but an earlier cut in it:
+    """A user-made folder with no HourNote marker but an earlier cut in it:
     the new task does not take that file's name."""
     source = _inside_its_own_folder(tmp_path)
     (source.parent / "week-8_去气口.mp4").write_bytes(b"kept")
@@ -478,7 +478,7 @@ def test_a_renamed_folder_is_found_and_a_moved_one_is_not_recreated(tmp_path, pd
 def test_a_folder_moved_within_the_course_folder_is_found_and_kept_in_step(tmp_path, pdfs):
     """Owner, 2026-11-03: the lessons' recordings went into 1.源视频/<类别>/ and
     each lesson's whole folder into 2.剪后视频/<类别>/, both inside the course
-    folder. FluentFlow finds the folder there, records where it is now, and
+    folder. HourNote finds the folder there, records where it is now, and
     an Obsidian edit made there still reaches the task."""
     import os
 
@@ -512,7 +512,7 @@ def test_a_folder_moved_within_the_course_folder_is_found_and_kept_in_step(tmp_p
     assert not (lessons / folder.name).exists(), "nothing made again at the old place"
 
 
-RULE = "# FluentFlow 产出位置\n\n这里的录像，笔记文件夹建在：\n\n产出位置：../2.剪后视频\n"
+RULE = "# HourNote 产出位置\n\n这里的录像，笔记文件夹建在：\n\n产出位置：../2.剪后视频\n"
 
 
 def test_a_rule_file_puts_the_note_folder_where_it_says(tmp_path, pdfs):
@@ -532,6 +532,17 @@ def test_a_rule_file_puts_the_note_folder_where_it_says(tmp_path, pdfs):
     assert record["error"] is None and record["path"] == str(expected)
     assert (expected / "4-第二次汇报_笔记.md").is_file()
     assert sorted(p.name for p in source.parent.iterdir()) == [source.name]
+
+
+def test_a_rule_file_named_before_the_rename_still_counts(tmp_path, pdfs):
+    """Owner, 2026-12-24: FluentFlow became HourNote; a 「FluentFlow 产出位置.md」
+    set up earlier keeps putting note folders where it says."""
+    sources = tmp_path / "张和" / "1.源视频"
+    (sources / "实战 1").mkdir(parents=True)
+    (sources / output_folder.LEGACY_OUTPUT_RULE_NAME).write_text(RULE, encoding="utf-8")
+    source = sources / "实战 1" / "4-第二次汇报.mp4"
+
+    assert output_folder.output_parent(source) == tmp_path / "张和" / "2.剪后视频" / "实战 1"
 
 
 def test_without_a_rule_the_folder_stays_beside_the_recording(tmp_path, pdfs):
@@ -639,13 +650,13 @@ needs_shortcut = pytest.mark.skipif(
 @needs_shortcut
 def test_a_shortcut_to_the_task_page_sits_beside_the_note(tmp_path, pdfs):
     """Owner, 2026-11-30: the folder holds something to click that opens this task in
-    FluentFlow, where the note follows the recording."""
+    HourNote, where the note follows the recording."""
     source = _recording(tmp_path)
     task = _task(source, note="# 第八周\n\n要点。\n")
     output_folder.sync(task)
 
     folder = source.parent / "week-8"
-    shortcut = folder / f"用 FluentFlow 打开{output_folder.OPEN_HERE_SUFFIX}"
+    shortcut = folder / f"用 HourNote 打开{output_folder.OPEN_HERE_SUFFIX}"
     assert shortcut.is_file()
     text = shortcut.read_text(encoding="utf-8")
     assert f"/editor?task={task}" in text
@@ -660,7 +671,7 @@ def test_the_shortcut_follows_the_port_the_service_runs_on(tmp_path, pdfs, monke
     task = _task(source, note="# 第八周\n\n要点。\n")
     output_folder.sync(task)
 
-    text = (source.parent / "week-8" / f"用 FluentFlow 打开{output_folder.OPEN_HERE_SUFFIX}").read_text(encoding="utf-8")
+    text = (source.parent / "week-8" / f"用 HourNote 打开{output_folder.OPEN_HERE_SUFFIX}").read_text(encoding="utf-8")
     assert "127.0.0.1:8123" in text
 
 
@@ -669,7 +680,7 @@ def test_no_note_means_no_shortcut(tmp_path, pdfs):
     task = _task(source)
     output_folder.sync(task)
 
-    assert not any(p.name.startswith("用 FluentFlow 打开") for p in (source.parent / "week-8").iterdir())
+    assert not any(p.name.startswith("用 HourNote 打开") for p in (source.parent / "week-8").iterdir())
 
 
 @needs_shortcut
@@ -679,7 +690,7 @@ def test_a_file_of_the_user_with_the_same_name_is_left_alone(tmp_path, pdfs):
     source = _recording(tmp_path)
     task = _task(source, note="# 第八周\n\n第一版。\n")
     output_folder.sync(task)
-    shortcut = source.parent / "week-8" / f"用 FluentFlow 打开{output_folder.OPEN_HERE_SUFFIX}"
+    shortcut = source.parent / "week-8" / f"用 HourNote 打开{output_folder.OPEN_HERE_SUFFIX}"
     shortcut.write_text("我自己放的东西\n", encoding="utf-8")
 
     job_store.update_job_result(task, {**job_store.get_job(task)["result"], "summary_markdown": "# 第八周\n\n第二版。\n"})
@@ -697,7 +708,7 @@ def test_a_symlink_with_that_name_is_not_written_through(tmp_path, pdfs):
     folder = source.parent / "week-8"
     elsewhere = tmp_path / "my-own.webloc"
     elsewhere.write_text("http://127.0.0.1:8000/editor?task=别的任务\n", encoding="utf-8")
-    shortcut = folder / f"用 FluentFlow 打开{output_folder.OPEN_HERE_SUFFIX}"
+    shortcut = folder / f"用 HourNote 打开{output_folder.OPEN_HERE_SUFFIX}"
     shortcut.unlink()
     shortcut.symlink_to(elsewhere)
 

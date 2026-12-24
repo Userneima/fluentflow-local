@@ -12,7 +12,7 @@ Requirements (docs/方案/2026-10-25-复习笔记.md, owner, 2026-10-25 and 10-2
   back to the follow-along note's chapters, can still be revised: the links
   stay unless the model's answer drops them, and dropping them is not a
   warning.
-- When the output folder was moved and FluentFlow cannot find it, the agent
+- When the output folder was moved and HourNote cannot find it, the agent
   passes the md's path; the task is still found from the folder's marker.
 - Claude subscription first, the user's key when it fails (decisions 4.12,
   4.14). A failure says why, writes nothing and never fails the task.
@@ -210,7 +210,7 @@ def test_the_model_sees_the_users_corrections_and_the_transcript_and_no_chapter_
 
 def test_a_moved_folder_is_reached_by_the_md_path_and_still_finds_its_task(tmp_path):
     folder = _folder(tmp_path, task_id="t-review-3")
-    _task("t-review-3", None)  # FluentFlow still thinks the folder is elsewhere
+    _task("t-review-3", None)  # HourNote still thinks the folder is elsewhere
 
     with pytest.raises(review_note.ReviewNoteError, match="note_path"):
         review_note.generate("t-review-3", chat=(FakeChat(), "x"))

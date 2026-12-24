@@ -46,7 +46,7 @@ describe('a folded sidebar opens while the pointer rests on it', () => {
         fireEvent.mouseEnter(aside());
         wait(PEEK_OPEN_DELAY + 10);
         expect(wide()).toBe(true);
-        expect(screen.getByText('FluentFlow Local')).toBeTruthy();
+        expect(screen.getByText('HourNote')).toBeTruthy();
         expect(screen.getByRole('button', {name: '固定展开侧边栏'})).toBeTruthy();
     });
 

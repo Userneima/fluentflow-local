@@ -169,7 +169,7 @@ health_version() {
 	done
 	printf '%s' "$version"
 }
-# Stop when the port answers for some other FluentFlow before a step that
+# Stop when the port answers for some other HourNote before a step that
 # would update or uninstall what listens there.
 only_ours() { # <step>
 	local there

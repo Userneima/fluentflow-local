@@ -248,7 +248,7 @@ describe('the note following the playback', () => {
         await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/jobs/t1/note/section-times'))).toBe(true));
     });
 
-    // Decision 6.106: FluentFlow does not match an agent-written note; the
+    // Decision 6.106: HourNote does not match an agent-written note; the
     // page says whom it is waiting for instead of showing nothing where the
     // 笔记跟随 switch would be, and stops saying it when the settings turn
     // note following off.

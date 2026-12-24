@@ -1,9 +1,9 @@
 """The agent at hand writes the review note (decision 5.47).
 
 Requirement (owner, 2026-11-05; decision 6.48: the current agent does the
-writing by default; most users drive FluentFlow from Codex):
+writing by default; most users drive HourNote from Codex):
 
-- The agent reads exactly what FluentFlow's model would read: the writing
+- The agent reads exactly what HourNote's model would read: the writing
   rules, the follow-along note and the transcript, in
   parts small enough for Codex to show whole.
 - What it hands back goes through the same steps as the model's answer:
@@ -17,7 +17,7 @@ writing by default; most users drive FluentFlow from Codex):
 - Revising works the same way; a review note written before sources were
   dropped (decision 5.55) keeps its old links exactly when the answer does.
 - Through the MCP tool, the agent's way is the default; writer=fluentflow
-  keeps FluentFlow's own model.
+  keeps HourNote's own model.
 """
 
 from __future__ import annotations

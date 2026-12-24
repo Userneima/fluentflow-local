@@ -1,7 +1,7 @@
 # First use (第一次使用): walking a new user through one real task
 
 Read this when `get_status` returns `first_use.should_onboard=true`, or the user says
-「带我用一次 FluentFlow」. Say the lines below as written (the user's language is
+「带我用一次 HourNote」. Say the lines below as written (the user's language is
 Chinese here); `{…}` is replaced with the real value. Every step the user answers
 with one line or one number; you do everything else.
 
@@ -48,7 +48,7 @@ with one line or one number; you do everything else.
 ## Step 1: what they want most
 
 During the install (the install conversation, `AGENT_INSTALL.md` "First use"), start with
-「我在后台装 FluentFlow 了，你不用管它。趁这会儿先问一句：」;
+「我在后台装 HourNote 了，你不用管它。趁这会儿先问一句：」;
 in a new conversation start with 「先问一句：」. Then:
 
 > 你装它最想先解决哪件事？回个数字就行。
@@ -89,13 +89,13 @@ matches whether `record_first_use` went through:
 
 - Recorded:
 
-> 装好了。还差一步：工具是刚装上的，要开一个新对话才认得它。你新开一个对话，发一句「带我用一次 FluentFlow」，我会接着处理你刚才给的那条，不用再发一遍。
+> 装好了。还差一步：工具是刚装上的，要开一个新对话才认得它。你新开一个对话，发一句「带我用一次 HourNote」，我会接着处理你刚才给的那条，不用再发一遍。
 
 - Not recorded:
 
-> 装好了。还差一步：工具是刚装上的，要开一个新对话才认得它。你新开一个对话，发一句「带我用一次 FluentFlow」，再把刚才那条视频或链接发一遍。
+> 装好了。还差一步：工具是刚装上的，要开一个新对话才认得它。你新开一个对话，发一句「带我用一次 HourNote」，再把刚才那条视频或链接发一遍。
 
-A new conversation (this one, or one where the user installed FluentFlow in a terminal
+A new conversation (this one, or one where the user installed HourNote in a terminal
 themselves) starts from `get_status`: with `should_onboard=true` or the phrase, follow
 this guide from the first step whose answer `first_use` does not hold.
 
@@ -152,12 +152,12 @@ Put each list on its own lines. Do what they pick the way the skill says (review
 `replace_note_text` / feedback rules, Feishu export, `mark_studied`, cut changes, the
 word list, subtitle translation). After one, or 「先这样」:
 
-> 好，第一遍就走完了。以后要处理视频、录音或链接，开个对话直接丢给我就行，FluentFlow 的页面开不开都可以。
+> 好，第一遍就走完了。以后要处理视频、录音或链接，开个对话直接丢给我就行，HourNote 的页面开不开都可以。
 
 ## When something goes wrong
 
 - A Douyin image post or a paid video: 「这条是抖音图文（或付费内容），下不成视频。换一条普通的抖音视频链接，或者把电脑里的视频文件发过来。」
-- Bilibili or YouTube needs a login: 「这条要登录才能下。最省事是先把视频存到电脑里再发给我。想以后都能直接贴链接的话，打开 FluentFlow 页面的「设置」，在「拿到素材」里选你平时登录它的浏览器，选好告诉我再试。」
+- Bilibili or YouTube needs a login: 「这条要登录才能下。最省事是先把视频存到电脑里再发给我。想以后都能直接贴链接的话，打开 HourNote 页面的「设置」，在「拿到素材」里选你平时登录它的浏览器，选好告诉我再试。」
 - A link that cannot be fetched right now: 「这条刚才没能从平台拿下来。隔两分钟我再试一次，或者你换一条链接。」
 - They come back after a long while and ask: 「查了一下，「{标题}」{已经做好了，文件在…… / 已经转完字了，我接着把笔记写完，再等一两分钟}。」
 

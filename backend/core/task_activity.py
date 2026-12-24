@@ -37,7 +37,7 @@ class Activity:
     # it on would start from (``task_actions.resume_task``), or None.
     stopped_steps: tuple[str, ...] = field(default_factory=tuple)
     resume_from: str | None = None
-    # How far FluentFlow's own writer has got, while the note is being
+    # How far HourNote's own writer has got, while the note is being
     # written (``note_progress.snapshot``); None otherwise.
     note_progress: dict[str, Any] | None = None
 

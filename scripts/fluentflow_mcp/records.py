@@ -16,7 +16,7 @@ from .submit import _CUT_JUDGE_SCHEMA, _CUT_SCHEMA, _INTELLIGENCE_SCHEMA, _SPEAK
 
 
 @tool(
-    description=("Delete task records and the copies FluentFlow keeps for them in its own data "
+    description=("Delete task records and the copies HourNote keeps for them in its own data "
         "folder (its stored source copy, artifacts such as the compressed copy, transcript files, "
         "edited transcripts, link downloads). It does not touch the user's own recording, the output "
         "folder beside it (note md and PDF, cut video) or the Feishu document: those stay, exactly as "
@@ -143,12 +143,12 @@ def pin_task(
 
 
 @tool(
-    description=("List the tasks the last FluentFlow service restart cut off and nobody has been told "
+    description=("List the tasks the last HourNote service restart cut off and nobody has been told "
         "about yet. Each has task_id, title, filename, source_type, started (whether it was running at "
         "the time), interrupted_at, retryable, and original_path or source_link for the ones that cannot "
         "be re-run (the user has to point at the recording or paste the link again). Tell the user each "
         "one in their words — 「昨天那条《…》在处理中被重启打断了」 — and ask whether to redo it "
-        "(retry_task, or resume_task for the ones FluentFlow kept the source of) or leave it. Once they "
+        "(retry_task, or resume_task for the ones HourNote kept the source of) or leave it. Once they "
         "have answered, call ack_interruptions for these task_ids, or the page and the next conversation "
         "keep asking."),
     input_schema={
@@ -193,7 +193,7 @@ def ack_interruptions(
         "in order is the whole transcript (a transcript with speaker labels repeats its short reading "
         "rule at the top of each page). Use it to quote what was said, to check what a note left out, or to find where "
         "a topic was discussed; writing a note still goes through get_agent_note_material, which hands "
-        "over the frames as well. Code no_transcript when FluentFlow holds no transcript for this task yet."),
+        "over the frames as well. Code no_transcript when HourNote holds no transcript for this task yet."),
     input_schema={
         "type": "object",
         "properties": {
@@ -249,7 +249,7 @@ def task_events(
 
 
 @tool(
-    description=("How far FluentFlow's own note writer has got on a task: the stage, the chapters and "
+    description=("How far HourNote's own note writer has got on a task: the stage, the chapters and "
         "which are written, parts read/written, written_chars so far, and draft — the text written so "
         "far, one page of up to 20,000 characters; draft_chars is its whole length and next_part (null "
         "on the last) is where to go on with part. progress is null when no writer is on it now — the "
@@ -283,7 +283,7 @@ def note_progress(
     description=("Submit every recording in a folder on this machine in one call, one task per file. "
         "Use it when the user says 把这个文件夹里的录像都做了 / hands over a folder of lessons; for one "
         "file use submit_local_media. One level only (no subfolders), at most 30 files; files already cut "
-        "by FluentFlow, other file types and hidden files are skipped and counted. Each recording is read "
+        "by HourNote, other file types and hidden files are skipped and counted. Each recording is read "
         "where it is, so its outputs land beside it. A file already queued or running from this path is "
         "answered with that task_id and status duplicate_of_active instead of being started twice; a "
         "failed or finished one is submitted again. Report queued_count, duplicate_count and rejected_count. The answer lists tasks: filename, status, task_id or "

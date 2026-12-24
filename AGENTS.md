@@ -1,8 +1,8 @@
-# FluentFlow Local Agent Notes
+# HourNote Agent Notes
 
 ## Purpose
 
-This repository is the independent source repository for FluentFlow Local: a local-first video/audio transcription and note workspace. Its HTTP application is `backend/local_main.py`; it must not acquire hosted accounts, quotas, deployment configuration, or cloud-only administration.
+This repository is the independent source repository for HourNote: a local-first video/audio transcription and note workspace. Its HTTP application is `backend/local_main.py`; it must not acquire hosted accounts, quotas, deployment configuration, or cloud-only administration. It was named FluentFlow Local until 2026-12-24 (decision 7.38); `FLUENTFLOW_*` variables, the `FluentFlow` data, install and output folders, file and database names, request headers, the MCP name `fluentflow-local`, the skill folder, the npm package and the repository keep the old name on purpose, and renaming any of them needs a migration for existing installs.
 
 A core product principle (王愉超, 2026-12-15): the user's agent sets everything up, and a user can use a feature the moment they have it. A feature that only works after the user creates a key, edits a file or finds a setting does not meet this; say so before delivering it, and put what is missing in `docs/01-待办.md`.
 
@@ -45,7 +45,7 @@ A change is finished when every document it affects says what is true now, in th
 
 ## Interface rules
 
-Before changing any page, read `docs/06-界面规矩.md`: FluentFlow's words, which formatter writes each quantity, button tiers and sizes, colours, corners, type sizes and the three window widths to check. Button and card styles live only in `frontend/src/lib/ui.js`; `frontend/src/ui-rules.test.js` fails when a page writes its own. The rules that hold for any tool product are in the `tool-product-ui` skill.
+Before changing any page, read `docs/06-界面规矩.md`: HourNote's words, which formatter writes each quantity, button tiers and sizes, colours, corners, type sizes and the three window widths to check. Button and card styles live only in `frontend/src/lib/ui.js`; `frontend/src/ui-rules.test.js` fails when a page writes its own. The rules that hold for any tool product are in the `tool-product-ui` skill.
 
 ## Validation
 

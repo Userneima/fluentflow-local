@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline note-mode quality evaluation harness.
 
-This is the "ruler" for FluentFlow note quality. It answers one question with
+This is the "ruler" for HourNote note quality. It answers one question with
 evidence instead of intuition: for the same transcript, does one note mode
 (e.g. ``chapter_coverage``) actually miss fewer important points than another
 (e.g. ``high_fidelity``)?
@@ -68,7 +68,7 @@ RUBRIC_DIMENSIONS = (
     "readability",
 )
 
-_EVIDENCE_BUILDER_SYSTEM = """你是 FluentFlow 的「评测关键点提取器」。
+_EVIDENCE_BUILDER_SYSTEM = """你是 HourNote 的「评测关键点提取器」。
 
 你的唯一任务：只根据给定的课程/讲座/口播「原始转录文本」，尽量完整地列出「一份合格笔记必须覆盖的关键点」。
 
@@ -84,7 +84,7 @@ _EVIDENCE_BUILDER_SYSTEM = """你是 FluentFlow 的「评测关键点提取器�
 {"points": [{"type": "concept", "importance": 5, "text": "关键点内容", "source_hint": "可选，如 约第X分钟或原文关键词"}]}
 """
 
-_JUDGE_SYSTEM = """你是 FluentFlow 的「笔记评审员」。你会拿到：
+_JUDGE_SYSTEM = """你是 HourNote 的「笔记评审员」。你会拿到：
 1. 一份「关键点清单」(gold)，来自原始转录，代表笔记应覆盖的重要信息。
 2. 一份「候选笔记」(Markdown)。
 

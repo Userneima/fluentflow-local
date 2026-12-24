@@ -232,7 +232,7 @@ def choose_cut_reminders(
     """The user's answer about the reminders of this task's judge (close,
     keep asking, reopen; ``cut_trust.choose``). The page and an agent both
     call it on the user's word; closing is offered only once that judge has
-    earned it, never taken on FluentFlow's own judgement. ``page`` marks the
+    earned it, never taken on HourNote's own judgement. ``page`` marks the
     user's own click: stopping every judge's reminders (``close_all``, decision
     2.21) is the page's, so an agent relaying the user cannot take it."""
     if choice == "close_all" and not page:
@@ -356,7 +356,7 @@ def mark_problem_dismissed(task_id: str, dismissed: Any, client_id: Optional[str
 
 def delete_task(task_id: str, client_id: Optional[str] = None) -> dict[str, Any]:
     """Delete a finished task and the files it made, if they are
-    FluentFlow's own (``cleanup_task_all_files`` never touches the user's
+    HourNote's own (``cleanup_task_all_files`` never touches the user's
     files). A task still queued or working is refused: its runner would write
     the task back afterwards (``test_delete_busy_task``).
     """

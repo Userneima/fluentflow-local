@@ -3,7 +3,7 @@
 Requirement (owner, 2026-12-15, decision 6.135): once a finished task has had
 no change for ``FLUENTFLOW_SOURCE_RETENTION_DAYS`` days (7 by default, 0 keeps
 everything) and its verified cut is on disk, the recording before the cut
-goes: FluentFlow's own copy, the copy of a link download in its output
+goes: HourNote's own copy, the copy of a link download in its output
 folder, and the whole uncut playback audio of a video. Screenshots the note
 does not use go too. The note, the transcript, the cut and the used
 screenshots stay; a recording read in place from the owner's folder is never
@@ -100,7 +100,7 @@ def test_a_week_quiet_task_loses_the_recording_and_unused_screenshots_and_keeps_
     outcome = ts._enforce_local_history_retention(CLIENT)
 
     assert outcome["expired_source_count"] == 1
-    assert find_source_file("ret-quiet") is None, "FluentFlow's copy of the recording is gone"
+    assert find_source_file("ret-quiet") is None, "HourNote's copy of the recording is gone"
     assert not (task["artifact_dir"] / "lecture_audio.mp3").exists(), "the uncut audio is gone"
     assert (task["artifact_dir"] / "debreath" / "lecture_debreath.mp4").is_file(), "the cut stays"
     assert (task["artifact_dir"] / "transcript.srt").is_file()
@@ -264,7 +264,7 @@ def test_a_file_in_the_output_folder_that_is_not_the_download_is_kept(tmp_path, 
 
     ts._enforce_local_history_retention(CLIENT)
 
-    assert task["original"].is_file(), "only the very file FluentFlow downloaded is ever removed there"
+    assert task["original"].is_file(), "only the very file HourNote downloaded is ever removed there"
     assert find_source_file("ret-link-other") is None
 
 

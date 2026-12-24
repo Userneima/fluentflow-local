@@ -255,7 +255,7 @@ def test_feedback_recorded_at_the_same_moment_is_all_kept():
 
 def test_a_subtitle_copy_fixed_in_the_folder_is_kept_beside(tmp_path):
     source = tmp_path / "srt.txt"
-    source.write_text("FluentFlow 的字幕\n", encoding="utf-8")
+    source.write_text("HourNote 的字幕\n", encoding="utf-8")
     target = tmp_path / "会议.srt"
     target.write_text("我在文件夹里改过的字幕\n", encoding="utf-8")
     stamp = time.time() + 30
@@ -264,6 +264,6 @@ def test_a_subtitle_copy_fixed_in_the_folder_is_kept_beside(tmp_path):
 
     output_folder._refresh_copy(source, target, {"md_mtime": time.time() - 60})
 
-    assert target.read_text(encoding="utf-8") == "FluentFlow 的字幕\n"
+    assert target.read_text(encoding="utf-8") == "HourNote 的字幕\n"
     kept = list(tmp_path.glob("会议_我的修改-*.srt"))
     assert len(kept) == 1 and "改过的字幕" in kept[0].read_text(encoding="utf-8")

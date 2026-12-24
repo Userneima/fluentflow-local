@@ -1,4 +1,4 @@
-"""The user's own agent writes the task's note; FluentFlow needs no model key.
+"""The user's own agent writes the task's note; HourNote needs no model key.
 
 What has to hold, written from the requirement rather than the code:
 

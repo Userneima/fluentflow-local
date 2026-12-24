@@ -15,7 +15,7 @@ What must stay true:
   data would re-queue the first one's running tasks and process a recording twice.
 - An address on another machine, an IPv6 loopback (the launcher binds 127.0.0.1),
   or a port something already holds (the hosted edition, another program, a
-  FluentFlow whose health check is failing) is left alone.
+  HourNote whose health check is failing) is left alone.
 - Two calls arriving together start one service, not two.
 - A call is repeated only when it certainly never went out (connection refused);
   a submit whose connection dropped after it was sent answers "result unknown"
@@ -59,14 +59,14 @@ posix_shell = pytest.mark.skipif(
 )
 
 
-def _refused(message: str = "Cannot reach FluentFlow backend: Connection refused") -> FluentFlowApiError:
+def _refused(message: str = "Cannot reach HourNote backend: Connection refused") -> FluentFlowApiError:
     """What `api_request` raises when the connect itself is refused."""
     error = FluentFlowApiError(message)
     error.__cause__ = urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
     return error
 
 
-def _reset(message: str = "Cannot reach FluentFlow backend: Connection reset by peer") -> FluentFlowApiError:
+def _reset(message: str = "Cannot reach HourNote backend: Connection reset by peer") -> FluentFlowApiError:
     """What `api_request` raises when the connection drops after the request."""
     error = FluentFlowApiError(message)
     error.__cause__ = urllib.error.URLError(ConnectionResetError(54, "Connection reset by peer"))
@@ -191,7 +191,7 @@ def test_a_backend_that_answers_is_never_started_over(monkeypatch, tmp_path):
     result = mcp.submit_local_media("/Users/me/meeting.mov", api_base=API)
 
     assert result["ok"] is False
-    assert "FluentFlow Hosted" in result["error"]
+    assert "托管版 FluentFlow" in result["error"]
 
 
 def test_a_port_something_else_holds_is_left_alone(monkeypatch, tmp_path):
@@ -219,7 +219,7 @@ def test_the_switch_off_leaves_starting_to_the_person(monkeypatch, tmp_path):
     result = core._agent_request("GET", "/agent/v1/status", api_base=API)
 
     assert result["ok"] is False
-    assert "请双击桌面上的「FluentFlow Local」" in result["error"]
+    assert "请双击桌面上的「HourNote」" in result["error"]
 
 
 def test_an_address_on_another_machine_is_never_started(monkeypatch, tmp_path):
@@ -284,7 +284,7 @@ def test_the_marker_refuses_until_it_is_an_hour_old(monkeypatch, tmp_path, age_m
     install.mkdir()
     monkeypatch.setattr(core, "_install_folder", lambda: install)
     marker = tmp_path / "fluentflow-local.fluentflow-updating"
-    marker.write_text("FluentFlow Local is being updated; do not start the service.\n", encoding="utf-8")
+    marker.write_text("HourNote is being updated; do not start the service.\n", encoding="utf-8")
     when = time.time() - age_minutes * 60
     os.utime(marker, (when, when))
 
@@ -378,7 +378,7 @@ def test_a_different_configured_port_is_not_started_over(monkeypatch, tmp_path):
 def test_a_service_that_does_not_come_up_says_it_tried_the_log_and_the_last_lines(monkeypatch, tmp_path):
     def fake_launcher(log_path):
         log_path.write_text(
-            "== FluentFlow Local 启动前检查 ==\n✗ 找不到 Python 虚拟环境。\n", encoding="utf-8"
+            "== HourNote 启动前检查 ==\n✗ 找不到 Python 虚拟环境。\n", encoding="utf-8"
         )
         return _Process(code=1)
 

@@ -13,7 +13,7 @@ Requirements (owner, 2026-11-19, decisions 2.18 and 2.19):
 5. A turnaround after closing takes the closing back; the offer comes back
    only once the judge qualifies again. An undone turnaround does not count.
 6. A judge whose name does not say which model judged (the text model, an
-   agent naming its session, FluentFlow's Claude channel without its model)
+   agent naming its session, HourNote's Claude channel without its model)
    is never offered; a judge is one exact model, so a record is not lent to
    another model.
 7. Nothing is answered for the user: a closed place is no agreement and no case.
@@ -189,7 +189,7 @@ def test_judges_that_do_not_name_a_model_are_never_offered():
         assert cut_trust.standing(judge)["offer"] is False
         with pytest.raises(cut_trust.ChoiceError):
             cut_trust.choose(job_store.get_job(_task(judge, asked=1)), "close")
-    # FluentFlow's own Claude names its model, so changing it starts a new record.
+    # HourNote's own Claude names its model, so changing it starts a new record.
     assert cut_trust.judge_of("claude_code_subscription:opus") == "claude_code_subscription:opus"
     assert cut_trust.judge_of("anthropic_api_key:claude-opus-5-5") == "anthropic_api_key:claude-opus-5-5"
 
@@ -279,7 +279,7 @@ def test_the_editors_task_read_carries_how_many_places_wait(monkeypatch):
 
 def test_the_owner_stops_the_asking_everywhere_in_one_choice():
     """2026-12-01: 17 old records kept asking, judged by names that can never
-    qualify (FluentFlow's Claude before it named its model, an agent model seen
+    qualify (HourNote's Claude before it named its model, an agent model seen
     once). He answers every place and never turns one around."""
     old_channel = "claude_code_subscription"
     _task(old_channel, answered=3)

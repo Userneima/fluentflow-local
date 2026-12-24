@@ -105,9 +105,9 @@ def resolve_folder(raw: str | None) -> Path:
     if not os.access(resolved, os.R_OK):
         raise FolderIntakeError(f"没有读取这个文件夹的权限：{resolved}")
     if is_managed_path(resolved) or _is_storage_root(resolved):
-        # Pointing this at FluentFlow's own storage would re-ingest its own
+        # Pointing this at HourNote's own storage would re-ingest its own
         # outputs, and "beside the original" would mean inside the store.
-        raise FolderIntakeError("这是 FluentFlow 自己存文件的目录，选你自己放素材的文件夹。")
+        raise FolderIntakeError("这是 HourNote 自己存文件的目录，选你自己放素材的文件夹。")
     return resolved
 
 
@@ -152,7 +152,7 @@ def resolve_media_file(raw: str | None) -> Path:
 
     The single-file counterpart of ``resolve_folder``, for a path that came back
     from the system file dialog. Same rules, because the risk is the same: it must
-    exist, be readable, be a recording, and not live inside FluentFlow's own store
+    exist, be readable, be a recording, and not live inside HourNote's own store
     — where "beside the original" would mean inside the store, and where its own
     outputs would be re-ingested.
     """
@@ -178,7 +178,7 @@ def is_subtitle_file(raw: str | None) -> bool:
 def resolve_subtitle_file(raw: str | None) -> Path:
     """One subtitle file this machine will read, or a refusal naming what is
     wrong: the same rules as a recording, and not one of the subtitle copies
-    FluentFlow itself put in an output folder's 过程文件."""
+    HourNote itself put in an output folder's 过程文件."""
     resolved = _readable_file(raw)
     if resolved.suffix.lower() not in SUBTITLE_SUFFIXES:
         raise FolderIntakeError(f"不支持这种字幕文件（{resolved.suffix or '无扩展名'}），只收 .srt 和 .vtt。")
@@ -186,7 +186,7 @@ def resolve_subtitle_file(raw: str | None) -> Path:
 
     if resolved.parent.name == PROCESS_DIRNAME and (resolved.parent.parent / MARKER_NAME).is_file():
         raise FolderIntakeError(
-            f"这是 FluentFlow 放进产出文件夹的字幕副本（{resolved.name}），这条已经处理过了。"
+            f"这是 HourNote 放进产出文件夹的字幕副本（{resolved.name}），这条已经处理过了。"
         )
     _refuse_managed(resolved)
     return resolved
@@ -214,7 +214,7 @@ def _readable_file(raw: str | None) -> Path:
 
 def _refuse_managed(resolved: Path) -> None:
     if is_managed_path(resolved) or _is_storage_root(resolved):
-        raise FolderIntakeError("这是 FluentFlow 自己存文件的目录里的文件，选你自己的原片。")
+        raise FolderIntakeError("这是 HourNote 自己存文件的目录里的文件，选你自己的原片。")
 
 
 # How far apart two timestamps may be and still be the same file. The browser
@@ -240,7 +240,7 @@ def locate_dropped_file(
     This edition is not a web page. It runs on the machine that holds the file, so
     it can look, and looking is cheap: nine folders and fifty-nine entries measured
     at 3ms. The search is bounded to folders this owner has already pointed
-    FluentFlow at — not a scan of the disk, which would be both slow and a much
+    HourNote at — not a scan of the disk, which would be both slow and a much
     larger claim on their privacy than they made.
 
     Never guesses. Two files matching every field is unlikely, but if it happens

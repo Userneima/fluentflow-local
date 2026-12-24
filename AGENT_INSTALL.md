@@ -1,7 +1,7 @@
-# Installing FluentFlow Local for a user (instructions for agents)
+# Installing HourNote for a user (instructions for agents)
 
 You are an agent (Claude Code, Codex, or similar) and the user asked you to install
-FluentFlow Local: a local app that turns videos and recordings into transcripts and
+HourNote: a local app that turns videos and recordings into transcripts and
 notes. Do the whole install yourself. Nothing here needs the user's password, a click
 in a system dialog, or an account; the cases that need a person are listed at the
 end, and only those go to the user.
@@ -16,7 +16,7 @@ and the installation summary during this walk-through.
 ## Windows: ask which drive
 
 The whole product (code, Python environment, data, FFmpeg, transcription models)
-goes into one folder, `FluentFlow`, on one drive. List the drives and their free space:
+goes into one folder, `FluentFlow` (its name from before the rename to HourNote), on one drive. List the drives and their free space:
 
 ```powershell
 Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { "{0} {1} GB free" -f $_.DeviceID, [math]::Floor($_.FreeSpace / 1GB) }
@@ -92,7 +92,7 @@ models and the npm code package are checked against fixed checksums; pip package
 transcription model are taken by version only, and macOS's FFmpeg comes from
 `ffmpeg.martin-riedl.de`, which has no mirror.
 
-Success is exit code 0 and a last line starting with `✓` (Windows: "FluentFlow Local
+Success is exit code 0 and a last line starting with `✓` (Windows: "HourNote
 is installed"). On failure the last lines say what went wrong and what to do; fix that
 and run the same command again. It keeps what is already installed.
 
@@ -110,12 +110,12 @@ servers), register yourself as well, under the name `fluentflow-local`: the comm
 `gemini mcp add --scope user fluentflow-local "<code>/.venv/bin/python" "<code>/scripts/fluentflow_mcp_server.py"`,
 with `-e FLUENTFLOW_API_BASE=http://127.0.0.1:<port>` after `--scope user` when the port is not 8000.
 The installer links the skill only into Claude Code's and Codex's skill folders; anywhere else,
-read `<code>/agent/skills/fluentflow/SKILL.md` when the user asks for FluentFlow work. The MCP server reads its access token from the repository `.env`,
+read `<code>/agent/skills/fluentflow/SKILL.md` when the user asks for HourNote work. The MCP server reads its access token from the repository `.env`,
 so the registration carries no secret.
 
 On Codex, one tool call is given up after 300 seconds. Tell the user, and add it only if
 they agree, that one line under `[mcp_servers.fluentflow-local]` in `~/.codex/config.toml`
-lets FluentFlow's waits run longer, so a long recording costs fewer turns of their Codex
+lets HourNote's waits run longer, so a long recording costs fewer turns of their Codex
 allowance: `tool_timeout_sec = 900` (measured 2026-11-05: a single call then held 420
 seconds without an extra turn). It changes nothing else.
 
@@ -125,7 +125,7 @@ A new install ends with the user's first real task, done in this same conversati
 do not ask them to restart or to open a new conversation. Below, `<code>` is where the
 code lands: `~/fluentflow-local` on macOS, `<folder>\app` on Windows.
 
-Ask nothing of this during the install when FluentFlow has been on this machine before:
+Ask nothing of this during the install when HourNote has been on this machine before:
 the code folder already existed when you started (an update), or a task database is
 left from an earlier install (an uninstall that kept the data): macOS
 `~/Library/Application Support/FluentFlow/fluentflow_jobs.sqlite`, Windows
@@ -158,9 +158,9 @@ one-folder install does not read).
    or no `first_use` in the answer (an older release), there is no walk-through: material
    the user already gave is processed as an ordinary task, without the guide's lines.
 3. When the command-line entry cannot reach the tools at all, step 3 of `first-use.md`
-   says what to tell the user: open a new conversation and say 「带我用一次 FluentFlow」.
+   says what to tell the user: open a new conversation and say 「带我用一次 HourNote」.
 
-The guide's last line already tells the user how to use FluentFlow from now on; the
+The guide's last line already tells the user how to use HourNote from now on; the
 next section's points are for an install without the walk-through, and its command-line
 instructions apply either way.
 
@@ -169,7 +169,7 @@ instructions apply either way.
 Only for installs without a walk-through, say this in the user's language.
 During a walk-through skip these bullets and use the command-line instructions below.
 
-- FluentFlow is installed; later it opens from the Desktop icon. You do not need them
+- HourNote is installed; later it opens from the Desktop icon. You do not need them
   to open it before you work: the tools start the service themselves, without opening
   a page.
 - To get a note, give you (the agent) a video file or a Douyin, Bilibili or YouTube link,
@@ -206,7 +206,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 prints the tool's JSON answer and exits 1 when the answer is `ok: false`. `wait_task`
 holds up to its `timeout_seconds`, so give that command at least as long (in Claude Code
 a 600000 ms command timeout). A command waits until its tool is done (no `still_working`
-answer), so leave the slow FluentFlow-model calls (`writer="fluentflow"`) to the next
+answer), so leave the slow HourNote-model calls (`writer="fluentflow"`) to the next
 conversation. From the user's next conversation the tools are there
 directly. When asked for a note: submit with `submit_local_media` (a recording or a subtitle file, by path) or
 `submit_video_link` using the default `intelligence="agent"`; hand `agent_cut` to a subagent with a fresh context, which uses
@@ -231,9 +231,9 @@ replaced it, `read_note_version` reads one, and `restore_note_version` (after th
 agrees) puts it back everywhere the note is kept. To fix a word or a sentence of a saved
 note, `replace_note_text` changes that passage alone (named by its exact text, which must
 occur once; several passages go in one call as `replacements`, and one that does not fit
-changes none); `save_agent_note` is for handing back a note rewritten as a whole. In the delegated background flow FluentFlow corrects
+changes none); `save_agent_note` is for handing back a note rewritten as a whole. In the delegated background flow HourNote corrects
 misheard names and terms in the transcript from the subtitles in the picture and from the
-series' word list (`FluentFlow 校正文档.md`); `list_transcript_corrections` (source
+series' word list (`HourNote 校正文档.md`; one named `FluentFlow 校正文档.md` from before the rename is read too); `list_transcript_corrections` (source
 `subtitles` or `glossary`) shows each change, `revert_transcript_corrections` undoes it after the
 user agrees, and `run_glossary_correction` runs the word-list step again on a finished task.
 On agent submissions those corrections and the translation of English subtitles are the agent's:
@@ -243,7 +243,7 @@ like the background's.
 When the user wants a review note (复习笔记, a second note reorganised by topic for learning
 it again), `write_review_note` hands the agent the material to write it from the md the user
 corrected and saves it beside the follow-along note, and `revise_review_note` changes it at their
-word without starting over; with `writer="fluentflow"` FluentFlow's own model writes instead.
+word without starting over; with `writer="fluentflow"` HourNote's own model writes instead.
 To fix or delete passages of a review note without handing it back whole, `replace_note_text`
 with `note="review"` changes them in the md, leaving the user's own edits there alone.
 `get_cut_report` shows what the cut removed and kept; `flip_cut_decision` (after the user
@@ -279,7 +279,7 @@ Agent-written notes and tasks handed to an agent do not trigger background Claud
 
 ## Updating
 
-When the user asks you to update FluentFlow, or the page says a new version is out
+When the user asks you to update HourNote, or the page says a new version is out
 (`http://127.0.0.1:8000/release-check` answers `"update_available": true`; its
 `update_command` is the exact command for this copy, and the page shows it with a copy
 button), run the install command again (on Windows: the same `FLUENTFLOW_INSTALL_DIR`), from
@@ -335,14 +335,14 @@ the page turned off, in the background, and wait for the health answer:
 
 - macOS: `FLUENTFLOW_OPEN_PAGE=0 nohup ~/fluentflow-local/launchers/macos/FluentFlowLocal.command >>~/Library/Logs/FluentFlow/local-launcher.log 2>&1 </dev/null &`
   (the Desktop app also starts it, but it opens a browser page: use it when the user
-  wants to see FluentFlow, not when you only need the service)
+  wants to see HourNote, not when you only need the service)
 - Windows: `$env:FLUENTFLOW_OPEN_PAGE = "0"; powershell -NoProfile -ExecutionPolicy Bypass -File <folder>\app\launchers\windows\FluentFlowLocal.ps1`
   (it checks the environment, rebuilds a broken Python environment by itself, starts
   the service in the background and exits)
 
 Do not start uvicorn yourself in a shell of yours: when that shell is closed or
 reclaimed, the service goes with it. To stop it on Windows:
-`launchers\windows\stop-local.ps1 -Yes`. On macOS, first make sure FluentFlow is what
+`launchers\windows\stop-local.ps1 -Yes`. On macOS, first make sure HourNote is what
 answers (`/health` shows `"edition":"local"`), then stop only the process listening on its
 port (8000, or `FLUENTFLOW_LOCAL_PORT` in `.env`): `kill $(lsof -nP -iTCP:8000 -sTCP:LISTEN -t)`.
 Logs: macOS `~/Library/Logs/FluentFlow/local.log`,
@@ -350,7 +350,7 @@ Windows `%LOCALAPPDATA%\FluentFlow\Logs\local.log`.
 
 ## Uninstalling
 
-When the user asks you to remove FluentFlow, run the uninstaller inside the install
+When the user asks you to remove HourNote, run the uninstaller inside the install
 (macOS `~/fluentflow-local`; Windows `<folder>\app`, for example `D:\FluentFlow\app`).
 Look first, then delete:
 
@@ -383,8 +383,8 @@ Codex and OpenCode (only an entry that points at this install, and under the sco
 in; Codex's config is read from `CODEX_HOME` when that is set; OpenCode's other servers and
 settings are kept). On Windows with `-All`, the
 `FluentFlow` folder is gone afterwards, also when the folder was moved to another drive since
-it was installed. When the data folder also holds files FluentFlow
-does not recognise, only FluentFlow's own are removed and the rest are listed, in the dry
+it was installed. When the data folder also holds files HourNote
+does not recognise, only HourNote's own are removed and the rest are listed, in the dry
 run too, and also when there was nothing else to delete: show the user that list, and do not
 delete those files yourself. A copy of the code
 folder the user made (`app.old`, for example) is left alone. It leaves Python and anything that was on the
@@ -403,7 +403,7 @@ The MCP tools disappear from your next conversation.
 - **Windows without winget, when Python or FFmpeg could not be downloaded** (the script
   says so): ask the user to install "App Installer" from the Microsoft Store.
 - **Videos that need a login** (some Bilibili and YouTube links): the user chooses a
-  browser in the app's settings whose login FluentFlow may reuse.
+  browser in the app's settings whose login HourNote may reuse.
   YouTube verification opens manually from Records unless the user opts into
   automatic opening under Getting material. Only the user can complete it.
 

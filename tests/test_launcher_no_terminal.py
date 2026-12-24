@@ -3,7 +3,7 @@
 Requirement (2026-11-26, decision 7.9): the desktop app starts the
 service through FluentFlowLocal.command with no terminal. An AppleScript
 `tell application "Terminal"` launches Terminal when it is not running, and
-Terminal opens a new window as it starts, so every open of FluentFlow showed
+Terminal opens a new window as it starts, so every open of HourNote showed
 an empty terminal window. Talking to Terminal is allowed only when the script
 itself runs in Terminal and Terminal is already open.
 """

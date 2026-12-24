@@ -1,11 +1,11 @@
-# What FluentFlow itself makes in its data folder (FLUENTFLOW_DATA_DIR). Read by
+# What HourNote itself makes in its data folder (FLUENTFLOW_DATA_DIR). Read by
 # launchers/macos/uninstall-local.sh and launchers/windows/uninstall-local.ps1;
 # tests/test_install_places.py fails when the code writes something in the data
 # folder that is not on this list.
 #
 # One entry per line: a name (wildcards allowed), then, for a common name another
-# program or the user may also use (bin, models, logs...), what FluentFlow puts
-# inside it. An entry counts as FluentFlow's when its name is here and, for a
+# program or the user may also use (bin, models, logs...), what HourNote puts
+# inside it. An entry counts as HourNote's when its name is here and, for a
 # common name, everything directly inside it matches one of those patterns
 # (.DS_Store, Thumbs.db and desktop.ini aside). Removing the data deletes the
 # folder whole only when every entry in it counts; otherwise it deletes just
@@ -13,7 +13,7 @@
 # own files in. Removing the program deletes bin, tools and cache only when they
 # count.
 
-# Names only FluentFlow uses
+# Names only HourNote uses
 fluentflow_config.json
 fluentflow_config.json.*
 fluentflow_jobs.sqlite
@@ -35,7 +35,7 @@ transcript_edit_records     *_edit_records.json
 note_skills                 mine
 keys                        *.key
 
-# Common names: only with what FluentFlow puts in them. A task's folder is named
+# Common names: only with what HourNote puts in them. A task's folder is named
 # by its id (32 hex digits, or the older form with dashes).
 sources     ????????????????????????????????  ????????-????-????-????-????????????
 artifacts   ????????????????????????????????  ????????-????-????-????-????????????

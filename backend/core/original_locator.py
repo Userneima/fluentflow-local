@@ -153,7 +153,7 @@ def locate(task_id: str, client_id: str | None = None, *, search: Callable[[str]
         return stored
     field, recorded = _recorded(job)
     if recorded is None:
-        raise OriginalMissing("这个任务的原片已经不在本机了（可能被挪走、删掉，或处理完一周没动后被 FluentFlow 清理了），没法再从原片重新导出；把原片放回原处，或在首页重新提交它。")
+        raise OriginalMissing("这个任务的原片已经不在本机了（可能被挪走、删掉，或处理完一周没动后被 HourNote 清理了），没法再从原片重新导出；把原片放回原处，或在首页重新提交它。")
     if recorded.is_file():
         if _is_the_original(recorded, job, expected):
             return recorded
@@ -183,7 +183,7 @@ def _search_moved(
 def follow_moved(task_id: str, *, search: Callable[[str], list[Path]] | None = None) -> Path | None:
     """Where the user's recording is now, when it is no longer where the task
     recorded it: found by name, checked to be the same recording, and the
-    task follows it. FluentFlow's own stored copy does not count here: the
+    task follows it. HourNote's own stored copy does not count here: the
     output folder is placed by the user's file. None when it is where it was,
     or cannot be found."""
     job = job_store.get_job(task_id)

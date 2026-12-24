@@ -20,9 +20,9 @@ _CUT_JUDGE_SCHEMA = {
     "default": "agent",
     "description": (
         "Who decides what to cut. With intelligence=agent this is always agent. "
-        "For explicit background delegation: auto (FluentFlow's own model when it has one, else the "
+        "For explicit background delegation: auto (HourNote's own model when it has one, else the "
         "task waits after transcription for you to judge — get_agent_cut_material, save_agent_cut), "
-        "agent (always you), fluentflow (always FluentFlow, only the loudness when it has no model)."
+        "agent (always you), fluentflow (always HourNote, only the loudness when it has no model)."
     ),
 }
 
@@ -30,7 +30,7 @@ _CUT_JUDGE_SCHEMA = {
 # Who writes the note on a media submission, said once for both submit tools.
 _MEDIA_NOTE_FLOW = (
     "The current agent does the judging by default, even when model keys are configured; never "
-    "wait for Claude to fail first. FluentFlow transcribes the original, then YOU decide what to cut "
+    "wait for Claude to fail first. HourNote transcribes the original, then YOU decide what to cut "
     "(breath gaps, waiting, sound checks, repeated talk) and write the note. Defaults are "
     "cut_judge=agent and skip_summary=true. Returns at once; follow with wait_task, which names the "
     "tools in next (get_agent_note_material for the note). intelligence=fluentflow hands the work to "
@@ -146,7 +146,7 @@ def submit_local_media(
 
 
 @tool(
-    description=("Submit a video URL or copied share text to FluentFlow. "
+    description=("Submit a video URL or copied share text to HourNote. "
         + _MEDIA_NOTE_FLOW
         + " A link is never processed twice by accident: one already queued or running comes back as "
         "duplicate_of_active=true; one already completed fails with 409, code duplicate_link and "

@@ -246,7 +246,7 @@ def write_note_from_cut_media(
         "same file. The vault: obsidian_vault, else the one the user chose, else the only one Obsidian "
         "knows; with several and none chosen, or the chosen one gone, it refuses with code choose_vault and "
         "the vaults: ask the user which, then pass obsidian_vault (it is remembered). "
-        "target=notion: FluentFlow has no Notion login, you make the page with your own Notion connector. "
+        "target=notion: HourNote has no Notion login, you make the page with your own Notion connector. "
         "It returns title, markdown_path (the page as Notion-flavored Markdown; read the file), images "
         "(placeholder, path) and next_steps: upload each image, put its markdown_source in place of the "
         "placeholder, create the page (a private draft unless the user named a place; existing_url is the page made last "

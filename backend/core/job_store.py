@@ -1,4 +1,4 @@
-"""SQLite-backed task and result persistence for FluentFlow."""
+"""SQLite-backed task and result persistence for HourNote."""
 
 from __future__ import annotations
 
@@ -291,7 +291,7 @@ def ensure_job_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
                     if "duplicate column" not in str(exc):
                         raise
         # A write that changes the result without its list part (an older
-        # FluentFlow, a hand-run UPDATE) leaves the part out of date; this
+        # HourNote, a hand-run UPDATE) leaves the part out of date; this
         # clears it, and the list reads that row from its result. Plain SQL,
         # so any SQLite that opens the file can run it.
         conn.execute(
@@ -702,7 +702,7 @@ def list_jobs_by_statuses(
     ]
 
 
-# A row whose list part is missing (written by an older FluentFlow, or not
+# A row whose list part is missing (written by an older HourNote, or not
 # made yet) is read from its result as before: without every segment list,
 # the full-length transcript variants (the preview comes from
 # transcript_text), and the visual note's own copy of the note and its frame
@@ -951,7 +951,7 @@ def list_jobs_for_retention(
 
 # Called after a task's result is saved with (task_id, result before, result
 # after), outside the database transaction. Used by modules that keep something
-# outside FluentFlow in step with a task (``output_folder``). A listener that
+# outside HourNote in step with a task (``output_folder``). A listener that
 # raises is logged and does not affect the save.
 _RESULT_LISTENERS: list[Callable[[str, "dict[str, Any] | None", "dict[str, Any] | None"], None]] = []
 

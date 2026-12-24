@@ -272,7 +272,7 @@ const TranscriptPane = ({
                         <p className="mt-1 text-xs font-semibold leading-relaxed text-on-surface-variant">
                             {lang === 'zh'
                                 ? '刚从最近活动打开时会先读取轻量缓存，完整时间戳分段正在从处理记录补全。'
-                                : 'FluentFlow opened a lightweight cached result first and is restoring the full timestamped segments from the processing record.'}
+                                : 'HourNote opened a lightweight cached result first and is restoring the full timestamped segments from the processing record.'}
                         </p>
                     </div>
                 </div>

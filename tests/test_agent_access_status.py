@@ -2,7 +2,7 @@
 
 Requirements (GUI checklist 2026-10-22, lane 3 item 9): the panel says whether
 an agent can connect at all (the access token is set) and whether one has
-connected since FluentFlow started. Only an agent counts: a request with a
+connected since HourNote started. Only an agent counts: a request with a
 wrong token did not connect, and the browser page reading the same API is not
 an agent.
 """

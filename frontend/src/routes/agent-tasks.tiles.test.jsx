@@ -33,7 +33,7 @@ describe('debreathTile', () => {
                 status: 'completed',
                 already_cut: true,
                 used_for_transcription: false,
-                not_used_reason: '这份文件是 FluentFlow 剪过的（文件里有标记），不再剪第二遍。',
+                not_used_reason: '这份文件是 HourNote 剪过的（文件里有标记），不再剪第二遍。',
             }),
             'zh'
         );
@@ -114,7 +114,7 @@ describe('cutFileDelivery', () => {
     });
 
     it('tells an uploaded task its cut file stayed in the app', () => {
-        // No "beside the original" exists for an upload: the copy FluentFlow holds
+        // No "beside the original" exists for an upload: the copy HourNote holds
         // *is* the original as far as it knows. The owner's folder gets nothing,
         // and they will go looking for it there.
         const notice = cutFileDelivery(delivered({}), 'zh');

@@ -15,7 +15,7 @@ from .core import _options, tool
 
 @tool(
     description=("Align a finished note's sections to the played recording yourself, in the current agent "
-        "(Codex, Claude Code or any other host). No FluentFlow model call, Claude login or API key is needed. "
+        "(Codex, Claude Code or any other host). No HourNote model call, Claude login or API key is needed. "
         "Claims alignment for this task so background/page retries do not call Claude. Returns tagged note "
         "headings and the timed transcript in material, with primary/others instructions. Read every page "
         "using next_offset as offset and the same material_version before judging. Then save_agent_alignment "
@@ -88,8 +88,8 @@ def save_agent_alignment(
 
 @tool(
     description=("Correct a finished task's transcript or translate its subtitles yourself, in the current agent; "
-        "FluentFlow calls no model. step=subtitles: misheard words against the subtitles burned into the "
-        "picture (FluentFlow reads them locally; the first call may answer state=reading, ask again after "
+        "HourNote calls no model. step=subtitles: misheard words against the subtitles burned into the "
+        "picture (HourNote reads them locally; the first call may answer state=reading, ask again after "
         "retry_after_seconds). step=glossary: misheard names and terms against the series' word list and the "
         "context. step=translation: Chinese for an English recording's subtitles. Do them in that order, "
         "before writing the note, when wait_task's next or get_task's agent_corrections_left names them; on "
@@ -171,7 +171,7 @@ def save_agent_correction(
 
 
 @tool(
-    description=("Write a task's note yourself instead of a model FluentFlow is configured to pay for "
+    description=("Write a task's note yourself instead of a model HourNote is configured to pay for "
         "(the way to get a note on the user's own subscription). Returns the whole timestamped "
         "transcript, the frames as local file paths with their moments, and instructions (the "
         "note skill in effect plus the fixed contract). Open the frames you need, write the whole "
@@ -240,7 +240,7 @@ def get_agent_note_material(
         "a concurrent edit returns stale without replacing it; read, merge and save again "
         "with the new note_version. Previous notes stay restorable. The output folder's md and PDF "
         "are queued to follow, usually within seconds; the answer's follows lists where the note "
-        "goes. FluentFlow does not match the "
+        "goes. HourNote does not match the "
         "sections of a note you wrote to playback times: once the task is done, align them with "
         "get_agent_alignment_material (the answer's next says so while times are missing)."),
     input_schema={
@@ -333,7 +333,7 @@ def get_agent_note_part(
 
 @tool(
     description=("When a task waits for you to judge its cut (wait_task or get_task shows agent_cut.status "
-        "waiting): the same material FluentFlow's own model gets. instructions (what to keep, what "
+        "waiting): the same material HourNote's own model gets. instructions (what to keep, what "
         "to remove, the JSON to answer with), cases (the user's earlier cut decisions), timeline "
         "(timestamped transcript with numbered long gaps and whether the picture moved), shots "
         "(screenshots of the long gaps whose picture moved, as local paths; open them before deciding "
@@ -342,7 +342,7 @@ def get_agent_note_part(
         "next_part until it is null, then judge and call save_agent_cut. Call it in a subagent with a fresh context when "
         "your host has them (give it the task_id): read in the user's conversation, the material is "
         "resent on every later turn. If you do not answer within decide_within_seconds, or this "
-        "conversation closes, FluentFlow judges the cut itself."),
+        "conversation closes, HourNote judges the cut itself."),
     input_schema={
         "type": "object",
         "properties": {
@@ -370,13 +370,13 @@ def get_agent_cut_material(
     description=("Send your decision on a task's cut, as the instructions of get_agent_cut_material ask: "
         "keep_gaps (gap ids from the timeline, each with a reason) and remove (stretches with talk, "
         "from/to in seconds as the timeline gives them, to null for the end, each with a reason). "
-        "FluentFlow applies the same rules as to its own model: spoken words are never cut, and "
+        "HourNote applies the same rules as to its own model: spoken words are never cut, and "
         "removals that together take more than a quarter of what was said are not applied but put "
         "to the user one by one; a removal under 2 seconds is not cut and comes back in "
         "removals_not_applied. A wrong gap id is refused, so you can fix it and send again. The "
         "answer lists what was done as numbered facts with report_instructions: organise them and "
         "call save_agent_cut_report. Then tell the user the cut is done and how many places need "
-        "their look (save_agent_cut_report's to_judge) on the task page in FluentFlow; do not ask them "
+        "their look (save_agent_cut_report's to_judge) on the task page in HourNote; do not ask them "
         "in chat (they need the video)."),
     input_schema={
         "type": "object",
@@ -412,7 +412,7 @@ def save_agent_cut(
         "as its report_instructions say (summary, and sections of items that cite facts by ref; mark "
         "unsure with a doubt only where you are not sure). It is shown on the task page and kept when "
         "the user changes a cut later. The answer's to_judge is how many places the page asks the user "
-        "to judge (yours plus the ones FluentFlow always asks about, such as removed talk): tell the user "
+        "to judge (yours plus the ones HourNote always asks about, such as removed talk): tell the user "
         "that number, not your own count. When the user kept agreeing with your model's cuts, to_judge "
         "is 0 and not_asked says why: tell the user that sentence instead. reminder_offer means the page "
         "offers to close this model's reminders: pass it on; only the user decides, on the page."),

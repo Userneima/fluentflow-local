@@ -143,7 +143,7 @@ def _settled(
     """What a finished cut means for the user's folder: the cut in the task's
     output folder beside the original, or, when the cut was declined, a
     compressed copy there (``output_folder``)."""
-    # A recording inside FluentFlow's own storage came from an upload; one outside
+    # A recording inside HourNote's own storage came from an upload; one outside
     # it is a file in the user's folder, and that is the case with somewhere to
     # deliver to.
     if prepared.used and prepared.path.suffix.lower() == ".m4a" and prepared.state.get("video_render_failed"):
@@ -193,7 +193,7 @@ def compress_original(task_id: str, client_id: str | None, watch: TaskWatch | No
     gets a smaller copy of the whole thing, beside the cut one, at the picture
     quality the cut is already made at. The cut leaves out what the model
     judged empty; this keeps everything, small enough to keep instead of the
-    original. FluentFlow still never touches the original.
+    original. HourNote still never touches the original.
 
     Blocking; runs once the cut is rendered and before the machine is handed to
     the next recording. Returns what was recorded, or None when it does not

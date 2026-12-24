@@ -154,7 +154,7 @@ def test_the_update_command_names_the_install_folder_not_the_code_folder(monkeyp
     root = tmp_path / "FluentFlow"
     app = root / "app"
     app.mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     monkeypatch.setattr(release_check, "PROJECT_ROOT", app)
 
     assert release_check.install_folder() == root

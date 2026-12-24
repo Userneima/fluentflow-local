@@ -1,7 +1,7 @@
 """The time at the start of every line the service writes to its log.
 
 The launchers send the service's output to ``local.log``. Uvicorn's request
-lines and FluentFlow's own warnings carried no time, so a slow step could not
+lines and HourNote's own warnings carried no time, so a slow step could not
 be lined up with what else ran on the machine then (decision 8.38). Uvicorn
 sets up its logging before it loads the app, so ``stamp_times`` runs first
 thing when ``backend.local_main`` is loaded and wraps whatever formatters are
@@ -34,7 +34,7 @@ def _stamp(handler: logging.Handler) -> None:
 
 def stamp_times() -> None:
     """Put the time in front of uvicorn's lines and of the warnings that
-    reach Python's last-resort handler (FluentFlow's own loggers have none)."""
+    reach Python's last-resort handler (HourNote's own loggers have none)."""
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         for handler in logging.getLogger(name).handlers:
             _stamp(handler)

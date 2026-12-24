@@ -84,7 +84,7 @@ def test_a_permission_error_points_at_what_exists_on_this_system(monkeypatch):
     ("Feishu error: app_secret invalid", {}, "feishu_app_credentials_invalid"),
     # The service's own refusals of a request from elsewhere.
     ("请求来源不是本机页面，已拒绝。", {}, "non_local_request_refused"),
-    ("请求的地址不是这台电脑，已拒绝。请用 http://127.0.0.1 打开 FluentFlow。", {}, "non_local_request_refused"),
+    ("请求的地址不是这台电脑，已拒绝。请用 http://127.0.0.1 打开 HourNote。", {}, "non_local_request_refused"),
 ])
 def test_the_merged_chain_names_these_causes(raw, context, code):
     assert diagnose_error(raw, **context)["code"] == code

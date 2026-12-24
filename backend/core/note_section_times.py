@@ -621,7 +621,7 @@ def _on_result_saved(task_id: str, before: dict[str, Any] | None, after: dict[st
 
 
 def wanted() -> bool:
-    """Whether this copy of FluentFlow matches note sections to playback at all
+    """Whether this copy of HourNote matches note sections to playback at all
     (decision 6.106). The settings switch is on until the user turns it off;
     ``FLUENTFLOW_NOTE_SECTION_TIMES`` still settles it for a test or a script,
     which saves notes without wanting a model call."""

@@ -7,7 +7,7 @@ Requirements (decision 6.24, owner 2026-10-22):
   marked: an expired Claude login, nothing able to write a note, speaker
   labels switched on without the component;
 - an agent asking gets the steps for a task it submits: the cut falls to that
-  agent when FluentFlow has no model of its own;
+  agent when HourNote has no model of its own;
 - an environment override of the preset is what is reported, since it wins;
 - what stands between a new install and its first recording is listed too: a
   required component missing blocks submitting video and audio, and the

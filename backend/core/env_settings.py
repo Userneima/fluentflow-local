@@ -1,4 +1,4 @@
-"""Where FluentFlow keeps its data and its speech models, and how an agent moves those two.
+"""Where HourNote keeps its data and its speech models, and how an agent moves those two.
 
 The folders in effect come from ``runtime_paths`` (the process environment
 first, then the repository's ``.env``), and the shell launchers read the same
@@ -281,11 +281,11 @@ def update_environment(changes: dict[str, Any]) -> dict[str, Any]:
             }
 
     notes = [
-        "已经写进 .env，但这个服务还在用原来的目录：重启 FluentFlow 之后才用新目录。",
+        "已经写进 .env，但这个服务还在用原来的目录：重启 HourNote 之后才用新目录。",
     ]
     if "FLUENTFLOW_DATA_DIR" in pending:
         notes.append(
-            f"旧目录（{runtime_paths.app_data_root()}）里的任务记录、原片和笔记没有搬：重启后 FluentFlow 只看新目录，"
+            f"旧目录（{runtime_paths.app_data_root()}）里的任务记录、原片和笔记没有搬：重启后 HourNote 只看新目录，"
             "要接着用原来的任务，把旧目录里的文件搬到新目录（这个工具不搬）。"
         )
         waiting = _waiting_tasks()

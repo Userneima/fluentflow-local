@@ -1,6 +1,6 @@
 """Local-edition startup readiness checks.
 
-One source of truth for "can this machine actually run FluentFlow Local":
+One source of truth for "can this machine actually run HourNote":
 the composition root logs failures at startup, and the launcher / CLI script
 (`scripts/check_local_readiness.py`) prints the same report before booting.
 

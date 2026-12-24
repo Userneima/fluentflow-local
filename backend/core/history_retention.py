@@ -4,7 +4,7 @@ The rule, decided by the owner on 2026-12-15 (decision 6.135, replacing the
 keep-forever default of 6.4): once a task has had no change for
 ``FLUENTFLOW_SOURCE_RETENTION_DAYS`` days (7 by default, 0 keeps everything)
 and its verified cut is on disk, the recording before the cut goes:
-FluentFlow's own copy of an upload or a link download, the copy of that
+HourNote's own copy of an upload or a link download, the copy of that
 download in its output folder, and the whole uncut audio kept for playback of
 a video. Screenshots the note does not use go with them. The note, transcript,
 cut, used screenshots and the user's edits stay; recordings read in place

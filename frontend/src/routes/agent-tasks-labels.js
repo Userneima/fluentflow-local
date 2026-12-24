@@ -50,7 +50,7 @@ export const isAudioOnlySource = (job) => {
 // The steps the service says are still to do or running (task_activity).
 const openSteps = (job) => (job?.activity?.busy && Array.isArray(job.activity.open_steps) ? job.activity.open_steps : []);
 
-// FluentFlow's own writer on the note says how far it has got
+// HourNote's own writer on the note says how far it has got
 // (backend note_progress); the stage the row was last written at does not.
 const noteProgressOf = (job) => job?.activity?.note_progress || null;
 
@@ -247,7 +247,7 @@ const sourceLabel = (job, lang) => {
 // Three states, and two of them are worth a sentence:
 //
 //   null  — an upload. There is no "beside the original" to deliver to, because
-//           the original FluentFlow holds *is* the copy. Worth saying once,
+//           the original HourNote holds *is* the copy. Worth saying once,
 //           because the owner's folder does not get the file and they will go
 //           looking for it there.
 //   true  — the in-place entry did what it always does. Silent: a line repeating

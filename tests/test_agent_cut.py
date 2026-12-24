@@ -2,12 +2,12 @@
 
 Requirements:
 1. A task submitted by an agent waits after transcription for the agent to
-   judge when the agent asked for it (cut_judge=agent), or when FluentFlow has
-   no judge of its own (auto). FluentFlow's own judge is never asked while it
+   judge when the agent asked for it (cut_judge=agent), or when HourNote has
+   no judge of its own (auto). HourNote's own judge is never asked while it
    waits. A task submitted from the page, or with cut_judge=fluentflow, does
    not wait. ``wait_task`` answers at once that it is waiting, instead of
    waiting on the agent that is waiting on it.
-2. The agent reads the same timeline FluentFlow's model reads, with
+2. The agent reads the same timeline HourNote's model reads, with
    screenshots of the long gaps whose picture moved as files on this machine.
 3. The agent's decision is cut under the same rules as the model's: a gap id
    not in the timeline is refused (the agent can fix it), removals taking more
@@ -15,8 +15,8 @@ Requirements:
    spoken words are not cut. The cut is rendered once with the decision.
 4. Whoever judged writes the report: the agent organises the facts, and its
    organisation survives the user changing a cut later. A cut the agent judged
-   is never organised by FluentFlow's model.
-5. FluentFlow stops waiting and judges itself when the agent's conversation
+   is never organised by HourNote's model.
+5. HourNote stops waiting and judges itself when the agent's conversation
    closes (its reports stop), when the material is not fetched in time, when
    no decision follows the material in time, or when the user asks on the
    page; it says why. A decision after that is refused.
@@ -111,7 +111,7 @@ def test_who_waits_for_the_agent(tmp_path, monkeypatch):
     assert agent_cut.should_wait(_task(tmp_path, choice="agent")["id"], LOCAL_OWNER_ID) is True
     assert agent_cut.should_wait(_task(tmp_path, choice="auto")["id"], LOCAL_OWNER_ID) is True
     assert agent_cut.should_wait(_task(tmp_path, choice="fluentflow")["id"], LOCAL_OWNER_ID) is False
-    # From the page: no choice recorded, FluentFlow judges as before.
+    # From the page: no choice recorded, HourNote judges as before.
     assert agent_cut.should_wait(_task(tmp_path, choice=None)["id"], LOCAL_OWNER_ID) is False
     # A task that did not transcribe has nothing to judge.
     assert agent_cut.should_wait(_task(tmp_path, status="failed")["id"], LOCAL_OWNER_ID) is False
@@ -131,7 +131,7 @@ def test_an_unknown_choice_is_refused_at_submission(api, tmp_path):
 @needs_ffmpeg
 def test_a_waiting_task_says_so_and_wait_returns_at_once(api, tmp_path, no_pictures, monkeypatch):
     task = _task(tmp_path)
-    monkeypatch.setattr(survey_cut.cut_judge, "choose", lambda *a, **k: pytest.fail("FluentFlow's judge was asked"))
+    monkeypatch.setattr(survey_cut.cut_judge, "choose", lambda *a, **k: pytest.fail("HourNote's judge was asked"))
     assert agent_cut.prepare(task["id"], LOCAL_OWNER_ID) is True
 
     waited = api.post(f"/agent/v1/tasks/{task['id']}/wait", headers=_HEADERS, json={"timeout_seconds": 30}).json()
@@ -165,7 +165,7 @@ def test_the_agent_reads_what_the_model_reads_with_screenshots_as_files(api, tmp
         seen["user"], seen["images"] = user, images
         return '{"keep_gaps": [], "remove": []}'
 
-    # The plan FluentFlow's own judge is shown: loudness, spoken words kept.
+    # The plan HourNote's own judge is shown: loudness, spoken words kept.
     plan = agent_cut.debreath_job.volume_plan(task["source"])
     spoken, _ = survey_cut.spoken_words(task["source"], plan, survey_cut.speech_spans(_result(task["id"])))
     plan, _ = survey_cut.protect_words(plan, spoken)
@@ -261,7 +261,7 @@ def test_the_agent_writes_the_report_and_it_survives_a_change(api, tmp_path, no_
     texts = {item["text"]: item.get("doubt") for item in judged["items"]}
     assert texts.get("说完拜拜后多录的，去掉。") and texts.get("讲者让大家读表格，留着。") == "不确定表格要看多久"
 
-    # FluentFlow's model is never asked to organise it, also after a change.
+    # HourNote's model is never asked to organise it, also after a change.
     monkeypatch.setattr(survey_cut, "_default_chat", lambda: (lambda s, u: pytest.fail("model asked"), "fake"))
     first_gap = next(item for section in shown["sections"] for item in section["items"] if item["kind"] == "long_gap"
                      and item["action"] == "removed")
@@ -337,7 +337,7 @@ def test_the_user_can_let_fluentflow_judge_from_the_page(api, tmp_path, no_pictu
     assert state["status"] == "fallback" and "网页" in state["fallback_reason"]
     assert api.post(f"/jobs/{task['id']}/agent-cut/self-judge").status_code == 409
     late = api.post(f"/agent/v1/tasks/{task['id']}/agent-cut", headers=_HEADERS, json={"keep_gaps": [], "remove": []})
-    assert late.status_code == 409 and "FluentFlow 自己判断" in late.json()["detail"]
+    assert late.status_code == 409 and "HourNote 自己判断" in late.json()["detail"]
 
 
 def test_after_waiting_the_task_is_cut_with_the_decision_or_by_fluentflow(monkeypatch):

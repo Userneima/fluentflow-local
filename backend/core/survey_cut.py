@@ -188,12 +188,12 @@ def build_timeline(
 
 
 def _within_one_request(timeline: str) -> str:
-    """The timeline as FluentFlow's own judge gets it in its one request.
+    """The timeline as HourNote's own judge gets it in its one request.
     The user's agent reads the whole of it in parts (``agent_cut``), so only
     this request is shortened (2026-12-11: a 4h42m course lost 1:50-2:56 to
     the agent too when the cut was made here for every judge).
     shortcut: the model sees the start and end only, upgrade when a recording
-    over about 4 hours is judged by FluentFlow's model: ask it in parts."""
+    over about 4 hours is judged by HourNote's model: ask it in parts."""
     if len(timeline) <= MAX_TRANSCRIPT_CHARS:
         return timeline
     half = MAX_TRANSCRIPT_CHARS // 2
@@ -314,7 +314,7 @@ def prepare_material(
 ) -> Material:
     """The timeline for ``plan``'s gaps, with screenshots of the long gaps
     whose picture moved when ``shots_folder`` is given. The same material for
-    every judge: FluentFlow's model and the user's own agent."""
+    every judge: HourNote's model and the user's own agent."""
     duration = plan.source_duration_seconds
     gaps = list(plan.cuts)
     measured = (pictures or measure_pictures)(source, gaps)
@@ -988,8 +988,8 @@ def build_report(
 ) -> dict[str, Any]:
     """The processing report, organised by whoever judged the cut: the user's
     agent organises its own (``agent_cut``; kept by item key, so it survives
-    the report being written again after a change), FluentFlow's model its
-    own. A cut the agent judged is never organised by FluentFlow's model:
+    the report being written again after a change), HourNote's model its
+    own. A cut the agent judged is never organised by HourNote's model:
     until the agent's arrives the facts are grouped by kind."""
     if result is not None and not record.get("agent_report"):
         sent = (result.get("agent_cut") or {}).get("report") if isinstance(result.get("agent_cut"), dict) else None

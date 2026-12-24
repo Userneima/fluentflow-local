@@ -2,15 +2,15 @@
 
 Requirements (owner, 2026-10-18): the md beside the PDF is opened and edited in
 Obsidian (corrections, questions written in while watching).
-1. Whichever side changed last is the note: an md edited after FluentFlow wrote
-   it becomes the task's note (and its PDF); a note changed in FluentFlow after
+1. Whichever side changed last is the note: an md edited after HourNote wrote
+   it becomes the task's note (and its PDF); a note changed in HourNote after
    the md was written replaces an md nobody touched.
 2. An empty md never replaces a note that has content.
 3. When both changed since the last sync, the later one is the note and the
    other is kept beside the md as a copy; nothing is dropped.
 4. The md an earlier version kept in 过程文件 is taken in, if edited, before it
    is removed.
-5. A saved md is noticed without waiting for the note to change in FluentFlow.
+5. A saved md is noticed without waiting for the note to change in HourNote.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ def test_when_both_changed_the_later_wins_and_the_other_is_kept_beside(tmp_path,
     output_folder.sync(task)
 
     assert "Obsidian 里后改的" in _note(task)["summary_markdown"]
-    kept = list(md.parent.glob("访谈_笔记_FluentFlow版本-*.md"))
+    kept = list(md.parent.glob("访谈_笔记_HourNote版本-*.md"))
     assert len(kept) == 1 and "网页上改的" in kept[0].read_text(encoding="utf-8")
 
 

@@ -706,7 +706,7 @@ def test_empty_submission_names_this_edition(agent_stack) -> None:
     response = client.post("/agent/v1/tasks", json={}, headers=_HEADERS)
 
     assert response.status_code == 400
-    assert "FluentFlow Local" in response.json()["detail"]
+    assert "HourNote" in response.json()["detail"]
 
 
 def test_transcript_task_can_be_submitted_without_holding_the_request(monkeypatch, agent_stack):

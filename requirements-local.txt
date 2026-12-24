@@ -1,4 +1,4 @@
-# FluentFlow Local edition Python dependencies.
+# HourNote edition Python dependencies.
 #
 # System dependency (not installable via pip): FFmpeg.
 # Install it on the OS and keep `ffmpeg` on PATH:

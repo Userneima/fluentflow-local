@@ -1,4 +1,4 @@
-"""The sandboxed macOS install check must never touch another FluentFlow, the
+"""The sandboxed macOS install check must never touch another HourNote, the
 caller's checkout or a run beside it (decision 7.22, review of 2026-12-08).
 
 These run the check's own helpers (``scripts/check_mac_install_lib.sh``) and
@@ -102,7 +102,7 @@ def test_a_picked_port_is_free_and_not_8000(tmp_path):
 
 
 def test_a_service_is_trusted_only_by_the_folder_it_runs_from():
-    """A FluentFlow on the port that runs from somewhere else is not this run's."""
+    """A HourNote on the port that runs from somewhere else is not this run's."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]

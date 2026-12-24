@@ -5,7 +5,7 @@ Requirements:
 - the agent can fetch the material, send its decision and its report;
 - the material is a long tool result Claude Code keeps whole;
 - while this MCP process lives it reports the tasks it submitted or touched,
-  and stops reporting the ones FluentFlow no longer waits on.
+  and stops reporting the ones HourNote no longer waits on.
 """
 
 from __future__ import annotations

@@ -453,7 +453,7 @@ def _row(task_id: str, name: str) -> dict[str, Any] | None:
 
 def agent_began(task_id: str, name: str, *, left_to_agent: bool = False) -> None:
     """The agent read the material for this step; its clock starts now,
-    unless it already started or FluentFlow did the step itself.
+    unless it already started or HourNote did the step itself.
     ``left_to_agent``: the flow closed the step having left it to the agent
     (the transcript corrections on an agent submission), so its row reads
     done although the work is still the agent's."""

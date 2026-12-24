@@ -13,7 +13,7 @@ gets a folder named after it, next to it; the original is not moved:
             <name>_剪辑表.json      where the gaps were cut
 
 Before this only the cut video was put beside the original; the transcript and
-the note stayed inside FluentFlow, and the folder above was assembled by hand
+the note stayed inside HourNote, and the folder above was assembled by hand
 when a conversation remembered to.
 
 - Filled as the work goes: the video when the cut is done, the rest when the
@@ -25,7 +25,7 @@ when a conversation remembered to.
   it gets one under ``~/Movies/FluentFlow/`` (``FLUENTFLOW_LINK_OUTPUT_DIR``),
   named after the video, with the downloaded original in it as well (owner,
   2026-10-15): ``<title>/<title>.mp4`` next to the cut, the note and
-  ``过程文件``. Uploads are left in FluentFlow.
+  ``过程文件``. Uploads are left in HourNote.
 - A folder that cannot be written does not fail the task; the reason is kept on
   the task.
 """
@@ -55,16 +55,16 @@ MARKER_NAME = ".fluentflow-task"
 PROCESS_DIRNAME = "过程文件"
 # Said wherever the folder is named to the user, so an agent passes it on.
 MD_HINT = (
-    "笔记的 md 版推荐用 Obsidian 打开，截图和格式都能直接显示。在 Obsidian 里改它，停下一分钟后会自动收回 FluentFlow，"
+    "笔记的 md 版推荐用 Obsidian 打开，截图和格式都能直接显示。在 Obsidian 里改它，停下一分钟后会自动收回 HourNote，"
     "PDF 跟着更新。每次被替换的版本都在「过程文件/历史版本」里，改了什么记在「过程文件/修改记录.md」。"
     "在 Obsidian 里粘贴的图片，网页和 PDF 里看不到。"
 )
 SHOTS_DIRNAME = "截图"
 # Beside the cut video and the note: double-clicking it opens this task's page
-# in FluentFlow, where the note follows the recording (owner, 2026-11-30).
+# in HourNote, where the note follows the recording (owner, 2026-11-30).
 # A .webloc is the web shortcut Finder opens on macOS; .url is the same thing
 # on Windows.
-OPEN_HERE_NAME = "用 FluentFlow 打开"
+OPEN_HERE_NAME = "用 HourNote 打开"
 # Empty on a system whose file managers do not open either kind: the folder
 # then gets no shortcut rather than one that opens as text.
 OPEN_HERE_SUFFIX = ".webloc" if sys.platform == "darwin" else (".url" if os.name == "nt" else "")
@@ -179,7 +179,7 @@ def _link_original(task_id: str, job: dict[str, Any]) -> Path | None:
         # never recreate it or change its name just to refresh the note.
         return Path(known) / Path(kept_path).name
     if downloaded is None:
-        # FluentFlow's own copy was cleaned up; the one in the folder stays,
+        # HourNote's own copy was cleaned up; the one in the folder stays,
         # also when the folder was sorted into a topic folder since.
         kept = in_place_source_path(job)
         if kept is not None:
@@ -210,7 +210,7 @@ def _link_original(task_id: str, job: dict[str, Any]) -> Path | None:
     if folder is None and previous:
         raise OutputFolderError(
             f"产出文件夹不在原来的位置了（原来在 {previous}），没有再新建一个。"
-            "挪回原处后会继续更新；最新的结果都还在 FluentFlow 里。"
+            "挪回原处后会继续更新；最新的结果都还在 HourNote 里。"
         )
     if folder is None:
         folder = next((root / name for name in names if not (root / name).exists()), None)
@@ -250,7 +250,9 @@ def _link_folders(root: Path) -> list[Path]:
 # a recording in a sub-folder gets its note folder in the same sub-folder
 # there. Looked for beside the recording and in the folders above it, up to
 # the home folder, the nearest one counting.
-OUTPUT_RULE_NAME = "FluentFlow 产出位置.md"
+OUTPUT_RULE_NAME = "HourNote 产出位置.md"
+# Its name before the product was renamed (2026-12-24); folders set up then keep it.
+LEGACY_OUTPUT_RULE_NAME = "FluentFlow 产出位置.md"
 _OUTPUT_RULE_LINE = re.compile(r"^\s*产出位置\s*[：:]\s*(.+?)\s*$", re.MULTILINE)
 
 
@@ -259,11 +261,15 @@ def output_parent(source: Path) -> Path:
     ``OUTPUT_RULE_NAME`` above it names another place."""
     home = Path.home()
     for folder in [source.parent, *source.parent.parents]:
-        rule = folder / OUTPUT_RULE_NAME
-        try:
-            text = rule.read_text(encoding="utf-8") if rule.is_file() else None
-        except OSError:
-            text = None
+        text = None
+        for name in (OUTPUT_RULE_NAME, LEGACY_OUTPUT_RULE_NAME):
+            rule = folder / name
+            try:
+                text = rule.read_text(encoding="utf-8") if rule.is_file() else None
+            except OSError:
+                text = None
+            if text is not None:
+                break
         if text is not None:
             match = _OUTPUT_RULE_LINE.search(text)
             if match:
@@ -445,7 +451,7 @@ def _folder_for(task_id: str, source: Path) -> tuple[Path, str]:
                     return folder, suffix
     raise OutputFolderError(
         f"产出文件夹不在原来的位置了（原来在 {previous}），没有再新建一个。"
-        "挪回原处后会继续更新；最新的结果都还在 FluentFlow 里。"
+        "挪回原处后会继续更新；最新的结果都还在 HourNote 里。"
     )
 
 
@@ -517,7 +523,7 @@ def _refresh_copy(source: Path, target: Path, previous: dict[str, Any]) -> None:
     """Copy ``source`` over ``target`` when they differ. A target changed in
     the folder since the last sync (the user fixed a subtitle there) is kept
     beside it under its own name first, never silently replaced (audit,
-    2026-10-18). Edits are made in FluentFlow's editor; these are copies."""
+    2026-10-18). Edits are made in HourNote's editor; these are copies."""
     try:
         if target.is_file() and target.read_bytes() == source.read_bytes():
             return
@@ -540,7 +546,7 @@ def _write_if_changed(target: Path, text: str) -> bool:
 
 
 def open_here_url(task_id: str) -> str:
-    """The task's page in this FluentFlow, as the shortcut beside the note says it."""
+    """The task's page in this HourNote, as the shortcut beside the note says it."""
     port = (os.environ.get("FLUENTFLOW_LOCAL_PORT") or "").strip()
     if not port.isdigit():
         from backend.core.env_settings import DEFAULT_PORT
@@ -550,10 +556,10 @@ def open_here_url(task_id: str) -> str:
 
 
 def _write_open_here(folder: Path, task_id: str) -> Path | None:
-    """Write the shortcut that opens this task in FluentFlow from the folder.
+    """Write the shortcut that opens this task in HourNote from the folder.
 
     A file of the user's that happens to have this name is left as it is, and
-    nothing is recorded: only something already pointing into FluentFlow (one
+    nothing is recorded: only something already pointing into HourNote (one
     of ours from before, or the same kind the user made) is rewritten to the
     task's current address."""
     if not OPEN_HERE_SUFFIX:
@@ -825,7 +831,7 @@ def _timestamp(raw: Any) -> float:
 
 
 def _last_written_at(previous: dict[str, Any]) -> float:
-    """When FluentFlow last wrote the md: recorded since 2026-10-18, else the
+    """When HourNote last wrote the md: recorded since 2026-10-18, else the
     time of the last sync."""
     return float(previous.get("md_mtime") or 0.0) or _timestamp(previous.get("updated_at"))
 
@@ -849,7 +855,7 @@ def _take_in_edits(
             continue
         mtime = path.stat().st_mtime
         if mtime <= _last_written_at(previous) + 1.0:
-            # Not touched since FluentFlow wrote it: a note that moved on
+            # Not touched since HourNote wrote it: a note that moved on
             # since then simply replaces it.
             continue
         if not text.strip():
@@ -862,7 +868,7 @@ def _take_in_edits(
             logger.info("md edit of %s older than the task's note; kept beside it", task_id)
             return result, note, happened
         if note_moved:
-            happened["copy"] = str(_keep_beside(md, would_write, "FluentFlow版本"))
+            happened["copy"] = str(_keep_beside(md, would_write, "HourNote版本"))
         # The version the edit replaces: an editor holding a stale copy (open
         # in Obsidian while the task's note changed) can save it over a newer
         # note, and this is where that newer note is found again.
@@ -876,7 +882,7 @@ def _take_in_edits(
 
 
 def md_edit_pending(result: dict[str, Any] | None) -> bool:
-    """Whether the md in the output folder was changed after FluentFlow last
+    """Whether the md in the output folder was changed after HourNote last
     wrote it and that change is not yet the task's note (an Obsidian edit
     still settling): a write of the task's note now would bury it."""
     folder = (result or {}).get(RESULT_KEY) if isinstance((result or {}).get(RESULT_KEY), dict) else {}
@@ -1050,7 +1056,7 @@ _watch_started = False
 
 
 def edited_notes(now: float | None = None) -> list[str]:
-    """Tasks whose md was saved after FluentFlow last wrote it and has been
+    """Tasks whose md was saved after HourNote last wrote it and has been
     left alone for ``EDIT_SETTLE_SECONDS`` since."""
     import time
 
@@ -1088,7 +1094,7 @@ def notes_to_find_again() -> list[str]:
 def start_edit_watch() -> None:
     """Every ``EDIT_CHECK_SECONDS``, sync each task whose md was edited, so an
     edit in Obsidian reaches the task (and its PDF) without waiting for the
-    note to change in FluentFlow. Started once, at service start."""
+    note to change in HourNote. Started once, at service start."""
     global _watch_started
     if _watch_started:
         return

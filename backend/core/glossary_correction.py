@@ -2,7 +2,7 @@
 
 Requirement (owner, 2026-10-25): the transcript is made on this machine and
 keeps getting names and terms wrong (「Cloud Cool」 for Claude Code,
-「OpenCloud」 for OpenClaw). The series' word list (``FluentFlow 校正文档.md``,
+「OpenCloud」 for OpenClaw). The series' word list (``HourNote 校正文档.md``,
 decisions 5.29 and 5.36) used to reach only the model writing the note, so the
 transcript, the subtitle files and the follow-along page kept the wrong words.
 Now a model reads the transcript with the word list and the sentences around
@@ -20,7 +20,7 @@ word, never rewriting a sentence.
   model says which one.
 - Every change is recorded (old and new text, whether the word list or the
   context decided it, which sentence) and can be undone, one or all.
-- Sentences the user edited are left alone. What FluentFlow itself wrote is
+- Sentences the user edited are left alone. What HourNote itself wrote is
   fingerprinted when it writes the transcript (``fingerprints``); a sentence
   whose text no longer matches is someone else's.
 - The Claude subscription goes first when this machine opted into it, the
@@ -84,7 +84,7 @@ _fingerprint = sc.fingerprint
 
 
 def fingerprints(segments: list[dict[str, Any]], known: list[str] | None = None) -> list[str]:
-    """The fingerprints of the sentences FluentFlow wrote, ``known`` kept."""
+    """The fingerprints of the sentences HourNote wrote, ``known`` kept."""
     found = list(known or [])
     seen = set(found)
     for seg in segments or []:
@@ -97,11 +97,11 @@ def fingerprints(segments: list[dict[str, Any]], known: list[str] | None = None)
 
 
 def remember(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """``after`` with the sentences FluentFlow changed between ``before`` and
+    """``after`` with the sentences HourNote changed between ``before`` and
     ``after`` (a correction, an undo) recorded as its own, and only those.
 
     Recording the whole transcript instead took the user's edited sentences
-    for FluentFlow's too, and a second run then corrected them (review,
+    for HourNote's too, and a second run then corrected them (review,
     2026-10-25). A task from before the fingerprints first gets the sentences
     it holds that the user did not edit."""
     known = before.get(FINGERPRINTS)
@@ -117,7 +117,7 @@ def remember(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 
 def edited_by_user(result: dict[str, Any]) -> set[int]:
-    """Which sentences of ``raw_segments`` someone other than FluentFlow wrote.
+    """Which sentences of ``raw_segments`` someone other than HourNote wrote.
 
     Tasks from before the fingerprints have only the editor's own records of
     what it changed, which name the sentences of the latest save; that is the
@@ -135,7 +135,7 @@ def edited_by_user(result: dict[str, Any]) -> set[int]:
 
 # ── the model's judgement ─────────────────────────────────────────────────
 
-# The rules for judging a page, the same for FluentFlow's model and the
+# The rules for judging a page, the same for HourNote's model and the
 # user's agent (``agent_correction``); only how the answer goes back differs.
 #
 # Words outside the word list (owner, 2026-11-06, from the fourth lesson: 449
@@ -148,7 +148,7 @@ RULES = """规则：
 - 只改听错的词，不润色、不改句子：不补字、不删语气词和重复、不改标点、不改说法、不把口语改成书面语。
 - 有词表时，转录里出现词表列的听法或发音相近的写法、而且上下文说的就是这个东西，改成词表的正确写法，basis 写 "glossary"。
 - 词表里没有的听错词，也按上下文改：专有名词、英文术语和缩写、数字说法，以及听成了同音、近音字的普通词（比如「签量式问卷」是「轻量式问卷」，「投刊」是「token」）。判断的依据是：照转录稿读不通，换成发音相近的那个词就通顺，而且前后文说的正是它（同一个词在别处写对了，或者话题就是它）。有把握就改，basis 写 "context"，why 用中文写一句依据。
-- 读起来像听错了、但换成哪个词拿不准（有两三种可能，或者只是读不通、猜不出是什么），不改，basis 写 "doubt"：from 框住读不通的那个词，to 写你最可能的猜测（猜不出就留空），why 写一句为什么拿不准。FluentFlow 会在这个词后面标「（存疑）」，猜测只进修改记录，不进正文。
+- 读起来像听错了、但换成哪个词拿不准（有两三种可能，或者只是读不通、猜不出是什么），不改，basis 写 "doubt"：from 框住读不通的那个词，to 写你最可能的猜测（猜不出就留空），why 写一句为什么拿不准。HourNote 会在这个词后面标「（存疑）」，猜测只进修改记录，不进正文。
 - 读着别扭、但能读通、不像听错的口语，不改也不标：口语本来就不规整。
 - from：这一句里原样出现的一段文字，只框住听错的部分，尽量短。from 在这句里出现不止一次时，加 nth 写明是第几次出现（从 1 数）。
 - to：正确写法。不加括号注释，不加解释。

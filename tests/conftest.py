@@ -1,4 +1,4 @@
-"""Pytest bootstrap for FluentFlow.
+"""Pytest bootstrap for HourNote.
 
 Runtime storage must be redirected BEFORE any backend module is imported.
 ``backend.core.job_store`` and its siblings freeze their storage location into

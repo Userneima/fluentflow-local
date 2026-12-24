@@ -15,8 +15,8 @@ Requirements (owner, 2026-11-19, superseding the blanket failure of decision
   every couple of seconds, becomes a transcript marked as such, and the task
   runs as if submitted with cut=false (nothing is cut by speech; the note reads
   the recording, pictures included). Everything after transcription works on
-  it unchanged, for the user's agent and FluentFlow's own note writer alike.
-- FluentFlow writing that note itself costs money, so a long one (over ten
+  it unchanged, for the user's agent and HourNote's own note writer alike.
+- HourNote writing that note itself costs money, so a long one (over ten
   minutes) is not done unasked; neither is a near-silent one. Those fail with a
   reason and the page offers 「照画面写笔记」, which retries with
   ``picture_note`` and skips both checks. The user's agent writing the note
@@ -52,7 +52,7 @@ SCREEN_TEXT = "screen_text"
 # a recorder that took no system sound (see the module docstring).
 QUIET_MEAN_DB = -35.0
 
-# Longer than this, FluentFlow does not write a picture note unasked.
+# Longer than this, HourNote does not write a picture note unasked.
 AUTO_LIMIT_SECONDS = 600.0
 
 # The first line of such a transcript, so whoever reads it (the user on the

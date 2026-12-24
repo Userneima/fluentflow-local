@@ -2,7 +2,7 @@
 
 Requirements (owner, 2026-10-18):
 - A recording above the bitrate threshold gets a compressed copy of the whole
-  thing in its output folder, beside the cut; FluentFlow never touches the
+  thing in its output folder, beside the cut; HourNote never touches the
   original.
 - Making it is local work: the next recording starts after it, not during it,
   and it runs while the note waits on Claude.

@@ -251,7 +251,7 @@ def test_handing_back_stops_the_wait_and_says_why(client):
     assert response.status_code == 200 and response.json()["ok"] is True
     state = agent_cut.state_of(job_store.get_job(task_id)["result"])
     assert state["status"] == agent_cut.FALLBACK
-    assert state["fallback_reason"] == "你在对话里选了让 FluentFlow 自己判断"
+    assert state["fallback_reason"] == "你在对话里选了让 HourNote 自己判断"
     # The page shows it as the user's own choice.
     assert "自己判断" in state["fallback_reason"]
 
@@ -616,7 +616,7 @@ def test_stopping_a_service_that_is_not_running_does_not_start_it(monkeypatch):
     # started to be stopped.
     assert started == []
     assert answer["ok"] is True and answer["stopping"] is False and answer["already_stopped"] is True
-    assert answer["sentence"] == "FluentFlow 现在没有在运行（这个地址上没有应答），不用停。"
+    assert answer["sentence"] == "HourNote 现在没有在运行（这个地址上没有应答），不用停。"
 
 
 def test_a_stop_whose_answer_was_lost_says_not_to_check_again(monkeypatch):
@@ -625,7 +625,7 @@ def test_a_stop_whose_answer_was_lost_says_not_to_check_again(monkeypatch):
     answer = mcp.stop_service()
 
     assert answer["ok"] is True and answer["stopping"] is True and answer["unknown"] is True
-    assert "别调 FluentFlow 的工具" in answer["sentence"]
+    assert "别调 HourNote 的工具" in answer["sentence"]
 
 
 def test_another_tool_still_starts_the_service_when_nothing_answers(monkeypatch):

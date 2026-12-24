@@ -195,7 +195,7 @@ class LocalTaskDetailPolicy:
 
     @staticmethod
     def is_source_retryable(job: dict[str, Any]) -> bool:
-        # Local retry re-runs via /jobs/{id}/retry from FluentFlow's stored copy
+        # Local retry re-runs via /jobs/{id}/retry from HourNote's stored copy
         # or, for a task submitted by path, from the user's file where it sits;
         # offer it whenever the route would find one of them.
         if _text(job.get("status")) != "failed":

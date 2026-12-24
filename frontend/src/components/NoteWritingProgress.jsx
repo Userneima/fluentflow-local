@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useApi, useI18n} from '../app/shared.jsx';
 import {draftBlocks, noteProgressDetail, noteProgressStatus} from '../lib/noteProgress.js';
 
-// The note pane while FluentFlow writes the note: what the writer is doing,
+// The note pane while HourNote writes the note: what the writer is doing,
 // how long it has taken (and, for a note in parts, about how long the rest
 // takes), the chapters and which are written, and the text written so far.
 // Read every few seconds from GET /jobs/{id}/note-progress, its own request,

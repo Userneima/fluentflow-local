@@ -113,7 +113,7 @@ export const NoteKeyOnboarding = ({
                 text: `${result?.message || '检查没有通过。'}${kept ? 'Key 已经保存。' : ''}`,
             });
         } catch (err) {
-            setFeedback({tone: 'error', text: '保存失败，请确认 FluentFlow 还在运行后再试。'});
+            setFeedback({tone: 'error', text: '保存失败，请确认 HourNote 还在运行后再试。'});
         } finally {
             setBusy(false);
         }
@@ -155,7 +155,7 @@ export const NoteKeyOnboarding = ({
                     <div data-testid="note-onboarding-agent" className="mt-4 space-y-2 rounded-[12px] border border-[#dfe7ff] bg-[#f5f8ff] p-4 dark:border-white/[0.12] dark:bg-white/[0.05]">
                         <p className="text-sm font-extrabold">推荐：交给你自己的 agent 写</p>
                         <p className="text-xs leading-relaxed text-on-surface-variant">
-                            在 Claude Code、Codex、WorkBuddy 这类 agent 里用 FluentFlow，它用你已有的订阅结合画面写笔记，不用申请 Key。把下面这段发给它，它会自己接上 FluentFlow：
+                            在 Claude Code、Codex、WorkBuddy 这类 agent 里用 HourNote，它用你已有的订阅结合画面写笔记，不用申请 Key。把下面这段发给它，它会自己接上 HourNote：
                         </p>
                         <p className="select-all whitespace-pre-line break-all rounded-[10px] bg-white px-3 py-2 text-[12px] leading-relaxed dark:bg-white/[0.06]">{agentPrompt}</p>
                         <button type="button" onClick={copyAgentPrompt} className={button('primary', 'lg')}>
@@ -163,7 +163,7 @@ export const NoteKeyOnboarding = ({
                         </button>
                     </div>
 
-                    <p className="mt-5 text-sm font-extrabold">或者填一个模型的 Key，让 FluentFlow 自己写</p>
+                    <p className="mt-5 text-sm font-extrabold">或者填一个模型的 Key，让 HourNote 自己写</p>
                     <div role="radiogroup" aria-label="选一个写笔记的模型" className="mt-3 grid gap-3 md:grid-cols-2">
                         {choices.map((item) => {
                             const selected = item.id === choice.id;

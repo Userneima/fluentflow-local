@@ -5,7 +5,7 @@ declined (speech too faint to tell from the gaps, nothing worth removing) the
 recording stays as it came, and a screen recording at 6 Mbps stays gigabytes:
 one 52-minute meeting was 2.4 GB. This writes a compressed copy beside the
 original, same picture size, same length, same sound, so the user has a file
-they can keep, and FluentFlow never touches or removes the original.
+they can keep, and HourNote never touches or removes the original.
 
 Only for a video above ``MIN_SOURCE_BPS``. Below it there is little to gain, and
 the one encoder setting measured fast enough (hardware HEVC at constant quality)

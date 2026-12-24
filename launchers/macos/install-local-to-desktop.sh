@@ -1,26 +1,28 @@
 #!/bin/bash
-# 在桌面安装「FluentFlow Local.app」：一个可双击的 macOS 应用，显示图标和名称。
+# 在桌面安装「HourNote.app」：一个可双击的 macOS 应用，显示图标和名称。
 #
 # 应用内部仍然调用同目录的 FluentFlowLocal.command，启动逻辑、日志位置和失败
 # 提示都不变——这里只是把它包成应用，并在启动后把终端窗口收起来。做成 .app 而
 # 不是 .command，是为了和这台机器上 VerbaLab / CrystalSay / Glimmer Web 一致。
 #
-# 之前这个脚本装的是桌面上的「FluentFlow Local.command」。旧文件不会被删除或
-# 移动，两者可以共存；确认新应用可用后再自行处理旧的那个。
+# 产品 2026-12-24 从 FluentFlow 改名为 HourNote：新应用装好后，删掉这个脚本以前装的
+# 「FluentFlow Local.app」（按 CFBundleIdentifier 认，用户自己的同名东西不动）。
+# 更早装的桌面「FluentFlow Local.command」不删，两者可以共存。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 SOURCE="${SCRIPT_DIR}/FluentFlowLocal.applescript"
 LAUNCHER="${SCRIPT_DIR}/FluentFlowLocal.command"
-APP_NAME="FluentFlow Local"
+APP_NAME="HourNote"
+OLD_APP="${HOME}/Desktop/FluentFlow Local.app"
 DEST="${HOME}/Desktop/${APP_NAME}.app"
 
 fail() { echo "✗ $1" >&2; exit 1; }
 
 [[ -f "$SOURCE" ]] || fail "找不到 $SOURCE"
 [[ -f "$LAUNCHER" ]] || fail "找不到 $LAUNCHER"
-[[ -f "${REPO}/backend/local_main.py" ]] || fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 FluentFlow 代码目录"
+[[ -f "${REPO}/backend/local_main.py" ]] || fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 HourNote 代码目录"
 chmod +x "$LAUNCHER"
 
 command -v osacompile >/dev/null 2>&1 || fail "找不到 osacompile（macOS 自带，通常在 /usr/bin）"
@@ -64,8 +66,11 @@ echo "✓ 已安装：${DEST}"
 echo "  代码目录：${REPO}"
 echo "  启动入口：backend.local_main（本地版）"
 echo "  日志：${HOME}/Library/Logs/FluentFlow/local.log"
-if [[ -e "${HOME}/Desktop/${APP_NAME}.command" ]]; then
+if [[ -d "$OLD_APP" && "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${OLD_APP}/Contents/Info.plist" 2>/dev/null)" == "$BUNDLE_ID" ]]; then
+	rm -rf "$OLD_APP" && echo "  已删掉桌面上改名前的「FluentFlow Local」。"
+fi
+if [[ -e "${HOME}/Desktop/FluentFlow Local.command" ]]; then
 	echo ""
-	echo "  桌面上旧的「${APP_NAME}.command」保留未动，确认新应用可用后可自行删除。"
+	echo "  桌面上旧的「FluentFlow Local.command」保留未动，确认新应用可用后可自行删除。"
 fi
 open -R "$DEST"

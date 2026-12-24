@@ -44,7 +44,7 @@ class NotePdfError(RuntimeError):
 
 
 def default_output_dir() -> Path:
-    return Path.home() / "Documents" / "FluentFlow 笔记"
+    return Path.home() / "Documents" / "HourNote 笔记"
 
 
 def _browser() -> str | None:

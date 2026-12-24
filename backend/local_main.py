@@ -1,4 +1,4 @@
-"""FluentFlow Local edition backend composition root.
+"""HourNote edition backend composition root.
 
 Assembles ONLY local routers on the shared app factory: no accounts, quota,
 admin, OSS, cloud transcription, hosted OAuth, or desktop-sync surfaces exist in this
@@ -434,7 +434,7 @@ async def lifespan(app: FastAPI):
 
 def create_local_app() -> FastAPI:
     app = create_app(
-        title="FluentFlow Local",
+        title="HourNote",
         api_routers=LOCAL_API_ROUTERS,
         spa_router=create_local_spa_router(),
         frontend_dist_dir=local_frontend_dist_dir(),

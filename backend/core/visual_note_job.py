@@ -254,7 +254,7 @@ def cut_media(task_id: str, result: dict[str, Any]) -> CutMedia | None:
     plan = state.get("plan") if isinstance(state.get("plan"), dict) else {}
 
     def recording() -> CutMedia | None:
-        """The recording, as this note's material: FluentFlow's own copy, or the
+        """The recording, as this note's material: HourNote's own copy, or the
         user's file where it sits for a task submitted by path."""
         source = find_source_file(task_id) or in_place_source_path(get_job(task_id))
         if not source:
@@ -340,7 +340,7 @@ def _missing_recording_reason(task_id: str, why: str) -> str:
     recorded = str(origin.get("original_path") or "").strip()
     if recorded:
         return f"{why}，但它已经不在 {recorded} 了。把文件放回这个位置，再写笔记。"
-    return f"{why}，但本机已经找不到这个任务的录音了（可能被挪走、删掉，或处理完一周没动后被 FluentFlow 清理了）。在首页重新提交这个文件，再写笔记。"
+    return f"{why}，但本机已经找不到这个任务的录音了（可能被挪走、删掉，或处理完一周没动后被 HourNote 清理了）。在首页重新提交这个文件，再写笔记。"
 
 
 def _cut_media_reason(task_id: str, result: dict[str, Any]) -> str:
@@ -370,7 +370,7 @@ def _cut_media_reason(task_id: str, result: dict[str, Any]) -> str:
         return _missing_recording_reason(task_id, "去气口没找到可剪的空白，笔记要读原录音")
     if not state.get("rendered"):
         return "上一次只生成了剪辑表，还没有剪出成品。让你的 agent 用 debreath_task 把成品剪出来，或用 retry_task 从原片再走一遍（会另起一条记录）。"
-    return "剪后的文件已经不在本机了（可能被删掉了）。在处理说明里点任意一处改判，FluentFlow 会从原片重新导出（你的 agent 用 flip_cut_decision），导出后就能再写笔记；没有处理说明的旧任务，在首页重新提交原片。"
+    return "剪后的文件已经不在本机了（可能被删掉了）。在处理说明里点任意一处改判，HourNote 会从原片重新导出（你的 agent 用 flip_cut_decision），导出后就能再写笔记；没有处理说明的旧任务，在首页重新提交原片。"
 
 
 def _cut_list_payload(task_id: str, result: dict[str, Any]) -> dict[str, Any] | None:

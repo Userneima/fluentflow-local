@@ -43,7 +43,7 @@ def require_local_agent_access(request: Request) -> None:
 
 # When an agent (the MCP server, a script) last got through with the token, so
 # the Agent access panel can say whether one is connected. Kept in memory: it
-# answers "has an agent come by since FluentFlow started", which is what a
+# answers "has an agent come by since HourNote started", which is what a
 # person setting one up needs. A browser page reading the same API (it sends
 # Sec-Fetch-* headers, which no agent client does) is not an agent.
 _last_agent_request_at: Optional[float] = None

@@ -150,7 +150,7 @@ def _short_next(job: dict[str, Any]) -> str:
 
 
 def _page_url(request: Request, task_id: str) -> str:
-    """The address of the task's page in FluentFlow: its note and playback.
+    """The address of the task's page in HourNote: its note and playback.
 
     Agents guessed it from the front end's routes: on 2026-11-19 one opened
     ``/?task=<id>``, and the root redirect dropped the query, so the owner saw
@@ -342,7 +342,7 @@ AGENT_NOTE_NEXT = (
 
 ALIGN_NEXT = (
     "Matching the note's sections to the recording's playback times is part of finishing the note "
-    "(FluentFlow's settings ask for it). FluentFlow never does it for a note an agent wrote; that is yours: "
+    "(HourNote's settings ask for it). HourNote never does it for a note an agent wrote; that is yours: "
     "align them with get_agent_alignment_material and save_agent_alignment (in a subagent with a fresh "
     "context when your host has them), from the material, not from memory."
 )
@@ -375,11 +375,11 @@ def _alignment_next(job: dict[str, Any]) -> Optional[str]:
 
 
 AGENT_CUT_NEXT = (
-    "FluentFlow is waiting for you to judge where to cut this recording. Hand it to a new subagent with a "
+    "HourNote is waiting for you to judge where to cut this recording. Hand it to a new subagent with a "
     "fresh context when your host has them (give it the task_id): it calls get_agent_cut_material, judges, "
     "sends the decision with save_agent_cut and the report with save_agent_cut_report, and tells you the "
     "to_judge count. The material is long; read into this conversation, every later turn resends it. "
-    "If nobody answers, FluentFlow judges it itself once the time limit passes."
+    "If nobody answers, HourNote judges it itself once the time limit passes."
 )
 
 

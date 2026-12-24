@@ -561,7 +561,7 @@ async def _agent_judges_cut(ctx: MediaJobContext) -> bool:
         if not await loop.run_in_executor(None, agent_cut.should_wait, ctx.task_id_value, ctx.client_id):
             return False
         return await loop.run_in_executor(None, agent_cut.prepare, ctx.task_id_value, ctx.client_id)
-    except Exception as exc:  # noqa: BLE001 - FluentFlow judges instead
+    except Exception as exc:  # noqa: BLE001 - HourNote judges instead
         logger.warning("could not prepare %s for the agent's judgement: %s", ctx.task_id_value, exc)
         return False
 
@@ -746,7 +746,7 @@ async def _cut_and_note_side_by_side(ctx: MediaJobContext, hand_off: Any, **deci
 async def _agent_note_back_onto_original_if_uncut(ctx: Any) -> None:
     """The user's agent may have saved its note while the cut rendered
     (``agent_note``, from the planned stretches); when the cut then did not
-    come out, that note goes back onto the original like FluentFlow's own.
+    come out, that note goes back onto the original like HourNote's own.
     Does nothing when the cut came out or no such note was saved."""
     loop = asyncio.get_running_loop()
     try:

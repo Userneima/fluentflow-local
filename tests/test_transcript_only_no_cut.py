@@ -3,7 +3,7 @@ reported by a 知识短片 conversation; 王愉超 had the fluentflow-local conv
 fix it). In the user's terms:
 
 - A recording or link submitted with cut=false is transcribed and not cut:
-  the task never waits for the agent to judge a cut, FluentFlow does not cut
+  the task never waits for the agent to judge a cut, HourNote does not cut
   either, and the cut step reads skipped.
 - The rest runs as for any uncut task: the note (when one is wanted) from the
   original, the compressed copy, Feishu, the output folder.
@@ -220,7 +220,7 @@ def test_the_mcp_submit_tools_pass_cut(monkeypatch):
 
 
 def test_the_note_of_a_task_not_cut_reads_the_original(monkeypatch, task_id, tmp_path):
-    """The note (FluentFlow's picture note, or the agent's material) is
+    """The note (HourNote's picture note, or the agent's material) is
     written from the original recording, pictures included (Codex push
     review, 2026-11-17)."""
     from backend.core import visual_note_job as vn

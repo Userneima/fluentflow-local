@@ -2,9 +2,9 @@
 
 Requirement (owner, 2026-10-18): recordings of one series sit in one folder (a
 team's weekly meetings, a training camp). The user keeps a short document in
-that folder, ``FluentFlow 校正文档.md``: the right spelling, what the
+that folder, ``HourNote 校正文档.md`` (``FluentFlow 校正文档.md`` before the rename): the right spelling, what the
 transcript tends to make of it, what it is. When a recording is processed,
-FluentFlow reads every such document from the recording's folder upwards
+HourNote reads every such document from the recording's folder upwards
 (nearest first) and gives them to the model that writes the note, which then writes the right names
 instead of marking them as unsure. Only what recurs goes in; a global name
 table was turned down as too much upkeep for what it brings.
@@ -17,7 +17,9 @@ from typing import Any
 
 from backend.core import job_store
 
-FILENAME = "FluentFlow 校正文档.md"
+FILENAME = "HourNote 校正文档.md"
+# Its name before the product was renamed (2026-12-24); folders made then keep it.
+LEGACY_FILENAME = "FluentFlow 校正文档.md"
 # Read of each document; the rest of a longer one is not read.
 MAX_CHARS = 4000
 # Read of all documents together, nearest first: a topic list above a
@@ -37,11 +39,14 @@ def for_folder(start: Path) -> str:
     texts: list[str] = []
     total = 0
     for folder in [start, *start.parents]:
-        candidate = folder / FILENAME
-        try:
-            text = candidate.read_text(encoding="utf-8").strip()[:MAX_CHARS] if candidate.is_file() else ""
-        except OSError:
-            text = ""
+        for name in (FILENAME, LEGACY_FILENAME):
+            candidate = folder / name
+            try:
+                text = candidate.read_text(encoding="utf-8").strip()[:MAX_CHARS] if candidate.is_file() else ""
+            except OSError:
+                text = ""
+            if text:
+                break
         if text:
             text = text[: max(0, MAX_TOTAL_CHARS - total)]
             if text:

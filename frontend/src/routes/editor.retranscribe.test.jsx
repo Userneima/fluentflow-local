@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// Retranscribing a result whose recording FluentFlow still has.
+// Retranscribing a result whose recording HourNote still has.
 //
 // Requirement (2026-10-14): the recording is run again from where it is on this
 // machine. It is not fetched into the browser and posted back, which moved the

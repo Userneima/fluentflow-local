@@ -9,7 +9,7 @@ again. The copies go in ``过程文件/历史版本/`` next to the note:
     <md stem>_<side>_<YYYYmmdd-HHMMSS>[-n]_<by>.md
 
 ``side`` says where that version lived (``本地`` for the md in the folder,
-``FluentFlow`` for the task's note, ``飞书`` for the Feishu document). ``by``
+``FluentFlow`` for the task's note (kept after the rename to HourNote: earlier versions carry it), ``飞书`` for the Feishu document). ``by``
 (owner's request, 2026-10-22) says what replaced it: an edit on the page, the
 md edited in Obsidian, an agent's note, a rewrite, Feishu, a restore. Copies
 kept before 2026-10-22 have no ``by`` and read as not recorded. The text is

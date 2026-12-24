@@ -230,7 +230,7 @@ def _cookie_token_ok(request: Request) -> bool:
 
 async def local_boundary_middleware(request: Request, call_next):
     if not _host_is_this_machine(request):
-        return _forbidden("请求的地址不是这台电脑，已拒绝。请用 http://127.0.0.1 打开 FluentFlow。")
+        return _forbidden("请求的地址不是这台电脑，已拒绝。请用 http://127.0.0.1 打开 HourNote。")
     peer = (request.client.host if request.client else "") or ""
     if peer not in LOOPBACK_PEERS:
         if not _allow_non_loopback():
@@ -241,7 +241,7 @@ async def local_boundary_middleware(request: Request, call_next):
             except HTTPException as exc:
                 detail = (
                     "从其他设备访问需要访问令牌：请在这台设备的「菜单 → Agent 接入」里填入访问令牌"
-                    "（就是启动 FluentFlow 的电脑上设置的 FLUENTFLOW_ACCESS_TOKEN）。"
+                    "（就是启动 HourNote 的电脑上设置的 FLUENTFLOW_ACCESS_TOKEN）。"
                     f"（{exc.detail}）"
                 )
                 # Answered here, before the app's error handler, so the page's

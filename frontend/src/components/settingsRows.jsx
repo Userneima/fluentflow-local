@@ -70,7 +70,7 @@ export const SpeakerDiarizationRow = ({state, status}) => {
     const description = availability === 'not_installed'
         ? (zh ? '这台电脑还没装讲话人区分组件。重新运行一次安装脚本就会装上。' : 'The speaker separation component is not installed on this computer. Run the installer again to add it.')
         : availability === 'needs_model'
-            ? (zh ? '讲话人区分的模型还没下载（约 47MB）。在 FluentFlow 文件夹里运行 scripts/fetch_diarization_models.py 即可。' : 'The speaker separation models are not downloaded yet (about 47 MB). Run scripts/fetch_diarization_models.py in the FluentFlow folder.')
+            ? (zh ? '讲话人区分的模型还没下载（约 47MB）。在 HourNote 文件夹里运行 scripts/fetch_diarization_models.py 即可。' : 'The speaker separation models are not downloaded yet (about 47 MB). Run scripts/fetch_diarization_models.py in the HourNote folder.')
             : (zh ? '标出每句话是谁说的，适合多人会议和访谈。' : 'Labels who said each line, for meetings and interviews.');
     const fallback = status?.fallback_reason || '';
     return (
@@ -517,8 +517,8 @@ export const ProviderModelField = ({provider, value, configured, onChange}) => {
                 onBlur={commit}
                 onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
                 placeholder={lang === 'zh'
-                    ? `默认${defaultModel ? `（现在是 ${defaultModel}）` : ''}，FluentFlow 会跟着换新`
-                    : `Default${defaultModel ? ` (now ${defaultModel})` : ''}; FluentFlow keeps it current`}
+                    ? `默认${defaultModel ? `（现在是 ${defaultModel}）` : ''}，HourNote 会跟着换新`
+                    : `Default${defaultModel ? ` (now ${defaultModel})` : ''}; HourNote keeps it current`}
                 aria-label="model"
             />
             <datalist id={listId}>

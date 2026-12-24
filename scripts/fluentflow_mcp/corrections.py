@@ -35,12 +35,12 @@ def _bad_source(source: Any) -> dict[str, Any]:
 
 
 @tool(
-    description=("Words FluentFlow changed in the task's transcript after transcription and before the note. "
+    description=("Words HourNote changed in the task's transcript after transcription and before the note. "
         "source=subtitles: replaced from the subtitles burned into the picture; each has from (what the "
         "transcript said), to (the subtitle's spelling) and the subtitle line it rests on; "
         "subtitle_correction says how that step went (skipped with its reason, partial while the agent has "
         "pages left, no_changes, completed). source=glossary: corrected from the series' word list "
-        "(FluentFlow 校正文档.md in the recording's folder or above) and the surrounding sentences; each has "
+        "(HourNote 校正文档.md in the recording's folder or above) and the surrounding sentences; each has "
         "sentence (its number in the transcript now; null when edited since), from, to, basis (glossary: "
         "the word list's spelling, entry_ref indexes the line in entries; context: why says how; doubt: the "
         "word was kept and marked （存疑）, guess holds the likeliest reading) and the "

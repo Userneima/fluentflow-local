@@ -1,4 +1,4 @@
-"""What an agent may read and change in FluentFlow's settings, and how.
+"""What an agent may read and change in HourNote's settings, and how.
 
 One file holds the agent's side of four judgements: which options exist (the
 same ``LOCAL_PREFERENCE_FIELDS`` the page saves), which model providers have a
@@ -143,7 +143,7 @@ def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def key_files_dir() -> Path:
-    """Where a Key file may live: FluentFlow's own folder, never anywhere else.
+    """Where a Key file may live: HourNote's own folder, never anywhere else.
 
     The tool takes a path, so without a limit a misled agent could name any
     file on this machine and have its first line saved as a provider's Key and
@@ -204,7 +204,7 @@ def _read_key_source(source: str, entry: "model_key_check.KeyProvider") -> tuple
             ) from exc
         if resolved != wanted.resolve():
             raise ValueError(
-                f"Key 文件只能放在 {wanted}（FluentFlow 自己的 keys 文件夹里，按服务商命名），"
+                f"Key 文件只能放在 {wanted}（HourNote 自己的 keys 文件夹里，按服务商命名），"
                 f"不能指向别处的 {path}：别处的文件可能是无关的本机秘密。"
             )
         try:

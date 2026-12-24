@@ -21,7 +21,7 @@ How:
   since the last push is kept in 「过程文件/历史版本」 before it is written over.
 - Pushes run on ``feishu_sync``'s single worker, so they never overlap a push
   or pull of the follow-along note. The watch loop calls ``check`` to catch
-  review notes changed outside FluentFlow and ones written before this.
+  review notes changed outside HourNote and ones written before this.
 """
 
 from __future__ import annotations

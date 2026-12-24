@@ -34,7 +34,7 @@ def _agent_cut_call(action, *args, **kwargs):
 @router.get("/tasks/{task_id}/agent-cut/material")
 def agent_cut_material(request: Request, task_id: str, part: int = 1) -> dict[str, Any]:
     """What the calling agent judges this task's cut from: the instructions
-    FluentFlow's own judge gets, the user's earlier cut decisions, the
+    HourNote's own judge gets, the user's earlier cut decisions, the
     timeline, and screenshots as paths on this machine; in parts when it is
     longer than a host shows of one answer."""
     _job_for_request(request, task_id)

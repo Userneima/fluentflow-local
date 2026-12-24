@@ -21,7 +21,7 @@ Workflow (two commands, offline):
 Accepted inputs:
 - ``.srt`` / ``.vtt`` / ``.txt`` / ``.md`` — parsed and cleaned via the product's
   own ``parse_transcript_file`` (same subtitle-to-text logic the product uses).
-- ``.json`` — a FluentFlow ``transcript.json`` or result payload with ``text`` /
+- ``.json`` — a HourNote ``transcript.json`` or result payload with ``text`` /
   ``transcript_text`` / ``segments``.
 
 Notes are generated with the DEFAULT product prompt (no preset). Generation

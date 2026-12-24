@@ -58,7 +58,7 @@ const REVIEW_NOTE_POLL_MS = 60_000;
 
 // 学完了 on a note kept in Feishu offers its review note (backend
 // review_note.offer_after_studied answers review_note_offer); a yes starts
-// FluentFlow's model writing it, and it goes to Feishu when written. How that
+// HourNote's model writing it, and it goes to Feishu when written. How that
 // write is going is metadata.review_note_auto: {state: writing|written|failed, reason}.
 export const useTaskStudied = ({activeTaskId, tasks, markStudied, writeReviewNote, getJob, ingestJobs, saving = false, lang = 'zh'}) => {
     // From the shared task list, like the pin, so the records page agrees.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a copy of FluentFlow's runtime data for a test run on real data,
+"""Prepare a copy of HourNote's runtime data for a test run on real data,
 and print the command that starts a service on it (decision 8.11).
 
 What it does, reading the real data directory and writing only the copy:

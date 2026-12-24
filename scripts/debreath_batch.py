@@ -2,7 +2,7 @@
 """Cut the breath gaps out of a folder of recordings, and optionally transcribe them.
 
 This is the batch shape of what the product does per task, for the case the product
-does not cover: a directory of files that live outside FluentFlow, processed in place,
+does not cover: a directory of files that live outside HourNote, processed in place,
 with no task ids and no backend running. It calls the engine directly
 (`backend/core/silence_cuts.py`), so it needs ffmpeg and nothing else — no server, no
 API key, no network.

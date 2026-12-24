@@ -1,4 +1,4 @@
-"""Tools about how notes are written and kept: FluentFlow's status, the
+"""Tools about how notes are written and kept: HourNote's status, the
 note skill and the user's feedback on notes, listing tasks, note
 versions, and replacing passages of a note by their exact text.
 """
@@ -12,9 +12,9 @@ from .core import _options, tool
 
 
 @tool(
-    description=("How FluentFlow on this machine handles a task you submit, step by step (getting the material, "
+    description=("How HourNote on this machine handles a task you submit, step by step (getting the material, "
         "cutting, transcription, notes, outputs, agent connection), and anything the user has to fix first. "
-        "The same list the Settings page shows. Use it when the user asks what FluentFlow is set up to do. "
+        "The same list the Settings page shows. Use it when the user asks what HourNote is set up to do. "
         "model_usage_outside_tasks adds up the model calls that belong to no task (the settings page's key "
         "check, the note style, a call that lost its task), shaped like a task's model_usage with items by kind. "
         "first_use is the guided first use: should_onboard=true means guide the user: read the file at "
@@ -159,8 +159,8 @@ def list_note_feedback(api_base: str | None = None, client_id: str | None = None
 
 
 @tool(
-    description=("Have FluentFlow's own model (the one that wrote the task's note) write one part with "
-        "candidate rules, unsaved, to verify a rule when FluentFlow writes the user's notes. With no "
+    description=("Have HourNote's own model (the one that wrote the task's note) write one part with "
+        "candidate rules, unsaved, to verify a rule when HourNote writes the user's notes. With no "
         "model configured, write the part yourself from get_agent_note_material with the candidate rules."),
     input_schema={
         "type": "object",
@@ -232,7 +232,7 @@ def apply_note_rule(
     description=("Find tasks: newest first, or only those whose title, note title (the note's first heading) "
         "or file name contains query. Use it to find which task a screenshot of a note came from: "
         "search a few characters of the title in the screenshot. The filters are the records page's own: "
-        "has_note=true is 有笔记 (FluentFlow holds a note for it), studied=true is 学完了, pinned=true is "
+        "has_note=true is 有笔记 (HourNote holds a note for it), studied=true is 学完了, pinned=true is "
         "the ones 置顶 (the page calls them 正在学), problem=true is 有问题 (needs the user: failed, "
         "cancelled, stopped, no note, only a transcript, no cut, or a step that failed). A problem "
         "later solved by another run of the same recording does not count, and neither does one the "
@@ -287,7 +287,7 @@ def list_tasks(
 
 
 @tool(
-    description=("List the earlier versions FluentFlow kept of a task's note. Use it when the user says the "
+    description=("List the earlier versions HourNote kept of a task's note. Use it when the user says the "
         "note lost content, got much shorter, was overwritten, or asks for an earlier version. Before "
         "anything writes over the note (an edit on the page, the md edited in Obsidian, an agent's "
         "note, a rewrite, Feishu, a restore), the version being replaced is kept; the Feishu document "
@@ -297,7 +297,7 @@ def list_tasks(
         "something. Returns current "
         "(the note now: note_version, chars, chars_change, changed_by) and versions, newest first: "
         "version_id, saved_at, side (where that version lived: 本地 = the md in the output folder, "
-        "FluentFlow = the task's note, 飞书 = the Feishu document), replaced_by (what wrote over it: "
+        "HourNote = the task's note, 飞书 = the Feishu document), replaced_by (what wrote over it: "
         "web_edit, obsidian, agent_note, agent_edit, rewrite, generated, feishu_pull, export, restore, switch_back, adjust; "
         "null for versions kept before this was recorded, shown as 未记录), chars, chars_change "
         "(against the previous version on the same side; the 飞书 side is Feishu's export format and "
@@ -319,7 +319,7 @@ def list_note_versions(task_id: str, api_base: str | None = None, client_id: str
 @tool(
     description=("Read one kept version of a task's note in full (markdown), by the version_id "
         "list_note_versions gave. Use it to check a version is the one the user wants before "
-        "restoring it, or to copy a lost passage back by hand. Versions with side 本地, and FluentFlow "
+        "restoring it, or to copy a lost passage back by hand. Versions with side 本地, and HourNote "
         "versions kept when an Obsidian edit came in, point their screenshots at 过程文件/截图 beside "
         "the md (a restore turns them back into the task's own pictures); side 飞书 is Feishu's own "
         "export format."),
@@ -355,7 +355,7 @@ def read_note_version(
         "list_note_versions: when the note changed since (the user editing in Obsidian or on the "
         "page, Feishu, another agent), the restore is refused with code stale and nothing changes; "
         "list again and confirm with the user. Versions with side 飞书 cannot be restored (Feishu's "
-        "format loses screenshots and chapter links); restore the 本地 or FluentFlow version from "
+        "format loses screenshots and chapter links); restore the 本地 or HourNote version from "
         "the same moment instead."),
     input_schema={
         "type": "object",
@@ -447,11 +447,11 @@ def replace_note_text(
         "each has question, at (where the video was playing), passage (text the user selected, may be empty), "
         "around (the transcript two minutes before to half a minute after at), asked_before (this "
         "recording's earlier questions and answers) and title; rules is how to answer, the same rules "
-        "FluentFlow's own model follows. Read more of the transcript with read_transcript when around is "
+        "HourNote's own model follows. Read more of the transcript with read_transcript when around is "
         "not enough. A recording too long to read whole also has long_recording, how_to_read and matches "
         "(lines with the question's words): read only the pages you need. Then call again with task_id, question_id, answer (Chinese markdown, times as [12:34] "
         "copied from the transcript) and model; the page shows it within seconds. code not_waiting: "
-        "already answered or cleared, skip it. When the user says they asked something in FluentFlow, "
+        "already answered or cleared, skip it. When the user says they asked something in HourNote, "
         "or the page told them to hand it to you, this is the tool."),
     input_schema={
         "type": "object",

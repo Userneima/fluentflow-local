@@ -9,7 +9,7 @@ subprocess per download, so an upgrade takes effect for the next download.
 
 Behaviour:
 - Skips when the last successful upgrade was today (local date). The date is
-  kept in ``<FluentFlow data dir>/yt_dlp_last_update``.
+  kept in ``<HourNote data dir>/yt_dlp_last_update``.
 - Records the date only after pip succeeds, so an offline launch tries again
   on the next launch instead of waiting a day.
 - Never raises and always exits 0: a failed upgrade leaves the installed

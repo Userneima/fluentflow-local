@@ -320,7 +320,7 @@ describe('switching while nothing plays', () => {
     });
 });
 
-// No playback audio (to-do 2026-11-26): when FluentFlow could not make the
+// No playback audio (to-do 2026-11-26): when HourNote could not make the
 // audio it plays and the recording is not kept either, the player says why in
 // the service's words, never ffmpeg's English; with audio, nothing is said.
 describe('the player without audio', () => {

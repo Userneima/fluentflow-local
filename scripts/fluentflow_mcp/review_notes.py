@@ -1,5 +1,5 @@
 """Tools that write and revise a review note beside the follow-along
-note, by the current agent or FluentFlow's model.
+note, by the current agent or HourNote's model.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from .core import tool
 
 _REVIEW_WRITER = {
     "type": "string", "enum": ["agent", "fluentflow"], "default": "agent",
-    "description": "agent (default): you write it from the material. fluentflow: FluentFlow's own model does.",
+    "description": "agent (default): you write it from the material. fluentflow: HourNote's own model does.",
 }
 _REVIEW_AGENT_FIELDS = {
     "part": {"type": "integer", "default": 1, "description": "Which part of the material to read, 1 to total_parts."},
@@ -26,7 +26,7 @@ def _review_note(
     model: str, model_route: str, model_timeout: float, tool_name: str, api_base: str | None, client_id: str | None,
 ) -> dict[str, Any]:
     """The review note written by the agent at hand (the default, decision
-    5.47) or by FluentFlow's model; the same material and checks either way."""
+    5.47) or by HourNote's model; the same material and checks either way."""
     if writer == "fluentflow":
         return core._held(tool_name, payload, lambda: core._agent_request(
             "POST", model_route, api_base=api_base, client_id=client_id, payload=payload, timeout=model_timeout,
@@ -55,9 +55,9 @@ def _review_note(
         "with the user's corrections. Only when the user asks. By default you write it: call without "
         "note_markdown for the material (part 1 has the writing rules, then the note and "
         "the cut video's transcript), read every part, write the note as the rules say and call again with "
-        "note_markdown and material_version. Hand this to a new subagent with a fresh context. The body has no sources (the user asks you where a point came from). FluentFlow "
+        "note_markdown and material_version. Hand this to a new subagent with a fresh context. The body has no sources (the user asks you where a point came from). HourNote "
         "writes <名>_复习笔记.md with a PDF and keeps an earlier one in 过程文件/历史版本. writer=fluentflow has "
-        "FluentFlow's own model write it instead (about ten minutes for three hours). Give task_id, or "
+        "HourNote's own model write it instead (about ten minutes for three hours). Give task_id, or "
         "note_path (the follow-along md) when the user moved the output folder. Refused with code stale when "
         "a note changed after you read the material (read it again), review_note_failed with the reason "
         "(nothing written), already_running."),
@@ -88,7 +88,7 @@ def write_review_note(
         "read the material in parts (the rules, the feedback, the current note; one written before sources "
         "were dropped shows them as 〔编号 时间〕 and 〔L1〕: leave them unless the feedback says to remove them), "
         "write the whole changed note and call again with "
-        "note_markdown and material_version; writer=fluentflow has FluentFlow's model do it. The previous "
+        "note_markdown and material_version; writer=fluentflow has HourNote's model do it. The previous "
         "version goes to 过程文件/历史版本 and the PDF is printed again. Give task_id, or note_path (the review "
         "note or the follow-along note)."),
     input_schema={

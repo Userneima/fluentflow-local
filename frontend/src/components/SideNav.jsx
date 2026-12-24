@@ -109,8 +109,8 @@ const SideNav = ({
             ? '这是 git 检出：在代码目录里 git pull，再运行一次安装脚本（launchers 里的 setup-local）；任务和设置都会保留。'
             : 'This is a git checkout: run git pull in the code folder, then the setup script in launchers; tasks and settings stay.')
         : (lang === 'zh'
-            ? '让你的 agent「更新 FluentFlow」，或再运行一次安装命令；它更新的是正在运行的这一份，任务和设置都会保留。'
-            : 'Ask your agent to update FluentFlow, or run the install command again; it updates this copy, and tasks and settings stay.');
+            ? '让你的 agent「更新 HourNote」，或再运行一次安装命令；它更新的是正在运行的这一份，任务和设置都会保留。'
+            : 'Ask your agent to update HourNote, or run the install command again; it updates this copy, and tasks and settings stay.');
 
     const items = [
         {path:'/media-text', icon:Video, label: lang === 'zh' ? '视频转录与总结' : 'Media notes'},
@@ -148,13 +148,13 @@ const SideNav = ({
                     <Link
                         to="/media-text"
                         className={`${rowButton} flex min-w-0 items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}
-                        aria-label="FluentFlow Local"
-                        title={collapsed ? 'FluentFlow Local' : undefined}
+                        aria-label="HourNote"
+                        title={collapsed ? 'HourNote' : undefined}
                     >
                         <FluentFlowLogo compact={collapsed}/>
                         {!collapsed && (
                             <div className="min-w-0">
-                                <h1 className="whitespace-nowrap font-headline text-[14px] font-extrabold leading-tight">FluentFlow Local</h1>
+                                <h1 className="whitespace-nowrap font-headline text-[14px] font-extrabold leading-tight">HourNote</h1>
                                 <p className="whitespace-nowrap text-[11px] font-semibold text-on-surface-variant">{t('nav.subtitle')}</p>
                             </div>
                         )}
@@ -287,7 +287,7 @@ const SideNav = ({
                             </div>
                             <div className="mt-1 rounded-[10px] px-3 py-2 text-[11px] font-semibold leading-relaxed text-[#85868c] dark:text-white/45">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span>FluentFlow</span>
+                                    <span>HourNote</span>
                                     <span className="font-bold tabular-nums">{versionLabel}</span>
                                 </div>
                                 {versionDetail && (

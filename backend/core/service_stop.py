@@ -1,6 +1,6 @@
 """Stopping the local service from inside it, after the answer has gone out.
 
-An agent asked to stop FluentFlow used to be able to do nothing but tell the
+An agent asked to stop HourNote used to be able to do nothing but tell the
 user where the button is; this is the operation behind ``stop_service``
 (plan 2026-11-29, phase 3). Two judgements live here, each in one place:
 

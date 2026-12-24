@@ -8,7 +8,7 @@ In the user's terms:
 - A nearly silent one (a muted microphone, a recorder that took no system
   sound: the case decision 4.19 was made for) still fails, and the page offers
   「照画面写笔记」.
-- FluentFlow writing the note of a video over ten minutes does not happen
+- HourNote writing the note of a video over ten minutes does not happen
   unasked; the user's agent writing it costs nothing, so its tasks have no limit.
 - Asking for it (the retry with picture_note) skips both checks, and the
   request is carried by a later retry.

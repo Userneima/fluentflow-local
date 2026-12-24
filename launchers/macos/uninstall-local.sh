@@ -1,5 +1,5 @@
 #!/bin/bash
-# FluentFlow Local 的 macOS 卸载脚本。
+# HourNote 的 macOS 卸载脚本。
 #
 # 分三层，因为「卸载」对三种东西意味着完全不同的后果：
 #   程序（默认删）：代码目录（从发布包装的才删，git 检出只删虚拟环境、前端依赖
@@ -66,7 +66,7 @@ fail() {
 }
 
 [[ -f "${REPO}/backend/local_main.py" ]] ||
-	fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 FluentFlow Local 代码目录。"
+	fail "在 ${REPO} 下找不到 backend/local_main.py，这不像 HourNote 代码目录。"
 
 # 卸载要删的东西里有正在被使用的文件，所以先把服务停下来。
 step "检查服务是否在运行"
@@ -81,7 +81,7 @@ if [[ "$health" == *'"execution":"local"'* ]]; then
 	[[ -x "$count_py" ]] || count_py="python3"
 	running="$("$count_py" "${REPO}/launchers/macos/count_active_jobs.py" "http://127.0.0.1:${PORT}" 2>/dev/null || echo -1)"
 	[[ "$running" =~ ^-?[0-9]+$ ]] || running=-1
-	echo "FluentFlow Local 正在端口 ${PORT} 上运行。"
+	echo "HourNote 正在端口 ${PORT} 上运行。"
 	if [[ "${running:--1}" == "-1" ]]; then
 		echo "⚠ 查不清后台有没有任务在进行，停止可能会打断正在转写的任务。"
 	elif [[ "$running" -gt 0 ]]; then
@@ -198,10 +198,11 @@ else
 		if ff_update_marker_says "$side"; then add_target "$side" "更新时留下的另一份程序"; fi
 	done
 fi
-add_target "${HOME}/Desktop/FluentFlow Local.app" "桌面启动器"
+add_target "${HOME}/Desktop/HourNote.app" "桌面启动器"
+add_target "${HOME}/Desktop/FluentFlow Local.app" "桌面启动器（改名前）"
 add_target "${HOME}/Desktop/FluentFlow Local.command" "桌面启动器（旧版）"
 add_target "${HOME}/Library/Logs/FluentFlow" "日志"
-# 数据目录里的一项是不是 FluentFlow 的（launchers/data-folder-contents.txt）：名字在清单上；
+# 数据目录里的一项是不是 HourNote 的（launchers/data-folder-contents.txt）：名字在清单上；
 # 名字是 bin、models 这类通用的，里面的每一样还都得是清单上写的那些。数据目录可能被指到
 # 用户自己也在用的文件夹，他自己的 bin、models 不能按名字删。
 data_rules=()
@@ -302,7 +303,7 @@ for dir in "${model_dirs[@]:-}"; do
 	[[ -n "$dir" ]] && add_target "$dir" "转录模型"
 done
 
-# 数据目录可能被指到用户自己也在用的文件夹：里面全是 FluentFlow 认得的东西
+# 数据目录可能被指到用户自己也在用的文件夹：里面全是 HourNote 认得的东西
 # （launchers/data-folder-contents.txt）才整个删；有认不出的，只删认得的那些，
 # 认不出的留下并列出来。
 if [[ "$REMOVE_DATA" -eq 1 && "$DATA_SURE" -ne 1 ]]; then
@@ -321,7 +322,7 @@ elif [[ "$REMOVE_DATA" -eq 1 && -d "$DATA_ROOT" ]]; then
 		for entry in ${data_known[@]+"${data_known[@]}"}; do
 			already=0
 			for target in ${targets[@]+"${targets[@]}"}; do [[ "$target" == "$entry" ]] && already=1; done
-			[[ "$already" -eq 1 ]] || add_target "$entry" "FluentFlow 的数据：${entry##*/}" 1
+			[[ "$already" -eq 1 ]] || add_target "$entry" "HourNote 的数据：${entry##*/}" 1
 		done
 	fi
 fi
@@ -330,7 +331,7 @@ if [[ ${#targets[@]} -eq 0 && ${#mcp_removals[@]} -eq 0 ]]; then
 	# 数据目录里只剩认不出的东西时，也要说清留下了什么：这些可能是用户自己的文件。
 	if [[ ${#data_left[@]} -gt 0 ]]; then
 		echo ""
-		echo "数据目录 ${DATA_ROOT} 里还有 FluentFlow 认不出的东西，不删，文件夹也留着："
+		echo "数据目录 ${DATA_ROOT} 里还有 HourNote 认不出的东西，不删，文件夹也留着："
 		for entry in "${data_left[@]}"; do echo "  ${entry##*/}"; done
 		echo "  它们可能是你自己的文件，确认不要了再自己删。"
 	fi
@@ -352,7 +353,7 @@ for tool in "${mcp_removals[@]:-}"; do
 done
 if [[ ${#data_left[@]} -gt 0 ]]; then
 	echo ""
-	echo "数据目录 ${DATA_ROOT} 里还有 FluentFlow 认不出的东西，不删，文件夹也留着："
+	echo "数据目录 ${DATA_ROOT} 里还有 HourNote 认不出的东西，不删，文件夹也留着："
 	for entry in "${data_left[@]}"; do echo "  ${entry##*/}"; done
 	echo "  它们可能是你自己的文件，确认不要了再自己删。"
 fi
@@ -420,7 +421,7 @@ for side in "${REPO}.new" "${REPO}.old" "${REPO}.failed"; do
 	[[ -e "$side" ]] && echo "  ${side}：没删（可能是你自己复制出来的拷贝），确认不要了再自己删。"
 done
 if [[ ${#data_left[@]} -gt 0 ]]; then
-	echo "  数据目录 ${DATA_ROOT}：FluentFlow 自己的部分删了，认不出的这些留着，确认不要了再自己删："
+	echo "  数据目录 ${DATA_ROOT}：HourNote 自己的部分删了，认不出的这些留着，确认不要了再自己删："
 	for entry in "${data_left[@]}"; do echo "    ${entry##*/}"; done
 fi
 if [[ "$REMOVE_DATA" -ne 1 && -e "$DATA_ROOT" ]]; then

@@ -224,7 +224,7 @@ def restore_version(
     if version.side == note_versions.FEISHU:
         raise NoteHistoryError(
             "这一版是飞书文档被覆盖前的样子，存的是飞书导出的格式，截图和章节链接不能原样回到笔记里，"
-            "不能直接恢复。它通常和同一时间前后的「本地」或「FluentFlow」版本内容相同，恢复那一版；"
+            "不能直接恢复。它通常和同一时间前后的「本地」或「HourNote」版本内容相同，恢复那一版；"
             "或者读取这一版，把需要的段落改进笔记。",
             code="feishu_side")
     md = note_versions.md_for(task_id, before)
@@ -347,7 +347,7 @@ def follows(result: dict[str, Any]) -> list[str]:
 
     # The folder and Feishu are updated in the background: what is written
     # here is that they were queued, and where a failure shows up.
-    places = ["FluentFlow 任务里的笔记：已写入"]
+    places = ["HourNote 任务里的笔记：已写入"]
     folder = result.get(output_folder.RESULT_KEY) if isinstance(result.get(output_folder.RESULT_KEY), dict) else {}
     # A folder holding no note yet (the agent's first note) gets one now too.
     where = folder.get("md_path") or folder.get("path")

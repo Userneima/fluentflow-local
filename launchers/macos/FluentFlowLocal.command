@@ -1,5 +1,5 @@
 #!/bin/bash
-# FluentFlow Local 启动器（macOS）。
+# HourNote 启动器（macOS）。
 #
 # 双击后在终端窗口里启动本地版后端并打开浏览器。这个窗口就是服务本身：
 # 按 Ctrl+C 或关闭窗口即停止。与旧的云端启动器不同：
@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 所以在后台等一会儿再关，不耽误启动。
 # 只在终端里双击本文件、并且终端正开着时才做：`tell application "Terminal"`
 # 会把没开的终端启动起来，终端一启动就新开一个窗口。桌面应用每次都经由这里
-# 启动服务，没有这个判断，每次打开 FluentFlow 都会弹出一个空终端窗口
+# 启动服务，没有这个判断，每次打开 HourNote 都会弹出一个空终端窗口
 # （2026-11-26 王愉超指出）。
 if [[ "${TERM_PROGRAM:-}" == "Apple_Terminal" ]] && pgrep -xq Terminal; then
 (sleep 6; osascript >/dev/null 2>&1 <<'APPLESCRIPT' || true
@@ -135,7 +135,7 @@ fail() {
 }
 
 if [[ ! -f "${REPO}/backend/local_main.py" ]]; then
-	fail "找不到 FluentFlow 代码目录（当前推测：${REPO}）。
+	fail "找不到 HourNote 代码目录（当前推测：${REPO}）。
 如果这个启动器被复制到了别处，请设置环境变量 FLUENTFLOW_REPO 指向代码目录，
 或使用 install-local-to-desktop.sh 生成桌面快捷方式。"
 fi
@@ -150,15 +150,15 @@ if [[ -n "$health" ]]; then
 		# 浏览器真正会加载的那个地址，而不是只探健康检查。
 		if curl -sf --max-time 5 "$APP_URL" 2>/dev/null | head -c 1 | grep -q .; then
 			if [[ "${FLUENTFLOW_OPEN_PAGE:-1}" == "0" ]]; then
-				echo "FluentFlow Local 已在运行。"
+				echo "HourNote 已在运行。"
 			else
-				echo "FluentFlow Local 已在运行，直接打开浏览器。"
+				echo "HourNote 已在运行，直接打开浏览器。"
 			fi
 			open_app
 			exit 0
 		fi
 		echo ""
-		echo "⚠ 端口 ${PORT} 上的 FluentFlow Local 还在应答健康检查，但已经打不开页面了。"
+		echo "⚠ 端口 ${PORT} 上的 HourNote 还在应答健康检查，但已经打不开页面了。"
 		echo "  这通常是跑了很久的旧进程。正在重启它…"
 		echo ""
 		stale_pids="$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)"
@@ -195,7 +195,7 @@ if [[ -n "$health" ]]; then
 		fi
 		echo "旧进程已停止，继续启动新的。"
 	else
-		fail "端口 ${PORT} 被其他程序占用（不是 FluentFlow Local）。
+		fail "端口 ${PORT} 被其他程序占用（不是 HourNote）。
 请先退出那个程序，或设置 FLUENTFLOW_LOCAL_PORT 换一个端口后重试。"
 	fi
 fi
@@ -208,7 +208,7 @@ cd ${REPO}
 bash launchers/macos/setup-local.sh"
 fi
 
-echo "== FluentFlow Local 启动前检查 =="
+echo "== HourNote 启动前检查 =="
 if ! "$VENV_PY" "${REPO}/scripts/check_local_readiness.py"; then
 	fail "环境未就绪，请按上面的提示处理后重新双击启动。"
 fi
@@ -243,9 +243,9 @@ cd "$REPO"
 ) &
 
 echo ""
-echo "FluentFlow Local 正在启动：${APP_URL}"
+echo "HourNote 正在启动：${APP_URL}"
 echo "日志文件：${LOG_FILE}"
-# 「关闭窗口即停止」只在有终端窗口时成立。桌面上的 FluentFlow Local.app 是用
+# 「关闭窗口即停止」只在有终端窗口时成立。桌面上的 HourNote.app 是用
 # nohup 拉起这个脚本的，没有窗口可关，照原样打印会给出一条做不到的指示。
 if [[ -t 1 ]]; then
 	echo "停止方式：在本窗口按 Ctrl+C，或直接关闭窗口。"

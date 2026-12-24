@@ -1,7 +1,7 @@
 """A series' correction document reaches the note writer.
 
 Requirement (owner, 2026-10-18): a folder of recordings of one series can hold
-``FluentFlow 校正文档.md`` (names and terms the transcript keeps getting
+``HourNote 校正文档.md`` (names and terms the transcript keeps getting
 wrong). When a recording is processed, the document is looked for from its
 folder upwards, and the model that writes the note gets it; without one,
 nothing changes. The search stops at the home folder.
@@ -34,6 +34,17 @@ def test_the_document_is_found_above_the_recording(tmp_path, monkeypatch):
     rules = correction_notes.rules_for(task, "写法规则")
 
     assert rules.startswith("写法规则") and "魏鑫" in rules and "校正文档" in rules
+
+
+def test_a_document_named_before_the_rename_is_still_read(tmp_path, monkeypatch):
+    """Owner, 2026-12-24: FluentFlow became HourNote; series folders already
+    hold ``FluentFlow 校正文档.md`` and must keep working unchanged."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    series = tmp_path / "会议记录"
+    series.mkdir()
+    (series / correction_notes.LEGACY_FILENAME).write_text(DOC, encoding="utf-8")
+
+    assert "魏鑫" in correction_notes.for_path(series / "周会.mp4")
 
 
 def test_documents_on_every_level_are_read_together_the_nearest_first(tmp_path, monkeypatch):

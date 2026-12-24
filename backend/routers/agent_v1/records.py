@@ -92,10 +92,10 @@ def _job_title(job: dict[str, Any]) -> str:
 
 @router.post("/tasks/{task_id}/delete")
 def delete_agent_task(request: Request, task_id: str, payload: Optional[dict[str, Any]] = Body(None)) -> dict[str, Any]:
-    """Delete one task and the files FluentFlow made for it, for good.
+    """Delete one task and the files HourNote made for it, for good.
 
     ``confirm: true`` is required: deleting takes the note, the transcript and
-    the output files away, and no answer from FluentFlow can bring them back.
+    the output files away, and no answer from HourNote can bring them back.
     The refusal without it names the task, so the caller can read the title to
     the user and call again without a second read.
     """
@@ -248,7 +248,7 @@ def read_agent_task_events(request: Request, task_id: str, offset: int = 0, limi
 
 @router.get("/tasks/{task_id}/note-progress")
 def read_agent_note_progress(request: Request, task_id: str, part: int = 1) -> dict[str, Any]:
-    """How far FluentFlow's own note writer has got: the stage, the chapters
+    """How far HourNote's own note writer has got: the stage, the chapters
     and which are written, how many characters so far, and the text written so
     far. ``progress`` is null when no writer is on this task now — the note is
     done, failed, or being written by the calling agent itself.

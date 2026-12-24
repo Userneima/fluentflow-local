@@ -4,7 +4,7 @@ Requirement (independent review of the 2026-11-25 fixes, to-do 「字幕任务�
 打断后续不上」): a task made from a subtitle file — one on this machine handed
 over by path (decision 1.16), or the captions a link came with — was carried on
 after a restart as if it were a recording. Cut off while it read the file, it
-failed saying the recording was gone; cut off while FluentFlow's model wrote
+failed saying the recording was gone; cut off while HourNote's model wrote
 its note, it was not known to work. Now, either way, it reads its subtitles
 again and ends with the transcript and the note, and when the subtitle file is
 gone the user is told it is the subtitle file that is missing.
@@ -285,7 +285,7 @@ def test_a_stopped_subtitle_task_carries_on_when_the_user_asks(task_id, tmp_path
 # ── the user's transcript edits survive carrying the note on ────────────────
 #
 # Requirement (review of 2026-11-25): when only the note failed (the model
-# failed) and the user then edited the transcript in FluentFlow, carrying the
+# failed) and the user then edited the transcript in HourNote, carrying the
 # task on writes the note from their edited transcript and keeps it; it does
 # not read the subtitles again, so neither the file's text nor a file changed
 # on disk since replaces what they edited. A recording carried on at its note

@@ -1,4 +1,4 @@
-"""Agent routes for FluentFlow's settings: the options a task uses when it
+"""Agent routes for HourNote's settings: the options a task uses when it
 names none, the model Keys, the note writing rules, and what this service is.
 
 The judgements live in ``backend/core/agent_settings.py``; these routes only

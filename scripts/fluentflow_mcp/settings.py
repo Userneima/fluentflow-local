@@ -1,4 +1,4 @@
-"""Tools for FluentFlow's settings an agent may read and change: the options a
+"""Tools for HourNote's settings an agent may read and change: the options a
 task uses when it names none, model Keys (never through the conversation), the
 note writing rules, and what this service is.
 """
@@ -13,7 +13,7 @@ _PROVIDERS = ["deepseek", "openai", "qwen", "kimi", "mimo", "anthropic"]
 
 
 @tool(
-    description=("Every setting FluentFlow holds that a task can use, and what this service is. "
+    description=("Every setting HourNote holds that a task can use, and what this service is. "
         "preferences: the saved value of each option, null when never saved. in_effect: what a task "
         "that names none really gets (cpu_usage, processing_preset, text_model with provider/model/"
         "saved_provider/saved_model) — the text model may have been filled in from the first provider "
@@ -76,13 +76,13 @@ def update_settings(changes: dict[str, Any], api_base: str | None = None,
 
 @tool(
     description=("Save a provider's model Key, or delete it. Never ask the user to paste the Key into "
-        "the conversation: it would stay in the transcript. The reliable way is a file FluentFlow owns: "
+        "the conversation: it would stay in the transcript. The reliable way is a file HourNote owns: "
         "have them save the Key in the file the answer names (get_settings' key_files, one per provider: "
         "<data folder>/keys/<provider>.key), then pass source=\"file:<that path>\". Any other file is "
         "refused, so no unrelated secret can be turned into a provider Key. An environment variable "
         "works only if it is this provider's own (DEEPSEEK_API_KEY and the like) and the service can "
-        "read it — one exported in their own terminal is not visible to FluentFlow; put it in the "
-        "repository's .env or the environment FluentFlow starts with, then source=\"env:NAME\". "
+        "read it — one exported in their own terminal is not visible to HourNote; put it in the "
+        "repository's .env or the environment HourNote starts with, then source=\"env:NAME\". "
         "Changing a variable .env already had takes a service restart; a new name added to .env is "
         "picked up now. source is required: an explicit \"\" deletes the saved Key (a "
         "variable or .env key that still holds one keeps working; from_environment says so), while "
@@ -179,10 +179,10 @@ def note_style(action: str = "read", text: str | None = None, name: str | None =
 
 
 @tool(
-    description=("What this FluentFlow is: version, port, install_folder, whether any task is being "
+    description=("What this HourNote is: version, port, install_folder, whether any task is being "
         "worked on right now (busy, and running: task_id, what it is doing, its step), and the speaker "
         "engine (speaker.available, backend, requested_backend, fallback_reason, dependency_installed, "
-        "models_local, model_dir). Use it when the user asks whether FluentFlow is running, whether it "
+        "models_local, model_dir). Use it when the user asks whether HourNote is running, whether it "
         "is busy, or why 说话人区分 is not available; use get_settings for what can be changed. A task "
         "waiting for the agent to judge its cut is not busy."),
     input_schema={"type": "object", "properties": {"api_base": {"type": "string"}}},

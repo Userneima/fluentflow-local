@@ -3,7 +3,7 @@ settings as the same file dragged in.
 
 Requirement (2026-10-08 review): the user picks a provider, model, prompt,
 note mode, visuals and "export to Feishu" once in settings. Whichever way the
-file reaches FluentFlow — uploaded, picked by path, or as part of a folder — the
+file reaches HourNote — uploaded, picked by path, or as part of a folder — the
 task must remember exactly those settings, because the pipeline, a retry and the
 auto export all read them back from the stored ``queue_options``. Before this,
 the by-path entries kept only a handful and silently dropped the rest.

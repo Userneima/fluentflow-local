@@ -203,7 +203,7 @@ def get_job_detail(request: Request, task_id: str) -> dict[str, Any]:
     result = job.get("result") if isinstance(job.get("result"), dict) else None
     if isinstance(result, dict):
         result = _with_cut_waiting(result)
-        # Why the player has nothing of FluentFlow's own to play, in the user's
+        # Why the player has nothing of HourNote's own to play, in the user's
         # words; only this read carries it, the list does not.
         problem = playback_audio_diagnosis(result)
         if problem:
@@ -218,7 +218,7 @@ def get_job_detail(request: Request, task_id: str) -> dict[str, Any]:
 
 @router.get("/jobs/{task_id}/note-progress")
 def get_note_progress(request: Request, task_id: str) -> dict[str, Any]:
-    """How far FluentFlow's own writer has got on the note, and the text written
+    """How far HourNote's own writer has got on the note, and the text written
     so far; both empty when no writer is on it. Polled by the editor every few
     seconds while the note is written, so it reads nothing it does not show."""
     job = get_job(task_id, client_id=local_client_scope(request))

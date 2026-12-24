@@ -1,8 +1,8 @@
-﻿# FluentFlow Local launcher (Windows).
+﻿# HourNote launcher (Windows).
 #
 # Double-click FluentFlowLocal.cmd. It checks the environment, starts the
 # service in the background (Start-FluentFlowService: closing this window does
-# not stop it), opens the page and exits. Stop it with 「停止 FluentFlow Local」
+# not stop it), opens the page and exits. Stop it with 「停止 HourNote」
 # on the Desktop (stop-local.ps1). It deliberately starts
 # backend.local_main:app, never the hosted application entry.
 $ErrorActionPreference = "Stop"
@@ -85,14 +85,14 @@ function Test-PortListening {
 }
 
 if (-not (Test-Path (Join-Path $Repo "backend\local_main.py"))) {
-    Fail "Cannot find the FluentFlow code directory (looked in: $Repo). Set FLUENTFLOW_REPO to the code directory, or run install-local-to-desktop.ps1 again."
+    Fail "Cannot find the HourNote code directory (looked in: $Repo). Set FLUENTFLOW_REPO to the code directory, or run install-local-to-desktop.ps1 again."
 }
 
-# The whole FluentFlow folder may have been moved to another drive: .env still
+# The whole HourNote folder may have been moved to another drive: .env still
 # names the old place, and the service would start on an empty data folder.
 # Point it here again (only when the old place is gone; see Repair-FluentFlowHome).
 $Repaired = @(Repair-FluentFlowHome $Repo)
-if ($Repaired.Count -gt 0) { Write-Host "The FluentFlow folder moved; .env now points at this folder again ($($Repaired -join ', '))." -ForegroundColor Yellow }
+if ($Repaired.Count -gt 0) { Write-Host "The HourNote folder moved; .env now points at this folder again ($($Repaired -join ', '))." -ForegroundColor Yellow }
 
 $health = Get-LocalHealth
 if ($health) {
@@ -100,12 +100,12 @@ if ($health) {
     # top level made a healthy running instance look like a foreign process.
     if ($health.runtime -and $health.runtime.execution -eq "local") {
         if (Test-AppPageServes) {
-            Write-Host "FluentFlow Local is already running."
+            Write-Host "HourNote is already running."
             Open-AppPage
             exit 0
         }
         Write-Host ""
-        Write-Host "! FluentFlow Local on port $Port still answers its health check but no longer serves the page." -ForegroundColor Yellow
+        Write-Host "! HourNote on port $Port still answers its health check but no longer serves the page." -ForegroundColor Yellow
         Write-Host "  This is usually a process that has been running too long. Restarting it." -ForegroundColor Yellow
         Write-Host ""
         $ownerIds = Get-PortOwnerIds
@@ -142,7 +142,7 @@ if ($health) {
     }
 }
 if (Test-PortListening) {
-    Fail "端口 $Port 被占用，占用的不是 FluentFlow Local。请先退出那个程序，或设置 FLUENTFLOW_LOCAL_PORT 换一个端口。"
+    Fail "端口 $Port 被占用，占用的不是 HourNote。请先退出那个程序，或设置 FLUENTFLOW_LOCAL_PORT 换一个端口。"
 }
 
 $PythonCandidates = @(
@@ -187,7 +187,7 @@ $env:Path = @(
     [Environment]::GetEnvironmentVariable("Path", "User")
 ) -join ";"
 
-Write-Host "== FluentFlow Local startup check =="
+Write-Host "== HourNote startup check =="
 # Python's UTF-8 mode, for everything started from here. Without it every text
 # read that names no encoding uses the code page, GBK on a Chinese Windows:
 # ffmpeg, ffprobe and yt-dlp write UTF-8, and a Chinese file name or video title
@@ -241,14 +241,14 @@ try {
 } catch {
     Fail "$_"
 }
-Write-Host "FluentFlow Local 正在后台启动（进程 $ServicePid）…"
+Write-Host "HourNote 正在后台启动（进程 $ServicePid）…"
 for ($attempt = 0; $attempt -lt 90 -and -not (Test-FluentFlowHealthy $Port); $attempt++) { Start-Sleep -Seconds 1 }
 if (-not (Test-FluentFlowHealthy $Port)) {
     Fail "服务没有在 90 秒内启动。日志：$LogFile"
 }
 Open-AppPage
 Write-Host ""
-Write-Host "FluentFlow Local 在后台运行：$AppUrl"
-Write-Host "关掉这个窗口不影响它。要停止，双击桌面上的「停止 FluentFlow Local」。"
+Write-Host "HourNote 在后台运行：$AppUrl"
+Write-Host "关掉这个窗口不影响它。要停止，双击桌面上的「停止 HourNote」。"
 Write-Host "日志文件：$LogFile"
 exit 0

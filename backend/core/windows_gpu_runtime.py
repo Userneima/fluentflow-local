@@ -1,7 +1,7 @@
 """Project-managed NVIDIA runtime discovery for Windows local transcription.
 
 The CTranslate2 Windows wheel loads CUDA libraries dynamically.  Installing
-the matching NVIDIA Python packages keeps those DLLs inside FluentFlow's
+the matching NVIDIA Python packages keeps those DLLs inside HourNote's
 virtual environment, but Windows does not search package ``bin`` directories
 by default.  This module makes that relationship explicit before
 ``faster_whisper`` imports CTranslate2.

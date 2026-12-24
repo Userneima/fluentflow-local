@@ -730,7 +730,7 @@ class RevertError(ValueError):
     pass
 
 
-# What FluentFlow itself wrote into a task's transcript, one fingerprint per
+# What HourNote itself wrote into a task's transcript, one fingerprint per
 # sentence: the pipeline records every sentence it produced, each correction
 # and undo the sentences it changed. A sentence whose text is not among them
 # was written by someone else (the user, in the editor).
@@ -743,7 +743,7 @@ def fingerprint(text: str) -> str:
 
 
 def written_by_fluentflow(result: dict[str, Any]) -> Callable[[str], bool]:
-    """Whether a sentence reads as FluentFlow left it: a text it fingerprinted,
+    """Whether a sentence reads as HourNote left it: a text it fingerprinted,
     or one a correction left behind (``sentence_after``), which also covers
     tasks from before the fingerprints."""
     marks = set(result.get(FINGERPRINTS) or [])
@@ -760,7 +760,7 @@ def _find(
 ) -> int | None:
     """The sentence a correction was made in: the one that still reads as it
     was left, else the nearest in time that still has the new text and that
-    ``trusted`` says FluentFlow wrote (another correction changed it since).
+    ``trusted`` says HourNote wrote (another correction changed it since).
     A sentence the user edited that still holds the new text is not it: the
     undo would change their words (review, 2026-10-25).
     ``clock`` names the record's time on the clock these segments use."""
@@ -788,7 +788,7 @@ def bilingual_line(
     sentence from ``start`` to ``end`` and that holds ``word`` exactly once.
     A translation joins several sentences into one line, so a sentence's own
     text is not found there; the change and its undo go into this line.
-    Lines a translation made are FluentFlow's: the editor puts the plain
+    Lines a translation made are HourNote's: the editor puts the plain
     sentences back when it saves."""
     first, last = _seconds(start), _seconds(end)
     if first is None or last is None or not word:

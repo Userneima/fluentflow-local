@@ -5,7 +5,7 @@ Requirement (owner, 2026-11-25; found 2026-10-29 sorting 「1.短视频」): an
 gets what a recording by path gets — a task the agent writes the note for, an
 output folder beside the file with its marker, the md and PDF there, an edit of
 the md in Obsidian taken back in — and the file itself is left alone. Before
-this it could only go in as transcript text, and its note stayed in FluentFlow.
+this it could only go in as transcript text, and its note stayed in HourNote.
 """
 
 from __future__ import annotations
@@ -205,7 +205,7 @@ def test_a_subtitle_file_over_the_limit_is_refused_before_a_task_exists(client, 
 
 
 def test_a_cancelled_task_stays_cancelled_when_the_model_answers_later(client, tmp_path, monkeypatch):
-    """Cancelled (and maybe deleted) while FluentFlow's model writes the note:
+    """Cancelled (and maybe deleted) while HourNote's model writes the note:
     the answer coming back afterwards must not complete the task again."""
     import threading
 

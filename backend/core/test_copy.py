@@ -172,7 +172,7 @@ def paths_outside() -> list[str]:
 # the copy (``PAGE_POLICY``), so even a page that never ran this script
 # sends nothing elsewhere.
 _SEND_BACK_HERE = (
-    "\n// FluentFlow test copy: this page's requests go back to the service that served it.\n"
+    "\n// HourNote test copy: this page's requests go back to the service that served it.\n"
     "window.FLUENTFLOW_CONFIG = Object.assign({}, built.FLUENTFLOW_CONFIG, {apiBase: window.location.origin});\n"
     "})();\n"
 )

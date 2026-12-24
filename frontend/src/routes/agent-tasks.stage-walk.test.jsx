@@ -275,7 +275,7 @@ const WALK = [
     },
     {
         // The transcript is stored (the service says completed) and the note
-        // is being written by FluentFlow's own writer, which reports how far.
+        // is being written by HourNote's own writer, which reports how far.
         name: 'note, with the writer reporting',
         row: linkRow({
             stage: 'note',

@@ -66,7 +66,7 @@ def test_starting_twice_stamps_a_line_once(uvicorn_logging):
 
 
 def test_the_services_own_warnings_carry_the_time(uvicorn_logging, capsys):
-    """Warnings from FluentFlow's own code reach the log through Python's last-resort handler."""
+    """Warnings from HourNote's own code reach the log through Python's last-resort handler."""
     service_log.stamp_times()
 
     # pytest gives the root logger a handler of its own, so the record is

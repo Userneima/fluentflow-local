@@ -20,7 +20,7 @@ from scripts.check_mcp_server import McpStdioClient
 SAFE_VIDEO_URL = "https://youtu.be/fluentflow-eval-offline"
 SAFE_UNAVAILABLE_VIDEO_URL = "https://youtu.be/fluentflow-eval-unavailable"
 SAFE_TRANSCRIPT = (
-    "FluentFlow Agent MCP backend eval transcript. "
+    "HourNote Agent MCP backend eval transcript. "
     "This synthetic text is short and contains no user content."
 )
 
@@ -318,7 +318,7 @@ def _summarize_export(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run FluentFlow Agent/MCP eval cases and print JSON metrics.")
+    parser = argparse.ArgumentParser(description="Run HourNote Agent/MCP eval cases and print JSON metrics.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mock", action="store_true", help="Run deterministic offline/mock eval cases. This is the default.")
     mode.add_argument("--backend-e2e", action="store_true", help="Run backend MCP eval cases against a running local/backend service.")

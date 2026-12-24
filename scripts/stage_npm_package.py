@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage a release as the npm package `fluentflow-local`, for installs from China.
 
-npm is not how FluentFlow runs; it is a second host for the release. npmjs
+npm is not how HourNote runs; it is a second host for the release. npmjs
 publishes it, npmmirror (Alibaba) copies it within minutes, and from there the
 one-command install and its code download work where GitHub crawls:
 
@@ -79,7 +79,7 @@ def stage(tag: str, out: Path, frontend: Path | None = None) -> Path:
         shutil.copy2(ROOT / script, out / script)
     (out / "README.md").write_text(
         "# fluentflow-local\n\n"
-        "The release of [FluentFlow Local](https://github.com/Userneima/fluentflow-local), "
+        "The release of [HourNote](https://github.com/Userneima/fluentflow-local), "
         "kept on npm so it can be installed from npmmirror in China. "
         "It is not a Node.js library; install it with `install.ps1` / `install.sh`.\n",
         encoding="utf-8",
@@ -89,7 +89,7 @@ def stage(tag: str, out: Path, frontend: Path | None = None) -> Path:
             {
                 "name": PACKAGE_NAME,
                 "version": version,
-                "description": "FluentFlow Local release (installer and source), mirrored for installs in China",
+                "description": "HourNote release (installer and source), mirrored for installs in China",
                 "license": "AGPL-3.0-only",
                 "homepage": "https://github.com/Userneima/fluentflow-local",
                 "repository": {"type": "git", "url": "git+https://github.com/Userneima/fluentflow-local.git"},

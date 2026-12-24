@@ -9,7 +9,7 @@ so; a judge without that record (another model, a weaker one, one that does
 not say which model it is) is always asked.
 
 So the record is kept per judge (``judged_by``, the exact name: an agent's
-Claude Opus and FluentFlow's own Claude subscription are two judges):
+Claude Opus and HourNote's own Claude subscription are two judges):
 - a judge qualifies once the user answered its places in at least
   ``RELEASE_TASKS`` tasks, at least ``RELEASE_ANSWERS`` places, and none of
   the latest ``RELEASE_ANSWERS`` answers turned a decision around;
@@ -23,7 +23,7 @@ Claude Opus and FluentFlow's own Claude subscription are two judges):
   set; an agent that names its session, not its model) is never offered.
 
 2026-12-01 the owner stopped asking altogether: on this machine the badges sat
-on 17 old records whose judges could never qualify (FluentFlow's Claude from
+on 17 old records whose judges could never qualify (HourNote's Claude from
 before it named its model, an agent model seen once), and he answers 105 of 105
 places with 没有改过. So there is a second, machine-wide choice under the same
 key: ``ALL_KEY`` closes every judge's reminders, including the ones that can
@@ -49,7 +49,7 @@ from backend.core import job_store, local_config
 RELEASE_TASKS = 5
 RELEASE_ANSWERS = 30
 
-# Names that say which model judged. FluentFlow's own Claude channels add the
+# Names that say which model judged. HourNote's own Claude channels add the
 # model after the channel (``claude_code_subscription:opus``; before
 # 2026-11-19 they named only the channel, and those records count for no
 # judge); an agent and the vision model name it themselves.

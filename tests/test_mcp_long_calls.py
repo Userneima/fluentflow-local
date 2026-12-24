@@ -2,7 +2,7 @@
 
 Requirement (2026-10-27 measurement, decision 5.40; done 2026-11-05): Codex
 stops waiting on one tool call after 300 seconds unless its config is raised,
-while writing a review note takes up to 45 minutes and FluentFlow goes on
+while writing a review note takes up to 45 minutes and HourNote goes on
 working. Most of the product's users drive it from Codex. So:
 
 - a slow call answers "still working" before that, not an error;
@@ -25,7 +25,7 @@ from scripts.fluentflow_mcp import core
 
 @pytest.fixture
 def backend(monkeypatch):
-    """A stand-in FluentFlow that counts how often it is asked and finishes
+    """A stand-in HourNote that counts how often it is asked and finishes
     when the test lets it."""
     calls: list[tuple[str, dict]] = []
     release = threading.Event()

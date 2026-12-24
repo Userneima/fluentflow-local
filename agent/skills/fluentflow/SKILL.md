@@ -1,17 +1,17 @@
 ---
 name: fluentflow
-description: Transcribe a video, recording or link and write a study note with the local FluentFlow app. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings to transcribe or note; when a FluentFlow note is wrong, too long or badly written; when they ask what FluentFlow did; or say 「带我用一次 FluentFlow」. Not for editing video or notes on articles.
+description: Transcribe a video, recording or link and write a study note with the local HourNote app. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings to transcribe or note; when a HourNote note is wrong, too long or badly written; when they ask what HourNote did; or say 「带我用一次 HourNote」. Not for editing video or notes on articles.
 ---
 
-# FluentFlow
+# HourNote
 
-FluentFlow runs on the user's machine and does the heavy work: download, transcribe, cut silent gaps, pick frames. You write the note yourself from what it hands you, so the user needs no model key. All of it goes through the `fluentflow-local` MCP tools; do not reimplement any step in the conversation.
+HourNote runs on the user's machine and does the heavy work: download, transcribe, cut silent gaps, pick frames. You write the note yourself from what it hands you, so the user needs no model key. All of it goes through the `fluentflow-local` MCP tools; do not reimplement any step in the conversation.
 
 ## 第一次使用 (first use)
 
-At the start of a conversation in which the user hands you FluentFlow work, `get_status`
+At the start of a conversation in which the user hands you HourNote work, `get_status`
 tells you whether to guide them: `first_use.should_onboard=true` (nothing done on this
-machine yet), or the user says 「带我用一次 FluentFlow」. Then read `first-use.md` beside
+machine yet), or the user says 「带我用一次 HourNote」. Then read `first-use.md` beside
 this file and follow it: the six options, the material, one expectation line, a delivery
 tied to what they chose, one thing to try by voice. `first_use.need` and `material` hold
 previously recorded answers. Also use any replies in this conversation that have
@@ -23,7 +23,7 @@ whose `should_onboard` is false unless they ask. `record_first_use` keeps the pr
 
 When the user works through you, YOU are the default for work that needs understanding
 or judgement: deciding cuts, explaining decisions, writing and checking notes, aligning
-sections and interpreting feedback. FluentFlow downloads, transcribes locally, extracts
+sections and interpreting feedback. HourNote downloads, transcribes locally, extracts
 frames, renders and saves. A configured key or installed Claude never takes precedence
 over you. Do not first wait for another model to fail.
 
@@ -62,16 +62,16 @@ a duplicate recording. `model_check=true` delegates a note's coverage check only
 Do not change saved configuration to arrange a fallback.
 
 Correcting the source transcript (from on-screen subtitles and from the word list) and
-translating an English recording's subtitles are yours too on agent submissions: FluentFlow
+translating an English recording's subtitles are yours too on agent submissions: HourNote
 marks them `agent_required`, calls no model for them, and `wait_task` says so once the task
 is done (see `references/transcript.md`). Do not claim they ran before you saved
 them, and do not start a background model to fill them in.
 
 Questions the user asks on the editor page while watching (边看边问) wait for you when no model on the machine answers them: when the user says they asked something there, or hands you the page's sentence, call `answer_recording_questions`, answer each as its `rules` say, from its `around` and `passage` (read more with `read_transcript` when needed; for a question marked `long_recording`, start from its `matches` and read only the pages you need), and save each answer with the same tool. Do not tell them to enter a key for it.
 
-When the user asks how FluentFlow is set up (who writes the notes, who decides the cuts, whether something needs fixing), call `get_status`: it returns, step by step, how a task you submit will be handled and anything the user has to fix first, the same list the Settings page shows. Relay it in a sentence or two.
+When the user asks how HourNote is set up (who writes the notes, who decides the cuts, whether something needs fixing), call `get_status`: it returns, step by step, how a task you submit will be handled and anything the user has to fix first, the same list the Settings page shows. Relay it in a sentence or two.
 
-If the tools fail because nothing answers at `127.0.0.1:8000`, ask the user to open "FluentFlow Local" from the Desktop (or start it yourself the same way), then retry.
+If the tools fail because nothing answers at `127.0.0.1:8000`, ask the user to open "HourNote" from the Desktop (or start it yourself the same way), then retry.
 
 For a short recording (`minutes` 15 or less) the whole transcript is a few thousand characters: do its corrections, note and section alignment yourself in this conversation, without subagents, each material fetched once. For anything longer: your own conversation submits, waits and delivers. Everything that reads the recording (judging the cut, writing the note, carrying on a note left half written, the read-through, aligning sections) goes to a new subagent with a fresh context when your host has them: give it the `task_id` and the step. A fresh context means none of this conversation: on Codex spawn it with `fork_turns="none"` (its default copies your whole conversation into every subagent; 2026-11-05 that was about 4.5 million extra input tokens for one lesson). Material tools come in parts: fetch one part per call, never several in one script, so each answer stays within what your host shows. Material read into your conversation is resent on every later turn, which makes each step take minutes and uses up the allowance (2026-10-27: a 3-hour recording's cut material, then the rest of its note written in the main conversation, took close to two hours after a resume).
 
@@ -96,10 +96,10 @@ Before submitting, retrying or saving, check effective Feishu export settings an
 Each of these acts only when the user asks: `cut_reminders` (which places the
 cut report is still asking about, and closing that judge's reminders for good),
 `hand_cut_to_fluentflow` (stop waiting for this conversation's cut judgement and
-let FluentFlow decide), `check_video_cookies` (whether a browser's cookies can
+let HourNote decide), `check_video_cookies` (whether a browser's cookies can
 download a link), `list_link_jobs` (links submitted from the page or by an agent, newest first),
 `check_release` (whether a newer version is out, with the update command for this folder and port), and
-`stop_service` (only with nothing running; after it, call no FluentFlow tool —
+`stop_service` (only with nothing running; after it, call no HourNote tool —
 that starts the service again).
 
 For a YouTube bot check, let the user verify in the browser chosen for downloads,

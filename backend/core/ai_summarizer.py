@@ -29,7 +29,7 @@ from backend.core.ai_config import (
     HIGH_FIDELITY_NOTICE_CHARS,
 )
 
-# Full system prompt: FluentFlow 知识架构师（飞书云文档 Markdown）
+# Full system prompt: HourNote 知识架构师（飞书云文档 Markdown）
 from backend.core.ai_prompts import (
     _NOTE_OUTPUT_GUARDRAILS,
     _NOTE_SPEAKER_ATTRIBUTION,

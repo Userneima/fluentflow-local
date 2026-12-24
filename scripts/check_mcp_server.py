@@ -124,7 +124,7 @@ def run_check(*, api_base: str, client_id: str, access_token: str | None, backen
                 "submit_transcript",
                 {
                     "title": "MCP smoke transcript",
-                    "transcript_text": "FluentFlow MCP smoke test transcript. This task intentionally skips summary.",
+                    "transcript_text": "HourNote MCP smoke test transcript. This task intentionally skips summary.",
                     "skip_summary": True,
                     "api_base": api_base,
                     "client_id": client_id,
@@ -161,7 +161,7 @@ def run_check(*, api_base: str, client_id: str, access_token: str | None, backen
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Check FluentFlow MCP stdio server and optional backend task flow.")
+    parser = argparse.ArgumentParser(description="Check HourNote MCP stdio server and optional backend task flow.")
     parser.add_argument("--api-base", default=os.environ.get("FLUENTFLOW_API_BASE", "http://127.0.0.1:8000"))
     parser.add_argument("--client-id", default=os.environ.get("FLUENTFLOW_CLIENT_ID", "local-client"))
     parser.add_argument(

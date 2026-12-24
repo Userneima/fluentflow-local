@@ -84,7 +84,7 @@ def synthesize(title: str, sources: list, previous: str, folder: Path, ask, prog
     figures = {k: v for src in sources for k, v in src["figures"].items()}
     notes = {i: {"title": s["title"], "note": s["note"]} for i, s in enumerate(sources, 1)}
     rules = note_skills.load_note_skill().rules
-    style = """沿用所给 FluentFlow 写作规则中有关事实与表达的要求。此处是跨视频总笔记，不按原视频顺序拼接。
+    style = """沿用所给 HourNote 写作规则中有关事实与表达的要求。此处是跨视频总笔记，不按原视频顺序拼接。
 忠于素材正文的原话与限定词，标题仅作背景。清单和计划只用于组织，正文不讨论清单措辞。短素材简写，不扩写推论。
 只写读者实际需要的内容。禁止分析编号、来源间关系、未提及的场景或潜在冲突。每处事实优先用 original 原句，避免近义改写加重语气。
 以 Markdown 交稿，二级标题分节，不写文档标题和来源附录。导读仅用一句概括主题，不提前重复细节。仅在原文提供时讲清概念、原因、步骤和案例，

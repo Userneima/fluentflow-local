@@ -9,7 +9,7 @@ From the requirement:
 - It goes beside the original as <name>_压缩.mp4 and never overwrites a file.
 - Above 30fps the copy is 30fps, one keyframe every five seconds.
 - It happens for a file in the user's own folder whose cut was declined, not for
-  an upload in FluentFlow's store and not for a file that is already a cut.
+  an upload in HourNote's store and not for a file that is already a cut.
 - A later pass over the folder does not take the copy for a new recording.
 """
 
@@ -122,7 +122,7 @@ def _declined(path, **extra):
 
 @pytest.mark.parametrize("managed, already_cut, expected", [
     (False, False, True),   # the user's own file, cut declined: copy
-    (True, False, False),   # an upload in FluentFlow's store: no copy
+    (True, False, False),   # an upload in HourNote's store: no copy
     (False, True, False),   # a file that is already a cut: no copy
 ])
 def test_the_copy_is_made_for_a_declined_cut_in_the_users_folder(monkeypatch, source, managed, already_cut, expected):

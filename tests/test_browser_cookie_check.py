@@ -1,9 +1,9 @@
 """The settings page's 「检测登录态」 says what is actually wrong.
 
 Requirements (owner, 2026-10-14):
-1. When macOS refuses to let FluentFlow read the browser's data, the message
+1. When macOS refuses to let HourNote read the browser's data, the message
    says so and names the fix: Full Disk Access for the program that starts
-   FluentFlow, then restart FluentFlow. It does not send the user to check the
+   HourNote, then restart HourNote. It does not send the user to check the
    browser is installed.
 2. When the browser has no data folder at all, the message says it was not
    found on this computer.
@@ -44,7 +44,7 @@ def test_refused_by_macos_names_the_permission_and_restart(monkeypatch, tmp_path
     assert result["code"] == "permission_denied"
     assert "完全磁盘访问权限" in result["message"]
     assert "终端" in result["message"]
-    assert "退出 FluentFlow 再打开" in result["message"]
+    assert "退出 HourNote 再打开" in result["message"]
     assert "安装" not in result["message"]
 
 

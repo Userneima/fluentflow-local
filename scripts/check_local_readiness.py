@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the FluentFlow Local readiness report.
+"""Print the HourNote readiness report.
 
 Exit code 0 when every required check passes (warnings allowed), 1 otherwise.
 The launcher runs this before booting the local backend so users see readable

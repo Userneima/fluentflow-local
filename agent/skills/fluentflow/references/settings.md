@@ -20,7 +20,7 @@ provider (its `key_files`, under the data folder's `keys/`) and call
 `set_model_key` with `source="file:<that path>"`; any other file is refused, so
 no unrelated local secret can be turned into a provider Key. `source="env:NAME"`
 works only for that provider's own variable (`DEEPSEEK_API_KEY` and the like)
-in the repository `.env` or in the environment FluentFlow starts with; changing
+in the repository `.env` or in the environment HourNote starts with; changing
 a value `.env` already had takes a service restart, while a new name added to
 `.env` is picked up now. `source` is required: an explicit `""` deletes the
 saved Key, while leaving it out is refused. The request takes only `provider`
@@ -42,7 +42,7 @@ Move the data or the speech-model folder with `get_environment`, then
 back). Choose dedicated subfolders, never a volume root, user home or shared
 system directory. A null revert argument means the old location cannot be
 selected again. Say what moves and that it waits for a restart, then ask the user to
-restart FluentFlow: a running service keeps the folders it started with whatever
+restart HourNote: a running service keeps the folders it started with whatever
 `.env` says now, and this conversation cannot restart it. The port is read only:
 changing it means running the installer again (it re-registers the tools), not
 editing `.env`.

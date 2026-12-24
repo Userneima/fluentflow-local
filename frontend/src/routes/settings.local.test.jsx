@@ -700,7 +700,7 @@ describe('local settings page', () => {
         render(<Settings/>);
         await waitFor(() => expect(noteStyle.read).toHaveBeenCalledTimes(1));
         open('notes');
-        await screen.findByText('FluentFlow 默认写法');
+        await screen.findByText('HourNote 默认写法');
         open('notes');
         open('notes');
         expect(noteStyle.read).toHaveBeenCalledTimes(1);

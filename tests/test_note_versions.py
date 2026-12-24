@@ -1,7 +1,7 @@
 """Before either side of a note is overwritten, the version replaced is kept.
 
 Requirements (owner, 2026-10-21, ahead of keeping notes in Feishu as well):
-1. When FluentFlow writes a changed note over the md in the folder, the md as
+1. When HourNote writes a changed note over the md in the folder, the md as
    it was is kept and can be found again.
 2. When an edit in Obsidian replaces the task's note, the task's note as it was
    is kept; two edits in a row leave both earlier versions findable, not only

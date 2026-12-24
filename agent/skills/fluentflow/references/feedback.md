@@ -4,7 +4,7 @@ Work in the user's current agent (Codex, Claude Code or another host); no
 Claude installation or model call is needed just to read or save preferences.
 Do not monitor all their notes in the background. Look at the feedback and
 edits they brought into this conversation, and at the studied records
-FluentFlow kept when they clicked 学完了; fetch a relevant note or a kept
+HourNote kept when they clicked 学完了; fetch a relevant note or a kept
 version only when it helps understand that change.
 
 0. **Record what they say about a note when they say it.** Every error or

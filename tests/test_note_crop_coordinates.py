@@ -8,7 +8,7 @@ replace_note_text cut nothing new):
 1. The note material says a crop's four numbers are fractions of that one
    screenshot, and gives each screenshot's width and height in pixels, so an
    agent that measured a region in pixels on the screenshot turns it into the
-   box FluentFlow cuts, and the cut shows that region.
+   box HourNote cuts, and the cut shows that region.
 2. Changing a screenshot's box with replace_note_text cuts the picture again at
    the new box; the note shows the new region.
 3. A screenshot replaced under the same name, even with the same size and

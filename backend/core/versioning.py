@@ -81,7 +81,7 @@ def get_version_info() -> dict[str, Any]:
         or datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
     return {
-        "app": "FluentFlow",
+        "app": "HourNote",
         "version": get_app_version(),
         "commit": commit,
         "short_commit": commit[:7] if commit else None,

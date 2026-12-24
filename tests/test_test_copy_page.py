@@ -181,4 +181,4 @@ def test_the_owners_service_ignores_another_build(monkeypatch, own_build):
 
     page = client.get("/")
     assert "the build under test" not in page.text and "content-security-policy" not in page.headers
-    assert "FluentFlow test copy" not in client.get("/assets/config.js").text
+    assert "HourNote test copy" not in client.get("/assets/config.js").text

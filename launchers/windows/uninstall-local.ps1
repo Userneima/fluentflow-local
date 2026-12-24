@@ -1,4 +1,4 @@
-﻿# Uninstall FluentFlow Local from this Windows machine.
+﻿# Uninstall HourNote from this Windows machine.
 #
 # Three layers, because "uninstall" means three very different things here:
 #   Program (always): the code folder (when it was installed from a release
@@ -52,7 +52,7 @@ $Repo = (Resolve-Path (Split-Path -Parent (Split-Path -Parent $ScriptDir))).Path
 $Port = Get-FluentFlowPort $Repo
 
 if (-not (Test-Path (Join-Path $Repo "backend\local_main.py"))) {
-    throw "在 ${Repo} 下找不到 backend\local_main.py，这不像 FluentFlow Local 代码目录。"
+    throw "在 ${Repo} 下找不到 backend\local_main.py，这不像 HourNote 代码目录。"
 }
 
 function Get-FolderSize([string]$Path) {
@@ -86,7 +86,7 @@ try {
 # reading a top-level "execution" never matched, so a running service went
 # unnoticed and its environment was deleted under it.
 if ($Health -and ($Health.edition -eq "local" -or $Health.runtime.execution -eq "local")) {
-    Write-Host "FluentFlow Local 正在端口 ${Port} 上运行。"
+    Write-Host "HourNote 正在端口 ${Port} 上运行。"
     $Busy = Get-FluentFlowBusyCount $Port
     if ($Busy -gt 0) { Write-Host "注意：后台还有 ${Busy} 个任务在进行中，停止会让它们中断。" }
     elseif ($Busy -lt 0) { Write-Host "注意：问不到后台有没有任务在进行，停止可能让它们中断。" }
@@ -140,8 +140,8 @@ function Get-SurePath($Place) { if ($Place -and $Place.Sure) { return $Place.Pat
 # Inside the code folder, or cannot be told.
 function Test-InRepo($Place) { return $Place -and ((-not $Place.Sure) -or (Test-FluentFlowInside $Place.Path $Repo)) }
 
-# A one-folder install: everything below this folder is FluentFlow's. The folder
-# the installer marked is taken as the one this code belongs to, so a FluentFlow
+# A one-folder install: everything below this folder is HourNote's. The folder
+# the installer marked is taken as the one this code belongs to, so a HourNote
 # folder moved to another drive (whose .env still names the old place) is still
 # emptied by -All.
 $HomeDir = Get-FluentFlowHomeRoot $Repo
@@ -151,7 +151,7 @@ function Test-InHome([string]$Path) {
     return (Test-FluentFlowInside $Path $HomeDir) -and -not (Test-FluentFlowInside $HomeDir $Path)
 }
 # Only a folder the installer made (it leaves .fluentflow-home in it) is
-# FluentFlow's to empty; a folder the user already had keeps what was there.
+# HourNote's to empty; a folder the user already had keeps what was there.
 if ($HomeDir -and (-not (Test-InHome $Repo) -or -not (Test-Path (Join-Path $HomeDir ".fluentflow-home")))) { $HomeDir = $null }
 $ModelPlace = Get-Place "HF_HOME"
 $LinkPlace = Get-Place "FLUENTFLOW_LINK_OUTPUT_DIR"
@@ -220,12 +220,14 @@ if ($IsGitCheckout -or $KeepsUserFiles) {
         if (Test-FluentFlowUpdateCopy $Side) { Add-Target $Side "更新时留下的另一份程序" }
     }
 }
-Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd") "桌面启动器"
-Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "停止 FluentFlow Local.cmd") "桌面上的停止图标"
+Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "HourNote.cmd") "桌面启动器"
+Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "停止 HourNote.cmd") "桌面上的停止图标"
+Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "FluentFlow Local.cmd") "桌面启动器（改名前）"
+Add-Target (Join-Path ([Environment]::GetFolderPath("Desktop")) "停止 FluentFlow Local.cmd") "桌面上的停止图标（改名前）"
 Add-Target (Join-Path $env:LOCALAPPDATA "FluentFlow\Logs") "日志"
-# Whether an entry of the data folder is FluentFlow's
+# Whether an entry of the data folder is HourNote's
 # (launchers/data-folder-contents.txt): its name is on the list, and for a
-# common name (bin, models, logs...) everything inside it is what FluentFlow
+# common name (bin, models, logs...) everything inside it is what HourNote
 # puts there. The data folder may be one the user keeps their own bin or
 # models in, which a name alone cannot tell apart.
 $Registry = Join-Path $Repo "launchers\data-folder-contents.txt"
@@ -265,7 +267,7 @@ foreach ($ToolDir in @((Join-Path $env:USERPROFILE ".claude"), (Get-FluentFlowCo
 }
 foreach ($Dir in $ModelDirs) { Add-Target $Dir "转录模型" }
 # The data folder may be one the user keeps their own files in too: it goes
-# whole only when everything in it is something FluentFlow makes
+# whole only when everything in it is something HourNote makes
 # (launchers/data-folder-contents.txt); otherwise only those go, and the rest
 # is named and left.
 if ($Data -and -not $DataSure) {
@@ -279,7 +281,7 @@ if ($Data -and -not $DataSure) {
         Add-Target $DataRoot "任务历史、转录稿、笔记、媒体文件" $true
     } else {
         foreach ($Entry in $Recognised) {
-            if (@($Targets | Where-Object { $_.Path -eq $Entry.FullName }).Count -eq 0) { Add-Target $Entry.FullName "FluentFlow 的数据：$($Entry.Name)" $true }
+            if (@($Targets | Where-Object { $_.Path -eq $Entry.FullName }).Count -eq 0) { Add-Target $Entry.FullName "HourNote 的数据：$($Entry.Name)" $true }
         }
     }
 }
@@ -330,10 +332,10 @@ if ((Test-Path -LiteralPath $OpenCodePython) -and (Test-Path -LiteralPath $OpenC
 }
 
 if ($Targets.Count -eq 0 -and $McpRemovals.Count -eq 0) {
-    # Nothing of FluentFlow's is left, but the data folder may still hold files it
+    # Nothing of HourNote's is left, but the data folder may still hold files it
     # does not recognise: name them too, so "nothing to delete" does not hide them.
     if ($DataLeft.Count -gt 0) {
-        Write-Host "`n数据目录 ${DataRoot} 里还有 FluentFlow 认不出的东西，不删，文件夹也留着："
+        Write-Host "`n数据目录 ${DataRoot} 里还有 HourNote 认不出的东西，不删，文件夹也留着："
         foreach ($Entry in $DataLeft) { Write-Host "  $($Entry.Name)" }
         Write-Host "  它们可能是你自己的文件，确认不要了再自己删。"
     }
@@ -350,7 +352,7 @@ foreach ($Target in $Targets) {
 }
 foreach ($Tool in $McpRemovals) { Write-Host "  注销 $Tool 里的 fluentflow-local 工具" }
 if ($DataLeft.Count -gt 0) {
-    Write-Host "`n数据目录 ${DataRoot} 里还有 FluentFlow 认不出的东西，不删，文件夹也留着："
+    Write-Host "`n数据目录 ${DataRoot} 里还有 HourNote 认不出的东西，不删，文件夹也留着："
     foreach ($Entry in $DataLeft) { Write-Host "  $($Entry.Name)" }
     Write-Host "  它们可能是你自己的文件，确认不要了再自己删。"
 }
@@ -434,7 +436,7 @@ if ($HomeDir -and (Test-Path -LiteralPath $HomeDir)) {
     }
 }
 if ($DataLeft.Count -gt 0) {
-    Write-Host "  数据目录 ${DataRoot}：FluentFlow 自己的部分删了，认不出的这些留着，确认不要了再自己删："
+    Write-Host "  数据目录 ${DataRoot}：HourNote 自己的部分删了，认不出的这些留着，确认不要了再自己删："
     foreach ($Entry in $DataLeft) { Write-Host "    $($Entry.Name)" }
 }
 # A zip install's code folder, and this script with it, is gone by now, so

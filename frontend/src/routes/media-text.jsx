@@ -828,8 +828,8 @@ const MediaText = () => {
                         {setupBlocked && (
                             <p className="mt-2 font-semibold">
                                 {lang === 'zh'
-                                    ? '装好后重新打开 FluentFlow。字幕文件不受影响，可以照常转成笔记。'
-                                    : 'Open FluentFlow again once it is installed. Subtitle files are not affected.'}
+                                    ? '装好后重新打开 HourNote。字幕文件不受影响，可以照常转成笔记。'
+                                    : 'Open HourNote again once it is installed. Subtitle files are not affected.'}
                             </p>
                         )}
                         {speechModelError && <p className="mt-2 font-semibold">{speechModelError}</p>}

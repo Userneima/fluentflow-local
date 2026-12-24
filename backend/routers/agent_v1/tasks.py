@@ -130,7 +130,7 @@ async def create_agent_task(
 
     if local_path and input_type in {"", "local_path", "local_file", "local_media"}:
         # A recording that stays where it is. This exists because every other entry
-        # required the file to come to FluentFlow — as an upload, a link, or a
+        # required the file to come to HourNote — as an upload, a link, or a
         # transcript — and a folder of recordings on this machine matched none of
         # them, so the work got done by scripts that bypassed the product entirely.
         #
@@ -455,7 +455,7 @@ async def wait_agent_task(
     while True:
         job = await asyncio.to_thread(_job_for_request, request, task_id)
         if agent_cut.is_waiting(job.get("result")):
-            # FluentFlow is waiting for the caller: waiting on it back would
+            # HourNote is waiting for the caller: waiting on it back would
             # hold both until the time limit gives the judgement away.
             return {
                 "ok": True,

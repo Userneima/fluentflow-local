@@ -10,7 +10,7 @@ reviews of batch 5, 2026-11-26).
   (install.ps1, install.sh) carry the helpers' exact text.
 - The install folder given to the installer is made absolute, with no
   trailing separator (``'D:\\FF\\'`` in .env swallows the next line).
-- Removing the data folder removes only what FluentFlow recognises; anything
+- Removing the data folder removes only what HourNote recognises; anything
   else stays and is named. The list is in one file, and every place the code
   writes in the data folder is on it.
 - A copy the user made of the code folder (app.old) is not an update's
@@ -468,7 +468,7 @@ def test_what_a_failed_update_left_is_still_cleaned_up(tmp_path):
     assert not (app / ".fluentflow-update").exists()  # the copy in use carries no marker
 
     again = _install(tmp_path, app, tmp_path / "release-new")
-    assert "不是 FluentFlow 的更新留下的" not in again.stderr and "已换回 0.1.0" in again.stderr
+    assert "不是 HourNote 的更新留下的" not in again.stderr and "已换回 0.1.0" in again.stderr
 
     result = _uninstall(tmp_path, app, "--yes")
     assert result.returncode == 0, result.stderr
@@ -582,7 +582,7 @@ def test_removing_all_data_removes_a_folder_that_is_only_fluentflows(tmp_path):
 @mac_only
 def test_the_uninstaller_leaves_a_copy_the_user_made(tmp_path):
     app = _fake_code(tmp_path / "app")
-    (app / ".fluentflow-update").write_text("made by a FluentFlow Local install or update\n", encoding="utf-8")
+    (app / ".fluentflow-update").write_text("made by a HourNote install or update\n", encoding="utf-8")
     shutil.copytree(app, tmp_path / "app.old", symlinks=True)
 
     result = _uninstall(tmp_path, app, "--yes")
@@ -696,7 +696,7 @@ def test_the_windows_setup_stops_on_a_place_it_cannot_tell():
 
 def _mark_update_copy(folder: Path) -> None:
     (folder / ".fluentflow-update").write_text(
-        "Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.\n"
+        "Set aside by a HourNote update; the next update or the uninstaller removes it.\n"
         f"{folder}\n", encoding="utf-8")
 
 
@@ -783,14 +783,14 @@ def test_the_install_folder_is_the_one_the_running_service_reports(tmp_path):
     finally:
         server.shutdown()
 
-    assert "正在运行的 FluentFlow 装在" in result.stdout, result.stdout + result.stderr
+    assert "正在运行的 HourNote 装在" in result.stdout, result.stdout + result.stderr
     assert (chosen / "VERSION").read_text(encoding="utf-8").strip() == "0.1.0"
     assert not (tmp_path / "home" / "fluentflow-local").exists()
 
 
 @mac_only
 def test_nothing_to_delete_still_names_what_it_left(tmp_path):
-    """The data folder held only files FluentFlow does not know: the run found
+    """The data folder held only files HourNote does not know: the run found
     nothing to delete and exited without saying they were left there."""
     app = _fake_code(tmp_path / "app")
     (app / ".env").write_text("FLUENTFLOW_DATA_DIR=data\n", encoding="utf-8")
@@ -890,7 +890,7 @@ def _win_helper_script(*needs: str) -> str:
     return "\n".join(parts)
 @windows_powershell
 def test_a_moved_folder_points_its_env_at_itself_again(tmp_path):
-    """The whole FluentFlow folder moved to another drive: .env still names the
+    """The whole HourNote folder moved to another drive: .env still names the
     old place, and the service would start on an empty data folder. The folder
     the installer marked is taken as the one this code belongs to, and what
     named the old place is pointed here again; a value pointing elsewhere is
@@ -898,7 +898,7 @@ def test_a_moved_folder_points_its_env_at_itself_again(tmp_path):
     root = tmp_path / "FluentFlow"
     app = root / "app"
     app.mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     old = tmp_path / "OldDrive" / "FluentFlow"
     (app / ".env").write_text(
         f"FLUENTFLOW_HOME='{old}'\r\n"
@@ -932,7 +932,7 @@ def test_a_folder_still_in_its_old_place_is_left_alone(tmp_path):
     root = tmp_path / "FluentFlow"
     app = root / "app"
     app.mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     old = tmp_path / "Other" / "FluentFlow"
     old.mkdir(parents=True)
     (app / ".env").write_text(f"FLUENTFLOW_HOME='{old}'\r\n", encoding="utf-8")
@@ -1040,7 +1040,7 @@ def test_a_copy_beside_the_code_folder_that_is_left_is_named(tmp_path):
     app = _fake_code(tmp_path / "app")
     copy = _fake_code(tmp_path / "app.failed")
     (copy / ".fluentflow-update").write_text(
-        "Set aside by a FluentFlow Local update; the next update or the uninstaller removes it.\n"
+        "Set aside by a HourNote update; the next update or the uninstaller removes it.\n"
         f"{tmp_path}/somewhere-else/app.failed\n", encoding="utf-8")
 
     result = _uninstall(tmp_path, app, "--yes")
@@ -1283,7 +1283,7 @@ def test_a_folder_on_a_drive_that_is_not_there_is_not_a_move(tmp_path):
     root = tmp_path / "FluentFlow"
     app = root / "app"
     app.mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     env_file = app / ".env"
     env_file.write_text(f"FLUENTFLOW_HOME='{letter}:\\FluentFlow'\r\n", encoding="utf-8")
     before = env_file.read_text(encoding="utf-8")
@@ -1353,7 +1353,7 @@ def test_the_old_version_marker_is_written_before_the_move(tmp_path):
     root = tmp_path / "FluentFlow"
     app = root / "app"
     app.mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     script = _win_helper_script("Get-FluentFlowRealPath", "Get-FluentFlowLinkTarget", "Set-FluentFlowUpdateCopyAs", "Test-FluentFlowUpdateCopy") + (
         f"\nSet-FluentFlowUpdateCopyAs '{app}' '{app}.old'\n"
         f"'before=' + (Test-FluentFlowUpdateCopy '{app}')\n"
@@ -1369,7 +1369,7 @@ def test_the_old_version_marker_is_written_before_the_move(tmp_path):
 def test_the_updating_marker_is_created_and_removed(tmp_path):
     root = tmp_path / "FluentFlow"
     (root / "app").mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     script = _win_helper_script("Get-FluentFlowUpdatingMarker", "Start-FluentFlowUpdating", "Stop-FluentFlowUpdating") + f"""
 $marker = Start-FluentFlowUpdating '{root}' 'to 9.9.9 from 0.1.0'
 'exists=' + (Test-Path -LiteralPath $marker)
@@ -1387,7 +1387,7 @@ Stop-FluentFlowUpdating $marker
     lines = dict(line.split("=", 1) for line in result.stdout.strip().splitlines() if "=" in line)
     assert lines["exists"] == "True"
     assert lines["path"].lower() == str(tmp_path / "FluentFlow.fluentflow-updating").lower()
-    assert "FluentFlow Local is being updated" in lines["text"]
+    assert "HourNote is being updated" in lines["text"]
     assert lines["second"] == "True"
     assert lines["after"] == "False"
 
@@ -1556,7 +1556,7 @@ foreach ($c in $cases) { "got=" + (Get-FluentFlowEntryScript $c[0]); "want=" + $
 def test_only_one_of_several_updates_gets_the_marker_on_windows(tmp_path):
     root = tmp_path / "FluentFlow"
     (root / "app").mkdir(parents=True)
-    (root / ".fluentflow-home").write_text("FluentFlow Local lives here", encoding="ascii")
+    (root / ".fluentflow-home").write_text("HourNote lives here", encoding="ascii")
     claimer = tmp_path / "claim.ps1"
     claimer.write_text(_win_helper_script("Get-FluentFlowUpdatingMarker", "Start-FluentFlowUpdating") + f'''
 try {{

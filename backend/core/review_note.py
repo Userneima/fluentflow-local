@@ -8,7 +8,7 @@ about, the speaker's predictions marked for checking again, a term list,
 self-test questions and what is still unclear. How it is written lives in
 ``backend/note_skills/fluentflow-review-note/SKILL.md``.
 
-The base is the follow-along md on disk, not the note FluentFlow holds: the
+The base is the follow-along md on disk, not the note HourNote holds: the
 user corrects it in Obsidian, and a folder moved elsewhere (decision 6.34) is
 never synced back. The transcript is for checking facts and adding what the
 base left out.
@@ -294,14 +294,14 @@ def _real_md(raw: str | Path) -> Path:
 
 def _checked_base(raw: str | Path) -> Path:
     """A follow-along note: named the way the output folder names one, or in
-    a folder FluentFlow made (it holds ``.fluentflow-task``)."""
+    a folder HourNote made (it holds ``.fluentflow-task``)."""
     from backend.core.output_folder import MARKER_NAME
 
     path = _real_md(raw)
     if _REVIEW_NAME.match(path.stem):
         raise ReviewNoteError("这是一份复习笔记，底稿要用旁边的随看笔记（文件名以「_笔记.md」结尾的那份）。")
     if not _NOTE_NAME.match(path.stem) and not (path.parent / MARKER_NAME).is_file():
-        raise ReviewNoteError(f"这不像 FluentFlow 的随看笔记（文件名以「_笔记.md」结尾，或在 FluentFlow 建的文件夹里）：{path}")
+        raise ReviewNoteError(f"这不像 HourNote 的随看笔记（文件名以「_笔记.md」结尾，或在 HourNote 建的文件夹里）：{path}")
     return path
 
 
@@ -330,7 +330,7 @@ def locate(task_id: str | None = None, note_path: str | None = None) -> tuple[Pa
     """The follow-along md to write from and its task, if one is known.
 
     ``note_path`` is how an agent points at a folder the user moved, which
-    FluentFlow no longer finds (decision 6.34). Given with a task, the two
+    HourNote no longer finds (decision 6.34). Given with a task, the two
     must be the same note."""
     job = job_store.get_job(task_id) if task_id else None
     if task_id and not job:
@@ -512,7 +512,7 @@ def generate(task_id: str | None = None, note_path: str | None = None, *, chat: 
 
 
 def _write_inputs(path: Path, job: dict[str, Any] | None) -> dict[str, Any]:
-    """What writing the review note reads: the same for FluentFlow's model and
+    """What writing the review note reads: the same for HourNote's model and
     for an agent (``agent_material``), so both write from one material."""
     text = path.read_text(encoding="utf-8")
     if not text.strip():
@@ -724,7 +724,7 @@ def _agent_target(
 def agent_material(
     task_id: str | None = None, note_path: str | None = None, instruction: str | None = None, part: int = 1,
 ) -> dict[str, Any]:
-    """One part of what FluentFlow's model would read: the writing rules and
+    """One part of what HourNote's model would read: the writing rules and
     the material, for the agent to write (or, with ``instruction``, revise)
     the review note itself and hand it back with ``save_from_agent``."""
     base, review, job, inputs = _agent_target(task_id, note_path, instruction)
@@ -748,7 +748,7 @@ def save_from_agent(
     instruction: str | None = None, model: str = "",
 ) -> dict[str, Any]:
     """Write the review note the agent wrote from ``agent_material``, through
-    the same checks and steps as one FluentFlow's model wrote. Refused with
+    the same checks and steps as one HourNote's model wrote. Refused with
     code ``stale`` when the follow-along note or the review note changed since
     the material was read: the answer would undo what the user changed."""
     base, review, job, _ = _agent_target(task_id, note_path, instruction)
@@ -899,7 +899,7 @@ def _record(task_id: str, record: dict[str, Any]) -> str | None:
 # with Feishu is offered (one that is not has nowhere for it to go, and he did
 # not want it written then), only once (a review note already there, or one
 # being written, is not offered again), and only after he says yes on the page,
-# since each write spends a turn of the model allowance. FluentFlow's own model
+# since each write spends a turn of the model allowance. HourNote's own model
 # writes it, as ``generate`` does; ``_to_feishu`` then sends it as it sends any.
 # Stored on the task as ``metadata.review_note_auto``: {state, at, reason}.
 AUTO_KEY = "review_note_auto"

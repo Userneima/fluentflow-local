@@ -2,7 +2,7 @@
 
 Kept as the ``first_use`` section of fluentflow_config.json (the data folder),
 so an update keeps it and removing all data clears it. The agent that installs
-FluentFlow, or the one the user later tells 「带我用一次 FluentFlow」, reads it
+HourNote, or the one the user later tells 「带我用一次 HourNote」, reads it
 through get_status and writes it with record_first_use: the need the user picked
 (1 to 6, or their own words for "other"), the material they gave, and done once
 the first delivery is made or they say they need no guide.

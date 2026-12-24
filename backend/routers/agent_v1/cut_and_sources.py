@@ -34,7 +34,7 @@ router = APIRouter(prefix="/agent/v1", dependencies=[Depends(require_local_agent
 
 # What the task records when the judgement is handed back from a conversation:
 # the page says the user chose it, with the same words.
-GIVE_UP_REASON = "你在对话里选了让 FluentFlow 自己判断"
+GIVE_UP_REASON = "你在对话里选了让 HourNote 自己判断"
 
 # One link job is a few hundred characters; 100 of them stay under what a host
 # shows inline (the same cap list_tasks uses), and has_more says there are
@@ -72,14 +72,14 @@ def choose_cut_reminders(
 
 @router.post("/tasks/{task_id}/agent-cut/give-up")
 def give_up_agent_cut(request: Request, task_id: str) -> dict[str, Any]:
-    """Stop waiting for the calling agent's judgement: FluentFlow judges the
+    """Stop waiting for the calling agent's judgement: HourNote judges the
     cut itself (``agent_cut.give_up``). The waiting task picks this up within
     seconds; refused with 409 when it is no longer waiting."""
     _job_for_request(request, task_id)
     if not agent_cut.give_up(task_id, common._local_client_scope(request), GIVE_UP_REASON):
         raise HTTPException(status_code=409, detail={
             "code": "not_waiting",
-            "message": "这个任务已经不在等 agent 判断了：要么剪辑已经判断过，要么已经改由 FluentFlow 判断。",
+            "message": "这个任务已经不在等 agent 判断了：要么剪辑已经判断过，要么已经改由 HourNote 判断。",
         })
     return {"ok": True, "task_id": task_id}
 
@@ -122,7 +122,7 @@ def list_link_jobs(request: Request, limit: int = 50) -> dict[str, Any]:
 
 @router.get("/release-check")
 def check_release(request: Request) -> dict[str, Any]:
-    """Whether a newer FluentFlow is out, and the command that updates this
+    """Whether a newer HourNote is out, and the command that updates this
     copy (``release_check.status``; it never waits on the network)."""
     return {"ok": True, **release_check.status(port=common._port(request))}
 

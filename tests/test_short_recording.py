@@ -3,7 +3,7 @@ few-minute clip went through everything a three-hour lesson does). In the
 user's terms:
 
 - A recording of 30 minutes or less is not cut: nothing waits for the agent to
-  judge a cut, FluentFlow does not cut it, the cut step reads skipped
+  judge a cut, HourNote does not cut it, the cut step reads skipped
   (2026-12-15; it was 15 minutes before).
 - A longer one is cut as before.
 - A submission that asked for a cut (cut=true) is cut however short, and so is

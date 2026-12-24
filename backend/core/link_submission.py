@@ -668,7 +668,7 @@ def _same_link_task(
 def _refuse_or_reuse_duplicate(
     input_text: str, client_id: Optional[str], *, allow_duplicate: bool, download_only: bool = False
 ) -> dict[str, Any] | None:
-    """Answer a link FluentFlow already has, before anything is downloaded.
+    """Answer a link HourNote already has, before anything is downloaded.
 
     Submitting one link twice used to download, transcribe and write the note
     twice and leave two identical records (measured 2026-10-08). A link still

@@ -331,7 +331,7 @@ async def queue_local_media_file(
 
     Shared by the two local path entries — the system file dialog and a named
     folder — so a guard added for one cannot be missing from the other. The file is
-    not copied into FluentFlow's store: the pipeline reads it in place, which is
+    not copied into HourNote's store: the pipeline reads it in place, which is
     what makes the cut version's home ("beside this file") a real location.
     """
     try:
@@ -354,7 +354,7 @@ async def queue_local_media_file(
         queue_total=total,
         # Deliberately not under `video_source.file_path`: retention cleanup reads
         # that key, and this path is the user's own file. Cleanup also refuses
-        # anything outside FluentFlow storage now, so this is the second lock
+        # anything outside HourNote storage now, so this is the second lock
         # rather than the first.
         folder_intake={**origin, "original_path": str(source_path)},
         media_preflight={"status": "passed", **preflight.as_metadata()},
@@ -607,7 +607,7 @@ def _in_place_origin(job: dict) -> Optional[dict]:
     """Where this task's recording lives, when the task never copied it in.
 
     A task from a folder or the system file dialog is read where it sits, so
-    FluentFlow's own store has nothing for it and the retry that looks there
+    HourNote's own store has nothing for it and the retry that looks there
     answers "source file not found" for a file that is sitting on the disk.
     The path was recorded when the task was queued; this reads it back.
     """
@@ -772,7 +772,7 @@ async def retry_task(
     if job.get("status") in {"queued", "running"}:
         raise HTTPException(status_code=409, detail="这个任务还在排队或处理中，先取消（agent 用 cancel_task）再重新提交。")
     # Who judges the cut goes with the task: a task submitted for the user's
-    # agent to judge was judged by FluentFlow after a retry (10-18 review,
+    # agent to judge was judged by HourNote after a retry (10-18 review,
     # item 16).
     recorded = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
     judge = recorded.get("cut_judge") or (recorded.get("folder_intake") or {}).get("cut_judge")

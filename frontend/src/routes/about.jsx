@@ -19,7 +19,7 @@ const serviceSections = [
     {
         title: '它做什么',
         body: [
-            'FluentFlow Local 把视频、音频、字幕文件和视频链接整理成转录文本、字幕和笔记，也能导出。',
+            'HourNote 把视频、音频、字幕文件和视频链接整理成转录文本、字幕和笔记，也能导出。',
             '它是学习和整理资料的工具，不提供法律、医疗、投资或其他专业建议。',
         ],
     },
@@ -55,7 +55,7 @@ const serviceSections = [
     {
         title: '版本变化',
         body: [
-            'FluentFlow Local 还在快速迭代，页面、功能和数据格式都可能调整，看得到的变化会记在「版本更新」页。',
+            'HourNote 还在快速迭代，页面、功能和数据格式都可能调整，看得到的变化会记在「版本更新」页。',
         ],
     },
 ];
@@ -64,7 +64,7 @@ const privacySections = [
     {
         title: '存在哪里',
         body: [
-            '任务记录、原始文件、转录、笔记和导出文件都存在这台电脑的应用数据目录里。FluentFlow Local 没有自己的服务器，也没有账号。',
+            '任务记录、原始文件、转录、笔记和导出文件都存在这台电脑的应用数据目录里。HourNote 没有自己的服务器，也没有账号。',
         ],
     },
     {
@@ -82,7 +82,7 @@ const privacySections = [
     {
         title: '保留与删除',
         body: [
-            'FluentFlow 不会自动删除任何东西：转录稿、笔记、截图、去掉气口的音视频，以及它另存的原片（上传文件的副本、从链接下载的视频），都会一直保留，直到你在任务列表里删掉这条任务。去掉气口的版本不一定能完全替代原片，所以原片也留着。你自己文件夹里的原文件不受影响。',
+            'HourNote 不会自动删除任何东西：转录稿、笔记、截图、去掉气口的音视频，以及它另存的原片（上传文件的副本、从链接下载的视频），都会一直保留，直到你在任务列表里删掉这条任务。去掉气口的版本不一定能完全替代原片，所以原片也留着。你自己文件夹里的原文件不受影响。',
             '浏览器里的最近记录只存在当前浏览器，清掉它不会删除电脑上的任务。',
         ],
     },
@@ -102,19 +102,19 @@ const privacySections = [
 ];
 
 const enServiceSections = [
-    {title: 'What it does', body: ['FluentFlow Local turns videos, audio, subtitle files, and video links into transcripts, subtitles, and notes, and can export them.', 'It is a tool for studying and organizing material. It does not give legal, medical, financial, or other professional advice.']},
+    {title: 'What it does', body: ['HourNote turns videos, audio, subtitle files, and video links into transcripts, subtitles, and notes, and can export them.', 'It is a tool for studying and organizing material. It does not give legal, medical, financial, or other professional advice.']},
     {title: 'Where it runs', body: ['The app runs on your own computer and by default only accepts connections from that computer. Transcription uses a speech recognition model on this machine, so your audio does not leave it to be transcribed.', 'Writing notes, translating, exporting to Feishu, and downloading video links need the internet. See the next section.', 'If you turn on LAN mode as described in the README, other devices on the same network can open it too, but each one must first enter the access token under Menu → Agent access before it can see tasks, transcripts, and notes. Even so, turn it on only on a network you trust, such as at home or at work.']},
     {title: 'Outside services it uses', body: ['Notes, translations and the check of names against on-screen subtitles send the transcript and title to the AI provider you set up in Settings (DeepSeek, OpenAI, Qwen, and others), billed to your own account. Notes Claude writes from the video frames send both the transcript and the frames taken from the video to Claude.', 'Feishu export uses your own Feishu identity when lark-cli is signed in on this computer, and your own Feishu app otherwise. Downloading a video link connects to that video platform; Douyin links are sent to the third-party resolver miuistore. The first time you use speaker labels, the model is downloaded from Hugging Face. Pricing, speed, and content policies of these services are set by the providers and can change at any time.']},
     {title: 'Your content', body: ['Make sure you have the right to transcribe, download, analyze, or export the material, including platform video links, course videos, meeting recordings, and subtitle files.', 'Do not add unlawful, infringing, or confidential material you are not allowed to handle.']},
     {title: 'Check the results', body: ['Transcripts, translations, subtitle breaks, and AI notes can contain typos, gaps, bad line breaks, or misreadings. Listen back to the original for anything important.', 'Retranscribing, regenerating a note, and deleting a task overwrite or remove the current result. You will be asked to confirm first.']},
-    {title: 'Changes', body: ['FluentFlow Local is changing quickly. Pages, features, and data formats may change, and visible changes are listed on the Changelog page.']},
+    {title: 'Changes', body: ['HourNote is changing quickly. Pages, features, and data formats may change, and visible changes are listed on the Changelog page.']},
 ];
 
 const enPrivacySections = [
-    {title: 'Where your data lives', body: ['Task records, source files, transcripts, notes, and exports are stored in the app data folder on this computer. FluentFlow Local has no server of its own and no accounts.']},
+    {title: 'Where your data lives', body: ['Task records, source files, transcripts, notes, and exports are stored in the app data folder on this computer. HourNote has no server of its own and no accounts.']},
     {title: 'When anything leaves this computer', body: ['Only when you use one of these features, and only what that feature needs: notes and translations send the transcript and title to the AI provider you chose; notes Claude writes from the video frames send the transcript and the extracted frames to Claude; Feishu export sends the note to your Feishu (as yourself when lark-cli is signed in, otherwise through your own Feishu app); downloading a video link contacts that video platform, and Douyin links are sent to the third-party resolver miuistore.']},
     {title: 'Activity records', body: ['The app records each task\'s processing steps and errors on this computer to help diagnose failures. These records are not sent anywhere.']},
-    {title: 'Retention and deletion', body: ['FluentFlow deletes nothing on its own: transcripts, notes, frames, the de-breathed audio or video, and the original it keeps (a copy of an uploaded file, a video downloaded from a link) all stay until you delete the task from the task list. The de-breathed version may not fully replace the original, so the original is kept too. The original in your own folder is never touched.', 'Recent items in the browser live only in that browser. Clearing them does not delete tasks on this computer.']},
+    {title: 'Retention and deletion', body: ['HourNote deletes nothing on its own: transcripts, notes, frames, the de-breathed audio or video, and the original it keeps (a copy of an uploaded file, a video downloaded from a link) all stay until you delete the task from the task list. The de-breathed version may not fully replace the original, so the original is kept too. The original in your own folder is never touched.', 'Recent items in the browser live only in that browser. Clearing them does not delete tasks on this computer.']},
     {title: 'Keys', body: ['The AI provider keys and Feishu app credentials you enter are stored in local configuration and used only when calling that service.', 'Settings only shows whether a key is set, never the full key. To change one, enter it again.']},
     {title: 'Your choices', body: ['To keep material entirely on this computer, use transcription only and leave AI notes, translation, Feishu export, and video link downloads off.']},
 ];
@@ -279,11 +279,11 @@ const About = () => {
     const title = zh ? activeMeta.zh : activeMeta.en;
     const intro = {
         service: zh
-            ? '这些条款说明 FluentFlow Local 做什么、在哪里处理你的材料，以及你和它各自负责的部分。'
-            : 'These terms explain what FluentFlow Local does, where it handles your material, and what you and it are each responsible for.',
+            ? '这些条款说明 HourNote 做什么、在哪里处理你的材料，以及你和它各自负责的部分。'
+            : 'These terms explain what HourNote does, where it handles your material, and what you and it are each responsible for.',
         privacy: zh
-            ? '这里说明 FluentFlow Local 在你电脑上存了什么、什么时候会把什么发出去，以及怎么删除。'
-            : 'This policy explains what FluentFlow Local stores on your computer, when anything is sent out, and how to delete it.',
+            ? '这里说明 HourNote 在你电脑上存了什么、什么时候会把什么发出去，以及怎么删除。'
+            : 'This policy explains what HourNote stores on your computer, when anything is sent out, and how to delete it.',
         changelog: zh
             ? '最近的产品变化。'
             : 'Recent product changes.',

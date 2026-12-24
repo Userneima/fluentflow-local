@@ -7,7 +7,7 @@ Requirements (owner, 2026-11-19, docs/方案/2026-11-19-全项目优化和防再
   must not pass because 「重新转录失败」 is an error message). Four hints in ``visual_note_job`` kept
   sending people to 「重新转录」 for weeks after 6.33 took that button off the
   editor; nothing failed.
-- Buttons on windows FluentFlow does not draw (the macOS keychain prompt) are
+- Buttons on windows HourNote does not draw (the macOS keychain prompt) are
   listed below with where they live.
 """
 
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CLICK = re.compile(r"(?:点击|点一下|点)\s*「([^」]{1,30})」")
 
-# Buttons on windows outside FluentFlow's page.
+# Buttons on windows outside HourNote's page.
 OTHER_WINDOWS = {
     "始终允许": "macOS keychain prompt when reading a browser's login",
 }

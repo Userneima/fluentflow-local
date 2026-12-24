@@ -61,7 +61,7 @@ describe('InterruptedTasksDialog', () => {
     it('lists each interrupted task, how far it got, and where a missing file was', async () => {
         render(<InterruptedTasksDialog/>);
 
-        expect(await screen.findByText('FluentFlow 服务重启过，3 个任务被中断了')).toBeTruthy();
+        expect(await screen.findByText('HourNote 服务重启过，3 个任务被中断了')).toBeTruthy();
         expect(screen.getByText('第一讲')).toBeTruthy();
         expect(screen.getByText('处理到一半')).toBeTruthy();
         expect(screen.getAllByText('还在排队')).toHaveLength(2);
@@ -111,7 +111,7 @@ describe('InterruptedTasksDialog', () => {
         interrupted = [moved];
         render(<InterruptedTasksDialog/>);
 
-        expect(await screen.findByText('FluentFlow 服务重启过，1 个任务被中断了')).toBeTruthy();
+        expect(await screen.findByText('HourNote 服务重启过，1 个任务被中断了')).toBeTruthy();
         expect(screen.queryByRole('button', {name: /全部重新处理/})).toBeNull();
         expect(screen.queryByRole('button', {name: '稍后再说'})).toBeNull();
 

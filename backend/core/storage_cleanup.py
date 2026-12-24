@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 def managed_roots() -> list[Path]:
-    """The directories FluentFlow created and may therefore delete inside.
+    """The directories HourNote created and may therefore delete inside.
 
     Everything else on the machine belongs to somebody. Resolved on each call
     because the runtime data directory is configurable.
@@ -42,7 +42,7 @@ def managed_roots() -> list[Path]:
 
 
 def is_managed_path(path: Path) -> bool:
-    """Whether deleting this path is FluentFlow's business.
+    """Whether deleting this path is HourNote's business.
 
     True only for paths *inside* one of its own storage roots — a root itself is
     not deletable either, because emptying the whole store is never what one
@@ -56,7 +56,7 @@ def is_managed_path(path: Path) -> bool:
 
 
 def remove_tree(path: Path) -> bool:
-    """Delete a file or directory FluentFlow owns, and refuse anything else.
+    """Delete a file or directory HourNote owns, and refuse anything else.
 
     The refusal is the point. Retention cleanup deletes paths recorded on a job,
     and one of those fields is filled in from wherever the source came from — so
@@ -68,7 +68,7 @@ def remove_tree(path: Path) -> bool:
     if not path.exists():
         return False
     if not is_managed_path(path):
-        logger.warning("refusing to delete a path outside FluentFlow storage: %s", path)
+        logger.warning("refusing to delete a path outside HourNote storage: %s", path)
         return False
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=True)

@@ -105,8 +105,8 @@ const NoteExplanation = ({result, lang}) => {
                                     </p>
                                     <p className="text-[#444] dark:text-white/70">
                                         {zh
-                                            ? '把下面这段发给 Claude Code、Codex、WorkBuddy 等，它用你已有的订阅来写，不用申请 Key；没接入过 FluentFlow 也能照着自己接上。'
-                                            : 'Send this to Claude Code, Codex, WorkBuddy or similar. It writes on the subscription you already have, no key needed, and connects to FluentFlow itself if it has not yet.'}
+                                            ? '把下面这段发给 Claude Code、Codex、WorkBuddy 等，它用你已有的订阅来写，不用申请 Key；没接入过 HourNote 也能照着自己接上。'
+                                            : 'Send this to Claude Code, Codex, WorkBuddy or similar. It writes on the subscription you already have, no key needed, and connects to HourNote itself if it has not yet.'}
                                     </p>
                                     <p className="max-h-40 select-text overflow-y-auto whitespace-pre-line break-all rounded-[8px] bg-white p-2 text-[11px] text-[#555] dark:bg-white/[0.06] dark:text-white/60">{explanation.agentPrompt}</p>
                                     <button type="button" onClick={copyPrompt} className={`${button('primary', 'md')} w-full`}>

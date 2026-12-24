@@ -1,4 +1,4 @@
-﻿# One-time Windows setup for FluentFlow Local.
+﻿# One-time Windows setup for HourNote.
 # Creates the project virtual environment, installs project-owned GPU runtime
 # DLLs when an NVIDIA adapter is present, builds the frontend, downloads the
 # transcription model, and creates the Desktop launcher. It never installs a
@@ -375,10 +375,10 @@ if (-not $YtDlpOk) {
 }
 
 if (Test-NvidiaAdapter) {
-    Write-Host "检测到 NVIDIA 显卡，正在安装 FluentFlow 的 GPU 运行库…"
+    Write-Host "检测到 NVIDIA 显卡，正在安装 HourNote 的 GPU 运行库…"
     Invoke-Pip @("install", "-r", (Join-Path $Repo "requirements-windows-gpu.txt"))
 } else {
-    Write-Host "没有检测到 NVIDIA 显卡，FluentFlow 将用 CPU 转录。"
+    Write-Host "没有检测到 NVIDIA 显卡，HourNote 将用 CPU 转录。"
 }
 
 # A release install carries the interface already built for its version
@@ -519,8 +519,8 @@ Invoke-Checked $Python @((Join-Path $Repo "scripts\check_local_readiness.py"))
 # starting the service go on, and the tools start the service themselves (1.20).
 try {
     Invoke-Checked (Join-Path $ScriptDir "install-local-to-desktop.ps1") @()
-    Write-Host "安装完成。双击桌面上的「FluentFlow Local.cmd」即可启动。"
+    Write-Host "安装完成。双击桌面上的「HourNote」即可启动。"
 } catch {
-    Write-Warning "没能在桌面生成「FluentFlow Local」图标（$($_.Exception.Message)），安装继续。以后可以重新运行：$(Join-Path $ScriptDir 'install-local-to-desktop.ps1')"
+    Write-Warning "没能在桌面生成「HourNote」图标（$($_.Exception.Message)），安装继续。以后可以重新运行：$(Join-Path $ScriptDir 'install-local-to-desktop.ps1')"
     Write-Host "安装完成（没有桌面图标）。"
 }

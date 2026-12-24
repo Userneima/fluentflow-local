@@ -1,7 +1,7 @@
 """The visual note written through this machine's own Claude Code login.
 
 The point of this channel is that the user configures nothing: the credential is
-the login they already made in their terminal, and FluentFlow never sees it.
+the login they already made in their terminal, and HourNote never sees it.
 That makes two things worth pinning down, because both are invisible from the
 outside and both would be easy to break without noticing.
 
@@ -361,7 +361,7 @@ def test_an_empty_note_is_a_failure_not_an_empty_note(frames):
 def test_the_key_is_the_default_even_on_a_signed_in_machine(monkeypatch):
     """A build that goes out to other people must not spend a claude.ai login.
 
-    This is the opposite of what this module did while FluentFlow Local was one
+    This is the opposite of what this module did while HourNote was one
     person's private tool, and the reversal is the whole point: the subscription
     channel is still here, but reaching it is now a decision someone makes on
     their own machine rather than something a release does by itself.

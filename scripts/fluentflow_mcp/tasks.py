@@ -11,7 +11,7 @@ from .submit import _SPEAKER_DIARIZATION_SCHEMA
 
 
 @tool(
-    description=("Read lightweight task status from FluentFlow. link is the submitted video URL when known. done is true only once every step "
+    description=("Read lightweight task status from HourNote. link is the submitted video URL when known. done is true only once every step "
         "after the transcript has ended too (cut, note, compressed copy, Feishu export); "
         "note_pending says the note is still to come. activity names the step it is on, the steps "
         "that failed or were stopped (stopped=true reads 已停下), and resume_from, the step "
@@ -28,7 +28,7 @@ from .submit import _SPEAKER_DIARIZATION_SCHEMA
         "subscription_calls and cost nothing per call (reported_cost_usd is the command line's "
         "API-price figure for them, not money spent). Calls answered by the fake model of a test "
         "run are counted in fake_calls and cost nothing. A step named unattributed holds calls "
-        "that were not put in a step. page_url is the task's page in FluentFlow (note and playback): open "
+        "that were not put in a step. page_url is the task's page in HourNote (note and playback): open "
         "it when the user wants to see the task; never build that address yourself."),
     input_schema={
         "type": "object",
@@ -107,7 +107,7 @@ def wait_task(
 
 
 @tool(
-    description=("Read the Agent Task Package for a FluentFlow task: status, the note, where every output "
+    description=("Read the Agent Task Package for a HourNote task: status, the note, where every output "
         "is, and what happened, with model_usage as in get_task. step_timings says how long each step "
         "took: rows for the queue and each step that ran (seconds, status, running; the cut split into "
         "judging, rendering and its report in parts; a note you wrote is timed from your first "
@@ -138,7 +138,7 @@ def get_task_package(
     description=("Explain task or note generation failure state in a machine-readable form. "
         "failure_event classifies the current task failure from the latest matching event "
         "(code, Chinese title, retryable), null if unavailable. No raw event text. "
-        "playback_audio says why the editor has no audio of FluentFlow's own to play (the "
+        "playback_audio says why the editor has no audio of HourNote's own to play (the "
         "playback MP3 failed after transcription started; detail in Chinese for the user, "
         "error is ffmpeg's text), null when it was made."),
     input_schema={
@@ -159,12 +159,12 @@ def diagnose_task(
     description=("Run a task again as a NEW task: the answer's task_id is the new one (source_task_id "
         "is the old), and the old task stays as it was. Works for failed, cancelled and "
         "completed tasks; a queued or running task must be cancelled first. Re-reads the "
-        "recording FluentFlow kept, or the user's file for a task submitted by path; a link "
+        "recording HourNote kept, or the user's file for a task submitted by path; a link "
         "task whose video is gone downloads the link again, with the current browser-login "
         "setting. speaker_diarization=true re-runs it with speaker separation (who said "
         "what) switched on; left out, the old task's choice is kept. picture_note=true is for a "
         "video that failed with code no_speech_quiet (no speech, almost no sound) or "
-        "no_speech_long (no speech, over 10 minutes, FluentFlow writing the note): write it up "
+        "no_speech_long (no speech, over 10 minutes, HourNote writing the note): write it up "
         "from its on-screen text and picture anyway, when the user wants that. Follow with wait_task on the new task_id."),
     input_schema={
         "type": "object",

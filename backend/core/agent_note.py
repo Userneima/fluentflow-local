@@ -1,6 +1,6 @@
-"""The task's note, written by the user's own agent instead of a model FluentFlow pays.
+"""The task's note, written by the user's own agent instead of a model HourNote pays.
 
-Someone who installed FluentFlow through Claude Code or Codex already pays for a
+Someone who installed HourNote through Claude Code or Codex already pays for a
 capable model. Asking them to also create an Anthropic or DeepSeek account and
 paste a key is the one setup step their agent cannot do for them, so this path
 lets that agent write the note itself: it asks for the material, writes, and
@@ -100,7 +100,7 @@ SAVE_INSTRUCTION = (
     "写完后调用 save_agent_note：note_markdown 放笔记本身，basis_note 用一两句话说明依据"
     "（哪些部分靠画面、哪些只有字幕、有没有看不清或没信息的截图）。"
     "录像分成几部分时，每写完一部分就带上 part（这一部分的序号）保存，不用等全部写完；"
-    "存过的部分留在 FluentFlow 里，换了对话也能接着写下一部分，全部存齐后才替换任务的笔记。"
+    "存过的部分留在 HourNote 里，换了对话也能接着写下一部分，全部存齐后才替换任务的笔记。"
     "截图在本机的路径就是 frames 里的 path，打开看过再决定引不引用；引用时只写文件名。"
     "`#crop=` 的四个数按那一张截图自己的宽和高算（frames 里每张带 width、height，像素位置除以它们）："
     "要是你把几张截图拼在一起看，量到的位置先换回单张截图上的位置再写，否则裁出来的是别处。"
@@ -202,7 +202,7 @@ WRITE_NEXT = (
 
 def write_next(result: dict[str, Any]) -> str | None:
     """What to say once nothing is left before the note and the agent has not
-    written it: an agent task whose note FluentFlow does not write."""
+    written it: an agent task whose note HourNote does not write."""
     if result.get("intelligence") != "agent" or str(result.get("summary_markdown") or "").strip():
         return None
     if _corrections_first(result):
@@ -242,7 +242,7 @@ def _eligible(task_id: str, job: dict[str, Any]) -> tuple[Any, list[claude_visio
     planned = survey_cut.ranges_while_rendering(result) if media is None else []
     if planned:
         # The cut is decided and rendering: the note is written from the
-        # original read as the cut, the same as FluentFlow's own note does
+        # original read as the cut, the same as HourNote's own note does
         # meanwhile (``task_flow._cut_and_note_side_by_side``). The transcript
         # it gets is the one the task will have once the render is done.
         described = vn.describe(task_id, job, channel=_AGENT_CHANNEL, planned_ranges=planned)
