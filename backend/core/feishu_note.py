@@ -332,7 +332,8 @@ def _spacing_kind(kind: str, block: list[str]) -> str:
 
 def _layout(lines: list[str], *, tight: bool = False) -> list[str]:
     """Blocks with an empty paragraph between them, as the owner's Feishu
-    notes look. ``tight`` (the review note, decision 6.75): where the review
+    notes look, except under a line ending with a colon, which runs straight
+    into what it introduces (decision 6.166). ``tight`` (the review note, decision 6.75): where the review
     note's md has no blank line (``note_spacing.joins``) there is no empty
     paragraph either, and there is one above a third-level heading or below,
     as the review note reads in Obsidian (a second-level heading has the
@@ -349,9 +350,12 @@ def _layout(lines: list[str], *, tight: bool = False) -> list[str]:
         if out:
             spaced = (previous not in ("heading", "hr") and kind not in ("heading", "hr")
                       and not (previous == "list" and kind == "list"))
-            if spaced and tight and note_spacing.joins(
+            colon = _ends_with_colon(previous_block)
+            # Every note (owner, 2026-12-24): a line ending with a colon runs
+            # straight into what it introduces, as the review note always did.
+            if spaced and (tight or (colon and _spacing_kind(previous, previous_block) != "quote")) and note_spacing.joins(
                 _spacing_kind(previous, previous_block), _spacing_kind(kind, block),
-                before_colon=_ends_with_colon(previous_block),
+                before_colon=colon,
             ):
                 spaced = False
             if tight and kind == "heading" and previous not in ("heading", "hr") and block[0].startswith("###"):

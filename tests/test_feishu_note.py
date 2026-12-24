@@ -266,3 +266,13 @@ def test_a_box_title_with_a_link_comes_back_plain_with_its_link():
         feishu_note.Way(doc_id="D", headings_by_id={"h5": "五、Agent 怎么自学习"}, images=[]),
     )
     assert back == "> [!tip] 这里讲的在[[#五、Agent 怎么自学习|第五章]]。"
+
+
+def test_a_colon_line_runs_into_what_it_introduces_in_every_note():
+    """Owner, 2026-12-24: 「他对效率的说法：」 had an empty line under it in Feishu."""
+    md = "他对效率的说法：\n\n- 第一条\n- 第二条\n\n下一段正文。\n\n> [!tip] 框里的话：\n\n- 框后的列表"
+    shown = feishu_note.to_feishu(md).markdown
+    assert "他对效率的说法：\n\n- 第一条" in shown
+    assert feishu_note.EMPTY_PARAGRAPH not in shown.split("- 第一条")[0]
+    # other blocks keep the empty paragraph between them, a box ending with a colon too
+    assert shown.count(feishu_note.EMPTY_PARAGRAPH) == 3
