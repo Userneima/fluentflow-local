@@ -214,10 +214,10 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
     text = review.read_text(encoding="utf-8")
     # The md keeps a 核对 right under a list item; Feishu's import needs the
     # blank lines back to see it as its own quote (note_spacing).
-    markdown = note_spacing.for_renderers(_with_task_images(task_id, text))
+    full_markdown = note_spacing.for_renderers(_with_task_images(task_id, text))
     # The document's own title already names the lesson (owner, 2026-12-24):
     # the md's first-level heading would be a second title under it.
-    markdown = _without_heading(markdown)
+    markdown = _without_heading(full_markdown)
     bin_path = cli._resolve_lark_cli_bin()
     if not bin_path:
         _record(task_id, error="没找到 lark-cli，复习笔记没发到飞书。")
@@ -230,6 +230,7 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
             # copy too many is cheap, losing an edit made in Feishu is not.
             if modified is None or modified > int(record.get("feishu_modified_at") or 0):
                 keep = _keep_feishu_version(review)
+            previous = _heading_dropped(runner, bin_path, previous, full_markdown, markdown, task_id)
             if record.get("layout") != LAYOUT:
                 previous = _relaid(runner, bin_path, previous, task_id)
             response = cli.export_markdown_via_lark_cli(
@@ -286,6 +287,40 @@ def _without_heading(markdown: str) -> str:
     if first is None or not _HEADING.match(lines[first]):
         return markdown
     return "\n".join(lines[first + 1:]).lstrip("\n")
+
+
+def _heading_dropped(
+    runner: Any, bin_path: str, previous: dict[str, Any], full_markdown: str, markdown: str, task_id: str,
+) -> dict[str, Any]:
+    """``previous`` once a document pushed with the md's first-level heading
+    has lost it: only the heading's block is deleted, and its record becomes
+    the part before the first chapter, so the introduction under it stays as
+    it is (blocks and comments) unless the md changed it. A heading already
+    deleted in Feishu is left alone; its introduction is then already there."""
+    from backend.core import feishu_note
+    from backend.core import lark_cli_exporter as cli
+
+    if not isinstance(previous.get("sections"), list):
+        previous = cli.reread_sections(previous, task_id=task_id, artifact_root=_artifact_root(),
+                                       bin_path=bin_path, runner=runner, state=STATE)
+    records = previous.get("sections")
+    if not isinstance(records, list) or not records or records[0].get("level") != 1:
+        return previous
+    doc_id = str(previous["doc_id"])
+    heading_id = records[0].get("heading_id")
+    if heading_id:
+        document = cli._run(runner, [bin_path, "docs", "+fetch", "--doc", doc_id, "--detail", "with-ids",
+                                     "--as", "user"], timeout=60).get("document") or {}
+        if heading_id in {block_id for _, block_id in feishu_note.top_blocks(str(document.get("content") or ""))}:
+            cli._run(runner, [bin_path, "docs", "+update", "--doc", doc_id, "--command", "block_delete",
+                              "--block-id", str(heading_id), "--as", "user"], timeout=60)
+    before, after = feishu_note.sections(full_markdown), feishu_note.sections(markdown)
+    unchanged = bool(before) and before[0].level == 1 and records[0].get("digest") == before[0].digest
+    if unchanged and not (after and after[0].level == 0):
+        # Nothing between the title and the first chapter, then or now.
+        return {**previous, "sections": records[1:]}
+    digest = after[0].digest if unchanged else None
+    return {**previous, "sections": [{"key": "", "level": 0, "digest": digest, "heading_id": None}, *records[1:]]}
 
 
 def _relaid(runner: Any, bin_path: str, previous: dict[str, Any], task_id: str) -> dict[str, Any]:
