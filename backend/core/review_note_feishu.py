@@ -21,6 +21,8 @@ How:
   answer under each) are folded, so a reader sees only the questions and
   unfolds one to check the answer (owner, 2026-12-24). Feishu's import has no
   way to say a heading starts folded; it is set on the blocks afterwards.
+  The md's first-level heading is left out: the document's title already
+  names the lesson (owner, 2026-12-24).
   It goes one way: the md is the review note. A document edited in Feishu
   since the last push is kept in 「过程文件/历史版本」 before it is written over.
 - Pushes run on ``feishu_sync``'s single worker, so they never overlap a push
@@ -213,6 +215,9 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
     # The md keeps a 核对 right under a list item; Feishu's import needs the
     # blank lines back to see it as its own quote (note_spacing).
     markdown = note_spacing.for_renderers(_with_task_images(task_id, text))
+    # The document's own title already names the lesson (owner, 2026-12-24):
+    # the md's first-level heading would be a second title under it.
+    markdown = _without_heading(markdown)
     bin_path = cli._resolve_lark_cli_bin()
     if not bin_path:
         _record(task_id, error="没找到 lark-cli，复习笔记没发到飞书。")
@@ -269,6 +274,18 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
             feishu_modified_at=modified_at or 0, pushed_at=datetime.now(timezone.utc).isoformat(),
             layout=LAYOUT, error=None if moved else _MOVE_FAILED)
     return response
+
+
+_HEADING = re.compile(r"^#\s+\S")
+
+
+def _without_heading(markdown: str) -> str:
+    """``markdown`` without its first-level heading at the top."""
+    lines = markdown.split("\n")
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    if first is None or not _HEADING.match(lines[first]):
+        return markdown
+    return "\n".join(lines[first + 1:]).lstrip("\n")
 
 
 def _relaid(runner: Any, bin_path: str, previous: dict[str, Any], task_id: str) -> dict[str, Any]:

@@ -12,6 +12,8 @@ Requirements (owner, 2026-11-06):
 5. Screenshots beside the review note md go up as the task's frames.
 6. Review notes written before this, or edited in Obsidian, are found by the
    watch loop.
+7. The md's first-level heading does not go to Feishu: the document's title
+   already names the lesson (owner, 2026-12-24).
 """
 
 from __future__ import annotations
@@ -142,6 +144,25 @@ def test_the_review_note_goes_where_the_follow_along_note_was_and_takes_it_under
     assert wiki.parents[FOLLOW_NODE] == REVIEW_NODE
     record = _record(task_id)
     assert record["moved"] is True and record["error"] is None and record["url"]
+
+
+def test_the_review_note_s_own_heading_is_not_a_second_title_in_feishu(wiki, tmp_path, monkeypatch):
+    task_id, md = _lesson(tmp_path)
+    rnf.push(task_id, runner=wiki)
+
+    assert "第三课：复习笔记" not in wiki.texts() and wiki.texts()[0] == "主线"
+
+    # A document pushed before this still holds it: the next push takes it out.
+    other, other_md = _lesson(tmp_path, review=REVIEW.replace("第三课", "第四课"))
+    with monkeypatch.context() as patch:
+        patch.setattr(rnf, "_without_heading", lambda markdown: markdown)
+        wiki.blocks.clear()
+        rnf.push(other, runner=wiki)
+    assert "第四课：复习笔记" in wiki.texts()
+    other_md.write_text(other_md.read_text(encoding="utf-8").replace("一句话。", "改过的一句话。"), encoding="utf-8")
+    rnf.push(other, runner=wiki)
+
+    assert "第四课：复习笔记" not in wiki.texts() and "改过的一句话。" in wiki.texts()
 
 
 def test_a_follow_along_note_not_kept_in_feishu_sends_nothing(wiki, tmp_path):
