@@ -32,6 +32,7 @@ How:
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -230,7 +231,7 @@ def push(task_id: str, *, runner: Any = subprocess.run) -> dict[str, Any] | None
             # copy too many is cheap, losing an edit made in Feishu is not.
             if modified is None or modified > int(record.get("feishu_modified_at") or 0):
                 keep = _keep_feishu_version(review)
-            previous = _heading_dropped(runner, bin_path, previous, full_markdown, markdown, task_id)
+            previous, keep = _heading_dropped(runner, bin_path, previous, full_markdown, markdown, task_id, keep)
             if record.get("layout") != LAYOUT:
                 previous = _relaid(runner, bin_path, previous, task_id)
             response = cli.export_markdown_via_lark_cli(
@@ -289,14 +290,20 @@ def _without_heading(markdown: str) -> str:
     return "\n".join(lines[first + 1:]).lstrip("\n")
 
 
+_H1 = re.compile(r'<h1 id="([^"]+)"[^>]*>(.*?)</h1>', re.S)
+
+
 def _heading_dropped(
     runner: Any, bin_path: str, previous: dict[str, Any], full_markdown: str, markdown: str, task_id: str,
-) -> dict[str, Any]:
-    """``previous`` once a document pushed with the md's first-level heading
-    has lost it: only the heading's block is deleted, and its record becomes
-    the part before the first chapter, so the introduction under it stays as
-    it is (blocks and comments) unless the md changed it. A heading already
-    deleted in Feishu is left alone; its introduction is then already there."""
+    keep: Any,
+) -> tuple[dict[str, Any], Any]:
+    """``previous`` (and ``keep``) once a document pushed with the md's
+    first-level heading has lost it: only the heading's block is deleted, and
+    its record becomes the part before the first chapter, so the introduction
+    under it stays as it is (blocks and comments) unless its words changed. A
+    heading already deleted in Feishu is left alone; its introduction is then
+    already there. A document changed in Feishu is kept (``keep``) before the
+    heading goes, and not a second time by the push."""
     from backend.core import feishu_note
     from backend.core import lark_cli_exporter as cli
 
@@ -305,22 +312,36 @@ def _heading_dropped(
                                        bin_path=bin_path, runner=runner, state=STATE)
     records = previous.get("sections")
     if not isinstance(records, list) or not records or records[0].get("level") != 1:
-        return previous
+        return previous, keep
     doc_id = str(previous["doc_id"])
+    before, after = feishu_note.sections(full_markdown), feishu_note.sections(markdown)
+    intro = after[0].body if after and after[0].level == 0 else ""
+    # The record's digest covers the heading too: the introduction is unchanged
+    # when it matches under the heading as the md or Feishu has it now.
+    headings = {before[0].heading} if before and before[0].level == 1 else set()
     heading_id = records[0].get("heading_id")
     if heading_id:
         document = cli._run(runner, [bin_path, "docs", "+fetch", "--doc", doc_id, "--detail", "with-ids",
                                      "--as", "user"], timeout=60).get("document") or {}
-        if heading_id in {block_id for _, block_id in feishu_note.top_blocks(str(document.get("content") or ""))}:
+        shown = {found: html.unescape(re.sub(r"<[^>]+>", "", words)).strip()
+                 for found, words in _H1.findall(str(document.get("content") or ""))}
+        if heading_id in shown:
+            headings.add(shown[heading_id])
+            if keep is not None:
+                as_markdown = cli._run(runner, [bin_path, "docs", "+fetch", "--doc", doc_id, "--doc-format",
+                                                "markdown", "--as", "user"], timeout=60)
+                kept = as_markdown.get("document") if isinstance(as_markdown.get("document"), dict) else as_markdown
+                keep(str(kept.get("content") or ""))
+                keep = None
             cli._run(runner, [bin_path, "docs", "+update", "--doc", doc_id, "--command", "block_delete",
                               "--block-id", str(heading_id), "--as", "user"], timeout=60)
-    before, after = feishu_note.sections(full_markdown), feishu_note.sections(markdown)
-    unchanged = bool(before) and before[0].level == 1 and records[0].get("digest") == before[0].digest
-    if unchanged and not (after and after[0].level == 0):
+    unchanged = records[0].get("digest") in {feishu_note.Section(1, h, intro).digest for h in headings}
+    if unchanged and not intro.strip():
         # Nothing between the title and the first chapter, then or now.
-        return {**previous, "sections": records[1:]}
+        return {**previous, "sections": records[1:]}, keep
     digest = after[0].digest if unchanged else None
-    return {**previous, "sections": [{"key": "", "level": 0, "digest": digest, "heading_id": None}, *records[1:]]}
+    return {**previous, "sections": [{"key": "", "level": 0, "digest": digest, "heading_id": None},
+                                     *records[1:]]}, keep
 
 
 def _relaid(runner: Any, bin_path: str, previous: dict[str, Any], task_id: str) -> dict[str, Any]:

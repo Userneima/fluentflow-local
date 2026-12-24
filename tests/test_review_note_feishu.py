@@ -199,6 +199,29 @@ def test_an_old_heading_already_deleted_in_feishu_leaves_one_introduction(wiki, 
     assert wiki.texts()[:3] == ["这节课讲缓存。", "主线", "改过的一句话。"]
 
 
+def test_a_renamed_heading_alone_leaves_the_introduction_as_it_is(wiki, tmp_path, monkeypatch):
+    task_id, md = _pushed_with_heading(wiki, tmp_path, monkeypatch)
+    md.write_text(md.read_text(encoding="utf-8").replace("# 第三课：复习笔记", "# 第三课：缓存复习"), encoding="utf-8")
+    intro = next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。")
+
+    rnf.push(task_id, runner=wiki)
+
+    assert next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。") == intro
+
+
+def test_a_heading_changed_in_feishu_is_kept_before_it_is_deleted(wiki, tmp_path, monkeypatch):
+    task_id, md = _pushed_with_heading(wiki, tmp_path, monkeypatch)
+    wiki.edit("第三课：复习笔记", "第三课：我改的标题")
+    intro = next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。")
+
+    rnf.push(task_id, runner=wiki)
+
+    kept = list((md.parent / "过程文件" / "历史版本").glob("*.md"))
+    assert len(kept) == 1 and "第三课：我改的标题" in kept[0].read_text(encoding="utf-8")
+    assert "第三课：我改的标题" not in wiki.texts()
+    assert next(b["id"] for b in wiki.blocks if b.get("text") == "这节课讲缓存。") == intro
+
+
 def test_a_follow_along_note_not_kept_in_feishu_sends_nothing(wiki, tmp_path):
     task_id, _ = _lesson(tmp_path, kept_in_feishu=False)
 
