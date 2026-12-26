@@ -369,6 +369,7 @@ def get_agent_task(request: Request, task_id: str) -> dict[str, Any]:
             "stage": job.get("stage"),
             "progress": job.get("progress"),
             "summary_status": (job.get("result") or {}).get("summary_status") or job.get("summary_status"),
+            "stt_recovered": bool((job.get("result") or {}).get("stt_recovered")),
             "note_pending": _note_pending(job),
             "cut_running": _cut_running(job),
             "done": _task_done(job),
@@ -469,6 +470,7 @@ async def wait_agent_task(
                 "ok": True,
                 "done": False,
                 "cut_running": True,
+                "stt_recovered": bool((job.get("result") or {}).get("stt_recovered")),
                 "agent_note": {"status": "ready", "next": AGENT_NOTE_NEXT},
                 "package_url": f"/agent/v1/tasks/{task_id}/package",
             }
@@ -511,6 +513,7 @@ def _wait_answer(
         return {
             "ok": True,
             "done": False,
+            "stt_recovered": bool((job.get("result") or {}).get("stt_recovered")),
             "note_pending": _note_pending(job),
             "cut_running": _cut_running(job),
             "task": _running_brief(job),

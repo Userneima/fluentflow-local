@@ -29,6 +29,7 @@ def run(monkeypatch, path, responses, **options):
     events = queue.Queue()
     passes = []
     def recognize(path, **kwargs):
+        assert kwargs["language"] == options.get("language", "auto")
         passes.append(kwargs.get("vad_filter", True))
         return transcript(responses[len(passes)-1])
 

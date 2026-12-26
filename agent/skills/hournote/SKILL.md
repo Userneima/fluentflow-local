@@ -32,7 +32,7 @@ When the user only wants the transcript, submit with `cut=false`: nothing is cut
 are not asked to judge a cut.
 For a failed task, call `diagnose_task`. Its `failure_event` gives the error category, Chinese title and retryability without exposing event text. If null, use the existing task diagnosis. Do not read the event database.
 
-If `task.stt_recovered` is true, tell the user that automatic recovery may have missed or misheard speech. Verify important claims against the recording before writing. If diagnosis says `incomplete_transcript`, the local retry already ran. Explain the gap, suggest a clearer source or subtitles, and do not write a note from a fragment. A completed older task with only a few lines across a long talk also needs a coverage check before writing.
+If `stt_recovered` is true on the task, wait response or note material, tell the user that automatic recovery may have missed or misheard speech. Verify important claims against the recording before writing. If diagnosis says `incomplete_transcript`, the local retry already ran. Explain the gap, suggest a clearer source or subtitles, and do not write a note from a fragment. A completed older task with only a few lines across a long talk also needs a coverage check before writing.
 
 When selecting a recording, `list_tasks` includes measured minutes and source links. Use `get_task` for a link omitted from the list.
 

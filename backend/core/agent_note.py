@@ -369,6 +369,8 @@ def material(
     skill = note_skills.load_note_skill()
     rules = (claude_vision.system_prompt(correction_notes.rules_for(task_id, skill.rules, client_id))
              + SAVE_INSTRUCTION)
+    if result.get("stt_recovered"):
+        rules += "\nAutomatic speech recovery was needed. Warn the user and verify key details against the audio."
     if small_parts and instructions_only:
         return {
             "task_id": task_id,
@@ -376,6 +378,7 @@ def material(
             "total_parts": len(parts),
             "instructions": rules,
             "skill": {"path": str(skill.path), "default": skill.is_default, "version": skill.version},
+            "stt_recovered": bool(result.get("stt_recovered")),
             "note_version": content_versions(result).get("note_version"),
             "next": "Write by these rules from each part: get_agent_note_material with small_parts=true and part.",
         }
@@ -405,6 +408,7 @@ def material(
         "skill": {"path": str(skill.path), "default": skill.is_default, "version": skill.version},
         # The note this material was read against: pass it back as
         # ``base_version`` when saving, so an edit made meanwhile is not replaced.
+        "stt_recovered": bool(result.get("stt_recovered")),
         "note_version": content_versions(result).get("note_version"),
     }
 

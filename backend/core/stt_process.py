@@ -61,8 +61,7 @@ def _transcribe_worker(
             active = suspect_windows(path, result)
             if active:
                 on_status("retrying_without_vad")
-                if common_kwargs["language"] == "auto" and result.language:
-                    common_kwargs["language"] = result.language
+                # A sparse intro cannot decide the language of the remaining audio.
                 result = recognize(path, vad_filter=False, **common_kwargs)
                 require_recovery(result, active)
         _safe_put(out_queue, {"type": "result", "result": result})
