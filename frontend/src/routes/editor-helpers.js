@@ -263,7 +263,7 @@ const NOTE_FIELDS = new Set([
     'note_version',
     // Why there is no audio to play rides along for a result first opened
     // from a list row, which never carries it.
-    'playback_audio_problem',
+    'playback_audio_problem', 'stt_recovered',
     ...LARK_FIELDS,
 ]);
 export const mergeNoteFields = (current, fresh) => {

@@ -412,6 +412,7 @@ const Editor = () => {
 
                         <div ref={splitContainerRef} className="flex min-h-0 flex-1 gap-0 overflow-hidden">
                             <TranscriptPane
+                                recovered={result?.stt_recovered}
                                 lang={lang}
                                 t={t}
                                 paneStyles={paneStyles}

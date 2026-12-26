@@ -113,6 +113,7 @@ def _task_brief(job: dict[str, Any]) -> dict[str, Any]:
         "task_id": task_id,
         "status": task.get("status"),
         "title": package.get("title"),
+        "stt_recovered": bool((package.get("transcript") or {}).get("recovered")),
         "note": {
             "status": note.get("status"),
             "chars": note.get("markdown_chars"),

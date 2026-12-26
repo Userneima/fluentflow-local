@@ -366,6 +366,12 @@ describe('the player without audio', () => {
         expect(screen.queryByText(/读不到|unavailable|not found/i)).toBeNull();
     });
 
+    it('flags a recovered transcript for verification', async () => {
+        jobs.t1 = {task_id: 't1', result: task('t1', {stt_recovered: true})};
+        mount('/editor?task=t1');
+        expect(await screen.findByText(/已自动重转/)).toBeTruthy();
+    });
+
     it('does not suggest the recording when the cut file the transcript follows is gone', async () => {
         mediaMissing = true;
         jobs.t1 = {task_id: 't1', result: task('t1', {source_file_available: true, transcript_media: 'debreath_media',

@@ -201,7 +201,7 @@ class _FakeEncode:
         self.stopped = True
 
 
-def _pipeline_run(tmp_path, monkeypatch, *, encode=None, preprocessed: Path | None = None):
+def _pipeline_run(tmp_path, monkeypatch, *, encode=None, preprocessed: Path | None = None, vad_filter=True):
     """The real media pipeline on a short tone, with the recognizer faked."""
     import asyncio
     import types
@@ -222,7 +222,7 @@ def _pipeline_run(tmp_path, monkeypatch, *, encode=None, preprocessed: Path | No
         return types.SimpleNamespace(is_alive=lambda: False, join=lambda timeout=None: None, exitcode=0), None
 
     result = TranscriptionResult(text="大家好", segments=(TranscriptSegment(0.0, 2.0, "大家好"),),
-                                 language="zh", language_probability=0.9, duration=2.0)
+                                 language="zh", language_probability=0.9, duration=2.0, vad_filter=vad_filter)
     monkeypatch.setattr(media_job, "start_transcription_process", start)
     monkeypatch.setattr(media_job, "drain_queue", lambda _q: [{"type": "result", "result": result}])
 
@@ -302,3 +302,12 @@ def test_audio_is_kept_for_carrying_on_when_the_file_as_given_was_transcribed(tm
     assert job["status"] == "completed", job.get("error_reason")
     assert job["result"].get("playback_audio_available") is True
     assert (folder / media_job.RESUME_DIRNAME / "stt.wav").is_file()
+
+
+@needs_ffmpeg
+def test_recovered_audio_keeps_warning_on_resume_and_for_agents(tmp_path, monkeypatch):
+    from backend.routers.agent_v1.common import _task_brief
+    job, _, checkpoints, _ = _pipeline_run(tmp_path, monkeypatch, vad_filter=False)
+    assert checkpoints[0]["tr"]["vad_filter"] is False
+    assert job["result"]["stt_recovered"]
+    assert _task_brief(job)["stt_recovered"]

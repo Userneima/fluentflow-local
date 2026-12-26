@@ -513,6 +513,7 @@ def build_agent_task_package(
         # 25,000 tokens per tool result. Writing a note gets its transcript from
         # the note material in parts; anything else reads the file at ``file``.
         "transcript": {
+            "recovered": bool(result.get("stt_recovered")),
             "available": bool(transcript_text or raw_segments or display_segments),
             "chars": len(transcript_text),
             "preview": _text(result.get("transcript_text_preview") or transcript_text[:300]),

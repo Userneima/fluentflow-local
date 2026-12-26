@@ -37,6 +37,7 @@ const PlaybackBar = ({clock, duration, onSeek}) => {
 };
 
 const TranscriptPane = ({
+    recovered,
     lang,
     t,
     paneStyles,
@@ -112,6 +113,13 @@ const TranscriptPane = ({
     );
     return (
         <section data-ask-from="transcript" style={paneStyles.left} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${surfaceCard}`}>
+            {recovered && (
+                <p role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">
+                    {lang === 'zh'
+                        ? '首次转录漏掉了大段声音，已自动重转。仍可能有错漏，请回听核对重要内容。'
+                        : 'The first pass missed long stretches of audio. HourNote tried again. Check important details against the recording.'}
+                </p>
+            )}
             <div className="border-b border-[#e4e0e0] px-4 py-3 dark:border-white/[0.12]">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="min-w-0 shrink-0">

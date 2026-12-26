@@ -589,6 +589,7 @@ def _transcribed_checkpoint(ctx: "MediaJobContext", *, base_result: dict[str, An
             "language_probability": getattr(tr, "language_probability", None),
             "engine": getattr(tr, "engine", None),
             "model_name": getattr(tr, "model_name", None),
+            "vad_filter": getattr(tr, "vad_filter", None),
         },
         "cleanup_payload": cleanup_payload,
         "cleaned_text": values.get("transcript_text") or "",
@@ -1674,6 +1675,7 @@ async def _stream_media_job(ctx: MediaJobContext) -> AsyncGenerator[str, None]:
             # What actually ran: the setting ``stt_model`` names (large-v3) is
             # served on Apple GPUs by large-v3-turbo. Shown on the page; the
             # setting stays as it was, so a retry asks for the same thing.
+            "stt_recovered": getattr(tr, "vad_filter", None) is False,
             "stt_model_used": _model_used(getattr(tr, "model_name", None)) or stt_model_for_result,
             "stt_speed": speed_profile,
             "stt_language": language,
