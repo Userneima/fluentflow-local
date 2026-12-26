@@ -1,5 +1,7 @@
 # Installing HourNote for a user (instructions for agents)
 
+The skill is named `hournote`. For an older release without `agent/skills/hournote/SKILL.md`, use its `agent/skills/fluentflow/` folder for the paths below. The MCP server remains `fluentflow-local`.
+
 You are an agent (Claude Code, Codex, or similar) and the user asked you to install
 HourNote: a local app that turns videos and recordings into transcripts and
 notes. Do the whole install yourself. Nothing here needs the user's password, a click
@@ -110,7 +112,7 @@ servers), register yourself as well, under the name `fluentflow-local`: the comm
 `gemini mcp add --scope user fluentflow-local "<code>/.venv/bin/python" "<code>/scripts/fluentflow_mcp_server.py"`,
 with `-e FLUENTFLOW_API_BASE=http://127.0.0.1:<port>` after `--scope user` when the port is not 8000.
 The installer links the skill only into Claude Code's and Codex's skill folders; anywhere else,
-read `<code>/agent/skills/fluentflow/SKILL.md` when the user asks for HourNote work. The MCP server reads its access token from the repository `.env`,
+read `<code>/agent/skills/hournote/SKILL.md` when the user asks for HourNote work. The MCP server reads its access token from the repository `.env`,
 so the registration carries no secret.
 
 On Codex, one tool call is given up after 300 seconds. Tell the user, and add it only if
@@ -136,7 +138,7 @@ or the settings file `fluentflow_config.json` in one of those folders already ha
 one-folder install does not read).
 
 1. While the install runs in the background: as soon as
-   `<code>/agent/skills/fluentflow/first-use.md` exists (the first step, getting the code,
+   `<code>/agent/skills/hournote/first-use.md` exists (the first step, getting the code,
    puts it there within a minute or two), read it and ask its question 1 (the six
    options), then question 2 (the material; with none at hand, any Douyin share link).
    Ask them one at a time, as plain messages with the guide's lines as written, and end
@@ -147,7 +149,7 @@ one-folder install does not read).
    registrations only when the user asks or something failed). A user who skips the questions and gives a file or a link is not
    stopped: take it as a request for a note. If the file never appears (an older release
    than these instructions), skip the walk-through.
-2. When the install has finished: read `<code>/agent/skills/fluentflow/SKILL.md` and call
+2. When the install has finished: read `<code>/agent/skills/hournote/SKILL.md` and call
    `get_status` from the command line (below). With `first_use.should_onboard=true`, use
    the answers already given in this conversation, even if status still shows empty
    fields. If a question is pending, wait for its reply without sending it again.
@@ -183,7 +185,7 @@ During a walk-through skip these bullets and use the command-line instructions b
 
 The MCP tools load when a conversation starts, so this conversation (the one that ran
 the install) cannot call them yet; do not ask the user to restart or open a new
-conversation for that. Read `agent/skills/fluentflow/SKILL.md` in the install folder (the
+conversation for that. Read `agent/skills/hournote/SKILL.md` in the install folder (the
 skill also loads only at a conversation's start), then run each tool from the command
 line with the same names and arguments (quote the paths: a folder name may hold spaces):
 
@@ -253,7 +255,7 @@ a stopped task, or a step that failed, on from that step on the same task.
 
 ## Personal writing preferences
 
-Follow `agent/skills/fluentflow/SKILL.md` for note feedback and preferences.
+Follow `agent/skills/hournote/SKILL.md` for note feedback and preferences.
 Propose only preferences supported by the user's feedback or edits and confirm
 what future notes should do; an explicit "always do this" already counts.
 Check one affected excerpt for wording or formatting, representative excerpts

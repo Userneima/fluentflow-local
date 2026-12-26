@@ -35,7 +35,7 @@ _MAX_NEED_TEXT = 200
 _MAX_MATERIAL = 2000
 # Every line the guide says; an agent without the skill (Cursor, any MCP-only
 # client) is pointed at it by get_status.
-GUIDE_PATH = Path(__file__).resolve().parents[2] / "agent" / "skills" / "fluentflow" / "first-use.md"
+GUIDE_PATH = Path(__file__).resolve().parents[2] / "agent" / "skills" / "hournote" / "first-use.md"
 
 
 def _now() -> str:

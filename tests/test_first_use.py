@@ -200,7 +200,7 @@ SIX_OPTIONS = [
     "5. 剪掉录音里的空白和气口，顺便压小体积",
     "6. 其他（说说你的情况）",
 ]
-SKILL_DIR = ROOT / "agent" / "skills" / "fluentflow"
+SKILL_DIR = ROOT / "agent" / "skills" / "hournote"
 
 
 def test_the_guide_carries_the_six_options_word_for_word():

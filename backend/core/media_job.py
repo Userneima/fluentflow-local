@@ -742,6 +742,7 @@ async def _transcribe_stage(
     stt_watch = _SttWatch(_stale_job_seconds(), stt_started_at)
     run.process, run.queue = start_transcription_process(
         out_audio,
+        audio_only=ctx.source_type == "audio",
         model_size=ctx.model_size,
         speed_profile=ctx.speed_profile,
         language=ctx.language,

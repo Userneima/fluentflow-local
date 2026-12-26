@@ -36,6 +36,7 @@ def _diagnosis(
 # transcription instead of cutting, writing a note and making a compressed copy
 # of nothing (owner, 2026-11-14).  The words start the message stored on the
 # task, which is diagnosed again when it is shown.
+INCOMPLETE_TRANSCRIPT = "录音中有大段声音没能可靠转成文字"
 NO_SPEECH = "这段录音里没检测到人声"
 # A video with no speech gets its on-screen text read instead
 # (`screen_text_transcript`, owner 2026-11-19); these are the ways that does not
@@ -188,6 +189,17 @@ def diagnose_error(
     pname_en = _provider_name(provider_key, "en")
     video_link = _is_video_link(source_type)
     about_link = video_link or bool(_LINK_WORDS_RE.search(raw))
+
+    if INCOMPLETE_TRANSCRIPT in raw:
+        return _diagnosis(
+            "incomplete_transcript", "转录可能漏掉大段讲话",
+            f"{INCOMPLETE_TRANSCRIPT}。关闭人声过滤重试后，仍有大片空白、文字过少或重复。已停止后续处理。",
+            "请回听原录音，换用更清晰的音轨或导入已有字幕。",
+            "The transcript may be incomplete",
+            "A second pass without voice filtering still left large gaps, little text or repetitive lines. Processing stopped.",
+            "Check the original recording and use a clearer audio track or existing subtitles.",
+            retryable=False,
+        )
 
     # Keep NO_SPEECH in the stored detail so task_flow still skips later steps.
     if is_no_speech(raw):

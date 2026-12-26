@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This repository is the independent source repository for HourNote: a local-first video/audio transcription and note workspace. Its HTTP application is `backend/local_main.py`; it must not acquire hosted accounts, quotas, deployment configuration, or cloud-only administration. It was named FluentFlow Local until 2026-12-24 (decision 7.38); `FLUENTFLOW_*` variables, the `FluentFlow` data, install and output folders, file and database names, request headers, the MCP name `fluentflow-local`, the skill folder, the npm package and the repository keep the old name on purpose, and renaming any of them needs a migration for existing installs.
+This repository is the independent source repository for HourNote: a local-first video/audio transcription and note workspace. Its HTTP application is `backend/local_main.py`; it must not acquire hosted accounts, quotas, deployment configuration, or cloud-only administration. It was named FluentFlow Local until 2026-12-24 (decision 7.38); `FLUENTFLOW_*` variables, the `FluentFlow` data, install and output folders, file and database names, request headers, the MCP name `fluentflow-local`, the npm package and the repository keep the old name on purpose, and renaming any of them needs a migration for existing installs.
 
 A core product principle (王愉超, 2026-12-15): the user's agent sets everything up, and a user can use a feature the moment they have it. A feature that only works after the user creates a key, edits a file or finds a setting does not meet this; say so before delivering it, and put what is missing in `docs/01-待办.md`.
 
@@ -41,7 +41,7 @@ Open work and known problems are in `docs/01-待办.md`, ordered by the rule at 
 
 Why things are the way they are is in `docs/决策记录/`, one file per product part; `docs/02-决策记录.md` is the index and says how to read and write entries. Before changing something already decided, read the 现状 at the top of its part. When you fix, drop, park or narrow an item, when the owner settles something, or when something is verified by measurement or reading the code, add an entry in the same turn, as that index says.
 
-A change is finished when every document it affects says what is true now, in the same push, without being asked: the to-do, the decision log, `docs/03-更新记录.md` (what users notice), `README.md` (what a user does and gets), `AGENT_INSTALL.md`, `agent/skills/fluentflow/SKILL.md` and the MCP tool descriptions (what an agent is told), and `docs/04-维护手册.md` (settings, environment variables, checks). Before pushing, search these for the behaviour you changed.
+A change is finished when every document it affects says what is true now, in the same push, without being asked: the to-do, the decision log, `docs/03-更新记录.md` (what users notice), `README.md` (what a user does and gets), `AGENT_INSTALL.md`, `agent/skills/hournote/SKILL.md` and the MCP tool descriptions (what an agent is told), and `docs/04-维护手册.md` (settings, environment variables, checks). Before pushing, search these for the behaviour you changed.
 
 ## Interface rules
 

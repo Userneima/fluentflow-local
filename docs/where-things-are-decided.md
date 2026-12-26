@@ -46,6 +46,7 @@ exists and that no other file judges whether a task is still busy.
 - A note's screenshot opened enlarged (the pictures it steps through and the region kept): `noteLivePreview.js` (`noteImages`), `components/NoteImageViewer.jsx`
 - What to cut, read from the whole timeline: `backend/core/survey_cut.py`
 - Whether the cut report still asks the user about a judge's places (closing its reminders is offered once he kept agreeing with that judge, and done only on his answer, kept in the config as `cut_judge_reminders`), for the list, the page and agents: `backend/core/cut_trust.py`
+- Sparse transcript detection and post-retry coverage: `backend/core/stt_coverage.py`. The cancellable worker in `backend/core/stt_process.py` owns the one local retry.
 - Whether a recording is too short to cut (30 minutes or less once transcribed: not cut unless the submission asked, `cut=true`) and whether it is short (15 minutes or less: its note written by the skill's 「短录像」 section, told to every writer through `correction_notes.rules_for`): `backend/core/short_recording.py`; whether a submission asked for a cut: `agent_cut.cut_asked`
 - Which model judges the cut: `backend/core/cut_judge.py`; the user's agent judging it: `backend/core/agent_cut.py` (and whether an agent's submission is cut at all, `cut=false`: `cut_declined`)
 - Rendering the cut video: `backend/core/debreath_job.py`
@@ -86,7 +87,7 @@ exists and that no other file judges whether a task is still busy.
 - Whether a newer release is out and the update command for this installation, for the page and agents: `backend/core/release_check.py`
 - How wide the editor's note pane is in each review scene: `frontend/src/lib/editorLayoutPrefs.js`
 - Button and card styles: `frontend/src/lib/ui.js`; a task's status as the pages show it, and what each pipeline stage is called (`stageName`): `frontend/src/lib/taskState.js`; the record card's live line (what the current stage is doing, never a line an earlier stage left in metadata): `frontend/src/routes/agent-tasks-labels.js` (`liveStageDetail`); when the task entered its stage (`stage_started_at`): `backend/core/job_store.py` (`upsert_job`)
-- What an agent is told: the MCP tools in `scripts/fluentflow_mcp/`, one module per group of tools (each tool described once, in the `tool()` decorator on its function; `scripts/fluentflow_mcp_server.py` is the entry point and loads them in the order `tools/list` gives), and `agent/skills/fluentflow/SKILL.md` (entry and common constraints) with task instructions in `agent/skills/fluentflow/references/`
+- What an agent is told: the MCP tools in `scripts/fluentflow_mcp/`, one module per group of tools (each tool described once, in the `tool()` decorator on its function; `scripts/fluentflow_mcp_server.py` is the entry point and loads them in the order `tools/list` gives), and `agent/skills/hournote/SKILL.md` (entry and common constraints) with task instructions in `agent/skills/hournote/references/`
 - How an MCP tool reaches the service (the request, access token, edition check), the
   hold that answers a long call "still working", the heartbeat for watched tasks, and
   whether it starts the service itself when nothing answers (`_start_local_service`):

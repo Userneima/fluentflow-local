@@ -83,7 +83,7 @@ def test_review_note_instructions_match_both_writer_defaults():
 
     from scripts.fluentflow_mcp.review_notes import revise_review_note, write_review_note
 
-    entry = (ROOT / "agent/skills/fluentflow/SKILL.md").read_text(encoding="utf-8")
+    entry = (ROOT / "agent/skills/hournote/SKILL.md").read_text(encoding="utf-8")
     route = next(line for line in entry.splitlines() if "references/review.md" in line)
     for tool in (write_review_note, revise_review_note):
         assert tool.__name__ in route
@@ -95,7 +95,7 @@ def test_review_note_instructions_match_both_writer_defaults():
 def test_the_skill_names_only_tools_that_exist():
     tools = {item["name"] for item in mcp.TOOL_DEFINITIONS}
     first_words = {name.split("_", 1)[0] + "_" for name in tools}
-    folder = ROOT / "agent" / "skills" / "fluentflow"
+    folder = ROOT / "agent" / "skills" / "hournote"
     entry = (folder / "SKILL.md").read_text(encoding="utf-8")
     linked = set(re.findall(r"`(references/[a-z-]+\.md)`", entry))
     assert linked and linked == {p.relative_to(folder).as_posix() for p in (folder / "references").glob("*.md")}
@@ -106,7 +106,7 @@ def test_the_skill_names_only_tools_that_exist():
             name for name in named
             if name.startswith(tuple(first_words)) and name not in tools and name not in _NOT_TOOLS
         )
-        assert not unknown, f"agent/skills/fluentflow/{page} names tools the MCP server does not list: {unknown}"
+        assert not unknown, f"agent/skills/hournote/{page} names tools the MCP server does not list: {unknown}"
 
 
 def test_the_checks_see_what_they_check():

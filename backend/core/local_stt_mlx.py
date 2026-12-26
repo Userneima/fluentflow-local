@@ -215,7 +215,9 @@ def transcribe(
     if vad_filter:
         runs = _speech_runs(audio, vad_parameters)
     else:
-        runs = [(0.0, total_duration)]
+        # Bound memory, cancellation latency and language drift on the rescue pass.
+        runs = [(i / SAMPLE_RATE, min(i / SAMPLE_RATE + 60, total_duration))
+                for i in range(0, len(audio), SAMPLE_RATE * 60)]
     if not runs:
         logger.info("MLX lane found no speech in %s", path.name)
         return (), MlxInfo(duration=total_duration, language=language, language_probability=None), {
@@ -332,7 +334,7 @@ def transcribe(
     stats = {
         "engine": "mlx",
         "mlx_repo": repo,
-        "speech_seconds": round(voiced, 2),
+        "speech_seconds": round(voiced, 2) if vad_filter else None,
         "speech_runs": len(runs),
         "model_load_seconds": load_seconds,
         "first_run_seconds": first_run_seconds,

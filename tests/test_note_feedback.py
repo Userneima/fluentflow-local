@@ -90,7 +90,7 @@ def test_the_shipped_agent_skill_is_named_like_its_folder():
     import re
     from pathlib import Path
 
-    skill = Path(__file__).resolve().parents[1] / "agent" / "skills" / "fluentflow" / "SKILL.md"
+    skill = Path(__file__).resolve().parents[1] / "agent" / "skills" / "hournote" / "SKILL.md"
     name = re.search(r"^name:\s*(\S+)", skill.read_text(encoding="utf-8"), re.M).group(1)
     assert name == skill.parent.name
     assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name)

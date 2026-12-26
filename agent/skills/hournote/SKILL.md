@@ -1,5 +1,5 @@
 ---
-name: fluentflow
+name: hournote
 description: Transcribe a video, recording or link and write a study note with the local HourNote app. Use when the user gives a video or audio file, a Douyin, Bilibili or YouTube link, or a folder of recordings to transcribe or note; when a HourNote note is wrong, too long or badly written; when they ask what HourNote did; or say 「带我用一次 HourNote」. Not for editing video or notes on articles.
 ---
 
@@ -31,6 +31,8 @@ Submission defaults are `intelligence="agent"`, `cut_judge="agent"`, `skip_summa
 When the user only wants the transcript, submit with `cut=false`: nothing is cut and you
 are not asked to judge a cut.
 For a failed task, call `diagnose_task`. Its `failure_event` gives the error category, Chinese title and retryability without exposing event text. If null, use the existing task diagnosis. Do not read the event database.
+
+If diagnosis says `incomplete_transcript`, the local retry already ran. Explain the gap, suggest a clearer source or subtitles, and do not write a note from a fragment. A completed older task with only a few lines across a long talk also needs a coverage check before writing.
 
 When selecting a recording, `list_tasks` includes measured minutes and source links. Use `get_task` for a link omitted from the list.
 

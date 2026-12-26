@@ -250,7 +250,7 @@ if [[ "$DATA_SURE" -eq 1 ]]; then
 	done
 fi
 # install.sh 装的 skill 是链到本目录的链接；用户自己的同名目录不动。
-for skill in "${HOME}/.claude/skills/fluentflow" "$(ff_codex_home)/skills/fluentflow"; do
+for skill in "${HOME}/.claude/skills/"{fluentflow,hournote} "$(ff_codex_home)/skills/"{fluentflow,hournote}; do
 	if [[ -L "$skill" && "$(readlink "$skill")" == "${REPO}/"* ]]; then
 		add_target "$skill" "给 agent 的 skill（链接）"
 	fi

@@ -29,7 +29,7 @@ class TestSttProcess(unittest.TestCase):
 
         def fake_transcribe(path, **kwargs):
             seen.update(kwargs)
-            return "done"
+            return local_stt.TranscriptionResult("", (), None, None, 0)
 
         original = local_stt.transcribe_audio
         local_stt.transcribe_audio = fake_transcribe

@@ -262,8 +262,10 @@ if ($DataSure) {
 }
 if ($HomeDir) { Add-Target (Join-Path $HomeDir "cache") "pip、uv 和 npm 的下载缓存" }
 foreach ($ToolDir in @((Join-Path $env:USERPROFILE ".claude"), (Get-FluentFlowCodexHome))) {
-    $Skill = Join-Path $ToolDir "skills\fluentflow"
-    if (Test-Path (Join-Path $Skill ".installed-by-fluentflow")) { Add-Target $Skill "给 agent 的 skill" }
+    foreach ($Name in @("fluentflow", "hournote")) {
+        $Skill = Join-Path $ToolDir "skills\$Name"
+        if (Test-Path (Join-Path $Skill ".installed-by-fluentflow")) { Add-Target $Skill "给 agent 的 skill" }
+    }
 }
 foreach ($Dir in $ModelDirs) { Add-Target $Dir "转录模型" }
 # The data folder may be one the user keeps their own files in too: it goes

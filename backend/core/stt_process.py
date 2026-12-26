@@ -25,6 +25,8 @@ def _transcribe_worker(
 ) -> None:
     from backend.core.local_stt import DEFAULT_MODEL_SIZE, transcribe_audio, transcribe_audio_chunked
 
+    from backend.core.stt_coverage import require_recovery, suspect_windows
+
     def on_progress(value: float) -> None:
         _safe_put(out_queue, {"type": "progress", "value": float(value)})
 
@@ -48,17 +50,21 @@ def _transcribe_worker(
             "on_status": on_status,
         }
         chunk_seconds = float(options.get("chunk_seconds") or 0)
+
+        path = Path(audio_path)
+        recognize = transcribe_audio_chunked if chunk_seconds > 0 else transcribe_audio
         if chunk_seconds > 0:
-            result = transcribe_audio_chunked(
-                Path(audio_path),
-                chunk_seconds=chunk_seconds,
-                **common_kwargs,
-            )
-        else:
-            result = transcribe_audio(
-                Path(audio_path),
-                **common_kwargs,
-            )
+            common_kwargs["chunk_seconds"] = chunk_seconds
+        result = recognize(path, **common_kwargs)
+        # An empty video still belongs to the screen-text fallback.
+        if result.segments or options.get("audio_only"):
+            active = suspect_windows(path, result)
+            if active:
+                on_status("retrying_without_vad")
+                if common_kwargs["language"] == "auto" and result.language:
+                    common_kwargs["language"] = result.language
+                result = recognize(path, vad_filter=False, **common_kwargs)
+                require_recovery(result, active)
         _safe_put(out_queue, {"type": "result", "result": result})
     except BaseException as exc:
         _safe_put(
@@ -88,6 +94,7 @@ def start_transcription_process(
     device: str = "auto",
     cpu_threads: int = 0,
     num_workers: int = 1,
+    audio_only: bool = False,
     chunk_seconds: float = 0,
     initial_prompt: str | None = None,
 ) -> tuple[BaseProcess, mp.Queue]:
@@ -108,6 +115,7 @@ def start_transcription_process(
             out_queue,
             str(Path(audio_path).expanduser().resolve()),
             {
+                "audio_only": audio_only,
                 "model_size": model_size,
                 "speed_profile": speed_profile,
                 "language": language,

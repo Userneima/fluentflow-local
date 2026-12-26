@@ -21,7 +21,7 @@ import pytest
 from backend.core import job_store, task_activity
 from backend.core import task_flow as tf
 from backend.core.local_entry_guards import friendly_error
-from backend.core.local_error_diagnostics import NO_SPEECH, diagnose_error
+from backend.core.local_error_diagnostics import INCOMPLETE_TRANSCRIPT, NO_SPEECH, diagnose_error
 from backend.core.media_job import require_speech
 from backend.routers.agent_v1 import common
 from tests.test_task_steps import FLOW_SECONDS, Flow, _ctx, _job, _queued, _steps, _wire
@@ -85,13 +85,14 @@ def _run(monkeypatch, task_id, error):
     return flow
 
 
-def test_nothing_runs_after_a_transcription_that_heard_no_one(monkeypatch, task_id):
-    flow = _run(monkeypatch, task_id, NO_SPEECH)
+@pytest.mark.parametrize("reason", [NO_SPEECH, INCOMPLETE_TRANSCRIPT])
+def test_nothing_runs_after_an_unusable_transcription(monkeypatch, task_id, reason):
+    flow = _run(monkeypatch, task_id, reason)
 
     assert not (flow.cut_called or flow.note_called or flow.compressed or flow.delivered)
     steps = _steps(task_id)
     assert steps["transcribe"]["status"] == "failed"
-    assert steps["transcribe"]["error_reason"].startswith(NO_SPEECH)
+    assert steps["transcribe"]["error_reason"].startswith(reason)
     assert {name: steps[name]["status"] for name in ("cut", "note", "compress", "feishu")} == {
         "cut": "skipped", "note": "skipped", "compress": "skipped", "feishu": "skipped",
     }
