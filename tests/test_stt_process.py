@@ -84,6 +84,25 @@ class TestSttProcess(unittest.TestCase):
                 import shutil
                 shutil.rmtree(gap_dir, ignore_errors=True)
 
+    def test_gap_scratch_dir_uses_owner_only_permissions(self) -> None:
+        import os
+        import stat
+        import tempfile
+        from pathlib import Path
+        from backend.core import stt_process
+
+        if os.name == "nt":
+            self.skipTest("POSIX directory mode check")
+        with tempfile.TemporaryDirectory() as base:
+            target = Path(base) / "gap_private"
+            with stt_process._gap_scratch_dir(str(target)) as created:
+                self.assertEqual(created, target)
+                self.assertEqual(stat.S_IMODE(created.stat().st_mode), 0o700)
+                with self.assertRaises(FileExistsError):
+                    with stt_process._gap_scratch_dir(str(target)):
+                        pass
+            self.assertFalse(target.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

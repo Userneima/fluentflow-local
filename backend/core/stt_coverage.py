@@ -9,8 +9,10 @@ continuous gaps.
 from __future__ import annotations
 
 import dataclasses
+import os
 import wave
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -71,9 +73,25 @@ def _audible(path: Path) -> set[int]:
     return active
 
 
-def _audible_gaps(active: set[int], covered: set[int], duration: float) -> tuple[GapSpan, ...]:
+def _audible_gaps(
+    active: set[int],
+    covered: set[int],
+    duration: float,
+    segments: Sequence[object] = (),
+) -> tuple[GapSpan, ...]:
     if not active:
         return ()
+
+    def _to_gap(windows: list[int]) -> GapSpan | None:
+        raw_start = float(min(windows) * _WINDOW)
+        end_sec = float(min(duration, (max(windows) + 1) * _WINDOW))
+        prior_end = max((s.end for s in segments if s.start < raw_start), default=raw_start)
+        start_sec = min(end_sec, max(raw_start, prior_end))
+        remaining = frozenset(w for w in windows if (w + 1) * _WINDOW > start_sec)
+        if len(remaining) < _MIN_GAP_WINDOWS or end_sec <= start_sec:
+            return None
+        return GapSpan(start_sec=start_sec, end_sec=end_sec, active_windows=remaining)
+
     gaps: list[GapSpan] = []
     current: list[int] = []
     for window in range(max(active) + 1):
@@ -82,22 +100,14 @@ def _audible_gaps(active: set[int], covered: set[int], duration: float) -> tuple
             current.append(window)
         else:
             if len(current) >= _MIN_GAP_WINDOWS:
-                gaps.append(
-                    GapSpan(
-                        start_sec=float(min(current) * _WINDOW),
-                        end_sec=float(min(duration, (max(current) + 1) * _WINDOW)),
-                        active_windows=frozenset(current),
-                    )
-                )
+                gap = _to_gap(current)
+                if gap is not None:
+                    gaps.append(gap)
             current = []
     if len(current) >= _MIN_GAP_WINDOWS:
-        gaps.append(
-            GapSpan(
-                start_sec=float(min(current) * _WINDOW),
-                end_sec=float(min(duration, (max(current) + 1) * _WINDOW)),
-                active_windows=frozenset(current),
-            )
-        )
+        gap = _to_gap(current)
+        if gap is not None:
+            gaps.append(gap)
     return tuple(gaps)
 
 
@@ -125,7 +135,7 @@ def plan_recovery(path: Path, result: TranscriptionResult) -> RecoveryPlan | Non
         return None
     covered_active = len(covered & active)
     coverage = covered_active / len(active)
-    gaps = _audible_gaps(active, covered, duration)
+    gaps = _audible_gaps(active, covered, duration, result.segments)
     if coverage >= _LOW_COVERAGE_RATIO and not gaps:
         return None
 
@@ -183,7 +193,8 @@ def slice_wav(src_path: Path, dst_path: Path, start_sec: float, end_sec: float) 
             return False
         src.setpos(start_frame)
         frames = src.readframes(end_frame - start_frame)
-    with wave.open(str(dst_path), "wb") as dst:
+    fd = os.open(dst_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as raw, wave.open(raw, "wb") as dst:
         dst.setparams(params)
         dst.writeframes(frames)
     return True
@@ -220,19 +231,51 @@ def merge_gap_results(
 ) -> TranscriptionResult:
     if accepted:
         ranges = [(gap.start_sec, gap.end_sec) for gap, _ in accepted]
-        merged = [
+        kept_base = [
             segment
             for segment in base.segments
             if not any(start <= segment.start < end for start, end in ranges)
         ]
-        for _, gap_result in accepted:
-            merged.extend(gap_result.segments)
+        accepted_kept = []
+        for gap, gap_result in accepted:
+            gap_segs = [
+                segment
+                for segment in gap_result.segments
+                if not any(segment.start < kept.end and segment.end > kept.start for kept in kept_base)
+            ]
+            accepted_kept.append((gap, gap_segs, gap_result.language))
+        merged = list(kept_base)
+        for _, gap_segs, _ in accepted_kept:
+            merged.extend(gap_segs)
         merged.sort(key=lambda segment: (segment.start, segment.end))
+
+        lang_seconds: dict[str, float] = {}
+        if base.language:
+            base_sec = sum(max(0.0, s.end - s.start) for s in kept_base)
+            if base_sec > 0:
+                lang_seconds[base.language] = base_sec
+        for _, gap_segs, gap_lang in accepted_kept:
+            if gap_lang:
+                gap_sec = sum(max(0.0, s.end - s.start) for s in gap_segs)
+                if gap_sec > 0:
+                    lang_seconds[gap_lang] = lang_seconds.get(gap_lang, 0.0) + gap_sec
+        chosen_language = (
+            max(lang_seconds, key=lang_seconds.get)
+            if lang_seconds
+            else base.language or next((res.language for _, res in accepted if res.language), None)
+        )
+        chosen_prob = (
+            base.language_probability
+            if chosen_language == base.language and len(lang_seconds) <= 1
+            else None
+        )
+
         merged_result = dataclasses.replace(
             base,
             text=" ".join(segment.text for segment in merged),
             segments=tuple(merged),
-            language=base.language or next((res.language for _, res in accepted if res.language), None),
+            language=chosen_language,
+            language_probability=chosen_prob,
             vad_filter=False,
             speech_seconds=None,
         )

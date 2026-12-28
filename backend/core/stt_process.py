@@ -40,7 +40,8 @@ def _cleanup_gap_dir(process: BaseProcess | None) -> None:
 def _gap_scratch_dir(configured: str | None) -> Iterator[Path]:
     if configured:
         path = Path(configured)
-        path.mkdir(parents=True, exist_ok=True)
+        # Create exclusively with owner-only mode so shared temp dirs stay private.
+        os.mkdir(path, 0o700)
         try:
             yield path
         finally:

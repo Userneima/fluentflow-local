@@ -279,9 +279,99 @@ def test_long_silent_middle_gap_does_not_trigger_retry(tmp_path, monkeypatch):
     stt_process._transcribe_worker(events, str(path), {})
     last = list(events.queue)[-1]
 
-    assert calls == [(600.0, True)]
+    assert calls == [(total * 30.0, True)]
     assert last["type"] == "result"
     assert last["result"].vad_filter is True
+
+
+def test_merged_gap_recovery_picks_majority_language_and_clears_stale_probability():
+    from backend.core import stt_coverage
+
+    active = frozenset(range(10))
+    base_segs = (
+        local_stt.TranscriptSegment(0.0, 10.0, "opening line"),
+        local_stt.TranscriptSegment(30.0, 40.0, "second line"),
+    )
+    base_en = local_stt.TranscriptionResult(
+        "opening line second line", base_segs, "en", 0.9, 300.0, vad_filter=True
+    )
+    gap_indices = list(range(2, 10))
+    gap_zh = _result_for(gap_indices, 240.0, vad_filter=False)
+    gap = stt_coverage.GapSpan(60.0, 300.0, frozenset(gap_indices))
+
+    merged = stt_coverage.merge_gap_results(base_en, [(gap, gap_zh)], active)
+    assert merged.language == "zh"
+    assert merged.language_probability is None
+
+    base_zh = local_stt.TranscriptionResult(
+        "开场内容 第二句内容", base_segs, "zh", 0.92, 300.0, vad_filter=True
+    )
+    merged_same = stt_coverage.merge_gap_results(base_zh, [(gap, gap_zh)], active)
+    assert merged_same.language == "zh"
+    assert merged_same.language_probability == 0.92
+
+
+def test_gap_boundary_crossing_segment_is_not_duplicated(tmp_path, monkeypatch):
+    from backend.core import stt_coverage
+
+    # 20 active windows: 0..6 and 13..19 covered, 7..12 uncovered.
+    # Segment in window 6 crosses 210s boundary to 218s -> gap slice starts at 218s (172s long).
+    total = 20
+    path = _wav_with_windows(tmp_path / "boundary.wav", total, set(range(total)))
+    keep_indices = list(range(0, 7)) + list(range(13, 20))
+    base_segs = list(_segments_for(keep_indices))
+    base_segs[6] = local_stt.TranscriptSegment(209.0, 218.0, "跨界原句保留")
+    pass1 = local_stt.TranscriptionResult(
+        " ".join(s.text for s in base_segs), tuple(base_segs), "zh", 0.9, total * 30.0
+    )
+    gap_indices = list(range(7, 13))
+    gap_segs = list(_segments_for(gap_indices, offset=218.0))
+    gap_segs[0] = local_stt.TranscriptSegment(0.0, 4.0, gap_segs[0].text)
+    gap_pass = local_stt.TranscriptionResult(
+        " ".join(s.text for s in gap_segs), tuple(gap_segs), "zh", None, 172.0, vad_filter=False
+    )
+
+    events = queue.Queue()
+    calls = []
+
+    def recognize(audio_path, **kwargs):
+        calls.append((_wav_duration(audio_path), kwargs.get("vad_filter", True)))
+        return pass1 if len(calls) == 1 else gap_pass
+
+    monkeypatch.setattr(local_stt, "transcribe_audio", recognize)
+    stt_process._transcribe_worker(events, str(path), {})
+    last = list(events.queue)[-1]
+
+    assert calls == [(600.0, True), (172.0, False)]
+    segs = last["result"].segments
+    assert all(segs[i].start >= segs[i - 1].end for i in range(1, len(segs)))
+    assert sum(1 for s in segs if s.text == "跨界原句保留") == 1
+
+    # Direct merge guard also drops a gap segment that overlaps a kept base segment.
+    gap = stt_coverage.GapSpan(210.0, 390.0, frozenset(gap_indices))
+    overlapping = _segments_for(gap_indices)
+    overlapping = (
+        local_stt.TranscriptSegment(212.0, 220.0, "重复部分"),
+        *overlapping[1:],
+    )
+    gap_res = local_stt.TranscriptionResult(
+        " ".join(s.text for s in overlapping), overlapping, "zh", None, 180.0, vad_filter=False
+    )
+    merged = stt_coverage.merge_gap_results(pass1, [(gap, gap_res)], frozenset(range(total)))
+    assert all(s.text != "重复部分" for s in merged.segments)
+
+
+def test_slice_wav_uses_owner_only_permissions(tmp_path):
+    import os
+    import stat
+    from backend.core import stt_coverage
+
+    if os.name == "nt":
+        pytest.skip("POSIX file mode check")
+    src = _wav_with_windows(tmp_path / "src.wav", 2, {0, 1})
+    dst = tmp_path / "slice.wav"
+    assert stt_coverage.slice_wav(src, dst, 0.0, 30.0)
+    assert stat.S_IMODE(dst.stat().st_mode) == 0o600
 
 
 def test_gap_plus_scattered_omissions_unable_to_reach_sixty_percent_triggers_full_retry(tmp_path, monkeypatch):
