@@ -74,6 +74,17 @@ _PAD_SECONDS = 0.4
 _MERGE_GAP_SECONDS = 0.35
 # Below this a "run" is a click or a chair, not speech worth a model pass.
 _MIN_RUN_SECONDS = 0.5
+# Silero VAD v6 runs one continuous LSTM across the input; on far-field or
+# reverberant audio its probabilities decay to zero within 10-30s. Resetting
+# it across overlapping short windows keeps far-field speech audible while
+# still rejecting silence and steady noise.
+_VAD_THRESHOLD = 0.35
+_VAD_WINDOW_SECONDS = 10.0
+_VAD_STEP_SECONDS = 8.0
+# Multi-sample language detection across voiced stretches stops noisy openings
+# or short runs from drifting into the wrong language.
+_LANG_DETECT_SAMPLES = 7
+_LANG_DETECT_MIN_CONFIDENCE = 0.6
 
 
 @dataclass(frozen=True)
@@ -152,12 +163,43 @@ def resolve_repo(model_size: str | None) -> str:
     return _MLX_REPOS.get((model_size or "").strip(), _DEFAULT_REPO)
 
 
+def _vad_speech_timestamps(audio, options) -> list[dict[str, int]]:
+    """Run Silero VAD across overlapping short windows so its state resets."""
+    from faster_whisper.vad import get_speech_timestamps
+
+    total = len(audio)
+    win = int(_VAD_WINDOW_SECONDS * SAMPLE_RATE)
+    step = int(_VAD_STEP_SECONDS * SAMPLE_RATE)
+    warm = win - step
+    if total <= win:
+        return list(get_speech_timestamps(audio, options, sampling_rate=SAMPLE_RATE))
+
+    stamps: list[dict[str, int]] = []
+    pos = 0
+    while pos < total:
+        slice_start = max(0, pos - warm)
+        slice_end = min(total, pos + step)
+        for stamp in get_speech_timestamps(
+            audio[slice_start:slice_end], options, sampling_rate=SAMPLE_RATE
+        ):
+            g_start = slice_start + int(stamp["start"])
+            g_end = slice_start + int(stamp["end"])
+            if g_end <= pos:
+                continue
+            if pos > 0 and g_start < pos:
+                g_start = pos
+            if g_end > g_start:
+                stamps.append({"start": g_start, "end": g_end})
+        pos = slice_end
+    return stamps
+
+
 def _speech_runs(audio, vad_parameters: dict[str, Any] | None) -> list[tuple[float, float]]:
     """Speech regions in seconds, via the same VAD the faster-whisper lane uses."""
-    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    from faster_whisper.vad import VadOptions
 
-    options = VadOptions(**(vad_parameters or {}))
-    stamps = get_speech_timestamps(audio, options, sampling_rate=SAMPLE_RATE)
+    options = VadOptions(**{"threshold": _VAD_THRESHOLD, **(vad_parameters or {})})
+    stamps = _vad_speech_timestamps(audio, options)
 
     total = len(audio) / SAMPLE_RATE
     # `voiced` tracks the un-padded speech inside each run, and the minimum
@@ -171,11 +213,100 @@ def _speech_runs(audio, vad_parameters: dict[str, Any] | None) -> list[tuple[flo
         start = max(0.0, speech_start - _PAD_SECONDS)
         end = min(total, speech_end + _PAD_SECONDS)
         if runs and start - runs[-1][1] <= _MERGE_GAP_SECONDS:
-            runs[-1][1] = end
+            runs[-1][1] = max(runs[-1][1], end)
             runs[-1][2] += speech_end - speech_start
         else:
             runs.append([start, end, speech_end - speech_start])
     return [(start, end) for start, end, voiced in runs if voiced >= _MIN_RUN_SECONDS]
+
+
+def _sample_voiced_clips(audio, runs: list[tuple[float, float]]) -> list[Any]:
+    """Extract up to `_LANG_DETECT_SAMPLES` voiced clips (<=30s each) evenly."""
+    import numpy as np
+
+    if not runs:
+        return []
+    total_voiced = sum(end - start for start, end in runs)
+    long_runs = [(s, e) for s, e in runs if (e - s) >= 2.0]
+    candidates = long_runs if sum(e - s for s, e in long_runs) >= total_voiced * 0.1 else runs
+    total_cand = sum(e - s for s, e in candidates)
+    if total_cand < 0.5:
+        return []
+
+    if total_cand <= 30.0:
+        offsets = [0.0]
+    else:
+        n = min(_LANG_DETECT_SAMPLES, max(2, int(total_cand // 15) + 1))
+        span = max(0.0, total_cand - 15.0)
+        offsets = [span * i / (n - 1) for i in range(n)]
+
+    clips: list[Any] = []
+    for target in offsets:
+        parts: list[Any] = []
+        remaining = 30.0
+        cursor = 0.0
+        for s, e in candidates:
+            dur = e - s
+            if cursor + dur <= target:
+                cursor += dur
+                continue
+            take_start = s + max(0.0, target - cursor)
+            take_len = min(e - take_start, remaining)
+            if take_len > 0:
+                piece = audio[int(take_start * SAMPLE_RATE):int((take_start + take_len) * SAMPLE_RATE)]
+                if len(piece) > 0:
+                    parts.append(piece)
+                    remaining -= len(piece) / SAMPLE_RATE
+            cursor += dur
+            if remaining <= 0.0:
+                break
+        if parts:
+            clip = parts[0] if len(parts) == 1 else np.concatenate(parts)
+            if len(clip) >= int(0.5 * SAMPLE_RATE):
+                clips.append(clip)
+    return clips
+
+
+def _detect_recording_language(audio, runs: list[tuple[float, float]], repo: str) -> str | None:
+    """Detect a single recording language by averaging probabilities across voiced samples."""
+    try:
+        transcribe_module = importlib.import_module("mlx_whisper.transcribe")
+        audio_module = importlib.import_module("mlx_whisper.audio")
+        holder = transcribe_module.ModelHolder
+        mx = transcribe_module.mx
+        model = holder.get_model(repo, mx.float16)
+        if not (hasattr(model, "detect_language") and hasattr(model, "dims")):
+            return None
+
+        clips = _sample_voiced_clips(audio, runs)
+        if not clips:
+            return None
+
+        scores: dict[str, float] = {}
+        total_weight = 0.0
+        for clip in clips:
+            weight = min(len(clip) / SAMPLE_RATE, 30.0)
+            mel = audio_module.log_mel_spectrogram(
+                clip, n_mels=model.dims.n_mels, padding=audio_module.N_SAMPLES
+            )
+            mel_seg = audio_module.pad_or_trim(mel, audio_module.N_FRAMES, axis=-2).astype(mx.float16)
+            _, probs = model.detect_language(mel_seg)
+            total_weight += weight
+            for code, prob in probs.items():
+                scores[code] = scores.get(code, 0.0) + float(prob) * weight
+
+        if total_weight <= 0 or not scores:
+            return None
+        best_lang, best_score = max(scores.items(), key=lambda item: item[1])
+        confidence = best_score / total_weight
+        logger.info(
+            "MLX lane: multi-sample language vote across %d clip(s) -> %s (%.3f)",
+            len(clips), best_lang, confidence,
+        )
+        return best_lang if confidence >= _LANG_DETECT_MIN_CONFIDENCE else None
+    except Exception as exc:  # noqa: BLE001 - fall back to per-run auto detection
+        logger.info("MLX lane: multi-sample language detection skipped: %s", exc)
+        return None
 
 
 def transcribe(
@@ -262,17 +393,19 @@ def transcribe(
             load_seconds = round(time.perf_counter() - load_started, 3)
     except Exception as exc:  # noqa: BLE001 - only the measurement is lost
         logger.info("MLX lane: could not preload %s separately: %s", repo, exc)
+    decode_language = language or _detect_recording_language(audio, runs, repo)
     started_at = time.perf_counter()
     first_run_seconds: float | None = None
     done = 0.0
     first_seen = False
 
     for index, (start, end) in enumerate(runs):
+        clip_duration = end - start
         clip = audio[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)]
         result = mlx_whisper.transcribe(
             clip,
             path_or_hf_repo=repo,
-            language=language,
+            language=decode_language,
             initial_prompt=initial_prompt,
             word_timestamps=word_timestamps,
             # Each run decodes from a clean slate. Carrying context across runs is
@@ -281,34 +414,53 @@ def transcribe(
         )
         if index == 0:
             first_run_seconds = round(time.perf_counter() - started_at, 3)
-        run_language = language or result.get("language")
+        run_language = decode_language or result.get("language")
         run_languages.append(run_language)
         if run_language:
-            language_seconds[run_language] = language_seconds.get(run_language, 0.0) + (end - start)
+            language_seconds[run_language] = language_seconds.get(run_language, 0.0) + clip_duration
 
         for raw in result.get("segments") or []:
             text = (raw.get("text") or "").strip()
             if not text:
                 continue
+            raw_start = float(raw["start"])
+            raw_end = float(raw["end"])
+            # mlx_whisper pads clips shorter than 30s with zeros and can invent
+            # timestamps inside that padding past the real end of the clip.
+            if raw_start >= clip_duration or raw_end <= 0.0:
+                continue
+            seg_start = max(0.0, raw_start)
+            seg_end = min(clip_duration, raw_end)
+            if seg_end <= seg_start:
+                continue
             if not first_seen:
                 first_seen = True
                 if on_status:
                     on_status("transcribing_segments")
-            words = tuple(
-                {
-                    "start": round(float(w["start"]) + start, 3),
-                    "end": round(float(w["end"]) + start, 3),
+            words_list: list[dict[str, Any]] = []
+            for w in raw.get("words") or []:
+                if w.get("start") is None or w.get("end") is None:
+                    continue
+                w_raw_start = float(w["start"])
+                w_raw_end = float(w["end"])
+                if w_raw_start >= clip_duration or w_raw_end <= 0.0:
+                    continue
+                w_start = max(0.0, w_raw_start)
+                w_end = min(clip_duration, w_raw_end)
+                if w_end <= w_start:
+                    continue
+                words_list.append({
+                    "start": round(w_start + start, 3),
+                    "end": round(w_end + start, 3),
                     "text": str(w.get("word") or "").strip(),
                     "conf": w.get("probability"),
-                }
-                for w in (raw.get("words") or [])
-                if w.get("start") is not None and w.get("end") is not None
-            )
+                })
+            words = tuple(words_list)
             segment_runs.append(index)
             segments.append(
                 RawSegment(
-                    start=round(float(raw["start"]) + start, 3),
-                    end=round(float(raw["end"]) + start, 3),
+                    start=round(seg_start + start, 3),
+                    end=round(seg_end + start, 3),
                     text=text,
                     no_speech_prob=raw.get("no_speech_prob"),
                     avg_logprob=raw.get("avg_logprob"),
@@ -317,11 +469,11 @@ def transcribe(
                 )
             )
 
-        done += end - start
+        done += clip_duration
         if on_progress and voiced > 0:
             on_progress(min(done / voiced, 1.0))
 
-    detected_language = language or (
+    detected_language = decode_language or (
         max(language_seconds, key=language_seconds.get) if language_seconds else None
     )
     segments = _without_stray_outros(segments, segment_runs, run_languages, detected_language)

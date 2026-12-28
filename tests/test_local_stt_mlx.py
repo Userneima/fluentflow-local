@@ -77,8 +77,79 @@ class TestSpeechRuns(unittest.TestCase):
 
     def _runs(self, stamps, seconds=30.0):
         audio = np.zeros(int(seconds * local_stt_mlx.SAMPLE_RATE), dtype=np.float32)
-        with mock.patch("faster_whisper.vad.get_speech_timestamps", return_value=stamps):
+        with mock.patch.object(local_stt_mlx, "_vad_speech_timestamps", return_value=stamps):
             return local_stt_mlx._speech_runs(audio, None)
+
+    def test_default_threshold_is_lowered_and_explicit_override_wins(self) -> None:
+        audio = np.zeros(16000 * 5, dtype=np.float32)
+        seen = []
+
+        def fake_ts(_audio, options):
+            seen.append(options)
+            return []
+
+        with mock.patch.object(local_stt_mlx, "_vad_speech_timestamps", side_effect=fake_ts):
+            local_stt_mlx._speech_runs(audio, {"min_silence_duration_ms": 500})
+            local_stt_mlx._speech_runs(audio, {"threshold": 0.6, "min_silence_duration_ms": 350})
+
+        self.assertAlmostEqual(seen[0].threshold, 0.35)
+        self.assertEqual(seen[0].min_silence_duration_ms, 500)
+        self.assertAlmostEqual(seen[1].threshold, 0.6)
+        self.assertEqual(seen[1].min_silence_duration_ms, 350)
+
+    def test_vad_timestamps_single_call_on_short_audio(self) -> None:
+        sr = local_stt_mlx.SAMPLE_RATE
+        audio = np.zeros(8 * sr, dtype=np.float32)
+        calls = []
+
+        def fake_get(chunk, options, sampling_rate=16000):
+            calls.append(len(chunk))
+            return [{"start": sr, "end": 3 * sr}]
+
+        with mock.patch("faster_whisper.vad.get_speech_timestamps", side_effect=fake_get):
+            stamps = local_stt_mlx._vad_speech_timestamps(audio, object())
+
+        self.assertEqual(calls, [8 * sr])
+        self.assertEqual(stamps, [{"start": sr, "end": 3 * sr}])
+
+    def test_vad_timestamps_reset_in_overlapping_windows(self) -> None:
+        sr = local_stt_mlx.SAMPLE_RATE
+        audio = np.zeros(25 * sr, dtype=np.float32)
+        slices = []
+
+        def fake_get(chunk, options, sampling_rate=16000):
+            slices.append(len(chunk))
+            idx = len(slices)
+            if idx == 1:
+                # 0..8s
+                return [{"start": 1 * sr, "end": 4 * sr}]
+            if idx == 2:
+                # slice is 6..16s (pos=8s, warmup=6..8s):
+                # first stamp sits wholly inside warmup (dropped),
+                # second crosses pos=8s (clamped to 8s..11s).
+                return [
+                    {"start": 0, "end": 2 * sr},
+                    {"start": 1 * sr, "end": 5 * sr},
+                ]
+            if idx == 3:
+                # slice is 14..24s (pos=16s): stamp at 18..22s
+                return [{"start": 4 * sr, "end": 8 * sr}]
+            # slice is 22..25s (pos=24s): stamp at 24..25s
+            return [{"start": 2 * sr, "end": 3 * sr}]
+
+        with mock.patch("faster_whisper.vad.get_speech_timestamps", side_effect=fake_get):
+            stamps = local_stt_mlx._vad_speech_timestamps(audio, object())
+
+        self.assertEqual(slices, [8 * sr, 10 * sr, 10 * sr, 3 * sr])
+        self.assertEqual(
+            stamps,
+            [
+                {"start": 1 * sr, "end": 4 * sr},
+                {"start": 8 * sr, "end": 11 * sr},
+                {"start": 18 * sr, "end": 22 * sr},
+                {"start": 24 * sr, "end": 25 * sr},
+            ],
+        )
 
     def test_silence_between_runs_is_excluded(self) -> None:
         sr = local_stt_mlx.SAMPLE_RATE
@@ -221,6 +292,119 @@ class TestRecordingLanguage(unittest.TestCase):
 
         self.assertEqual(detected, "zh")
         self.assertIn("Thank you.", texts)
+
+    def _detect_with_probs(self, sample_probs, runs, audio_seconds=600):
+        import sys
+        import types
+
+        seen_clips = []
+        seq = iter(sample_probs)
+
+        class FakeModel:
+            dims = types.SimpleNamespace(n_mels=80)
+
+            def detect_language(self, _mel):
+                return None, next(seq)
+
+        class Holder:
+            @classmethod
+            def get_model(cls, _path, _dtype):
+                return FakeModel()
+
+        def fake_mel(clip, n_mels, padding):
+            seen_clips.append(len(clip))
+            return np.zeros((10, n_mels), dtype=np.float32)
+
+        fake_transcribe = types.SimpleNamespace(
+            ModelHolder=Holder, mx=types.SimpleNamespace(float16="float16"),
+        )
+        fake_audio = types.SimpleNamespace(
+            log_mel_spectrogram=fake_mel,
+            pad_or_trim=lambda arr, length, axis=-2: arr,
+            N_SAMPLES=480000,
+            N_FRAMES=3000,
+        )
+        audio = np.zeros(local_stt_mlx.SAMPLE_RATE * audio_seconds, dtype=np.float32)
+        with mock.patch.dict(sys.modules, {
+            "mlx_whisper.transcribe": fake_transcribe,
+            "mlx_whisper.audio": fake_audio,
+        }):
+            return local_stt_mlx._detect_recording_language(audio, runs, "repo"), seen_clips
+
+    def test_multi_sample_language_vote_ignores_noisy_opening(self) -> None:
+        probs = [
+            {"en": 0.9, "zh": 0.1},
+            {"zh": 0.95, "en": 0.05},
+            {"zh": 0.92, "en": 0.08},
+            {"zh": 0.96, "en": 0.04},
+            {"zh": 0.94, "en": 0.06},
+            {"zh": 0.97, "en": 0.03},
+            {"zh": 0.98, "en": 0.02},
+        ]
+        runs = [(i * 80.0, i * 80.0 + 40.0) for i in range(7)]
+        detected, clips = self._detect_with_probs(probs, runs)
+        self.assertEqual(detected, "zh")
+        self.assertEqual(len(clips), 7)
+
+    def test_balanced_bilingual_samples_stay_unlocked(self) -> None:
+        probs = [
+            {"zh": 0.95, "en": 0.05},
+            {"en": 0.95, "zh": 0.05},
+            {"zh": 0.95, "en": 0.05},
+            {"en": 0.95, "zh": 0.05},
+        ]
+        runs = [(0.0, 20.0), (20.0, 40.0), (40.0, 60.0), (60.0, 80.0)]
+        detected, _ = self._detect_with_probs(probs, runs, audio_seconds=100)
+        self.assertIsNone(detected)
+
+    def test_single_long_run_samples_multiple_offsets(self) -> None:
+        probs = [{"zh": 0.95, "en": 0.05}] * 7
+        detected, clips = self._detect_with_probs(probs, [(0.0, 300.0)], audio_seconds=300)
+        self.assertEqual(detected, "zh")
+        self.assertEqual(len(clips), 7)
+
+    def test_zero_pad_ghost_segments_and_words_are_dropped_or_clamped(self) -> None:
+        import sys
+        import tempfile
+        import types
+
+        def fake_transcribe(clip, **kwargs):
+            return {
+                "language": "zh",
+                "segments": [
+                    {
+                        "start": -0.2,
+                        "end": 7.5,
+                        "text": "有效句",
+                        "words": [
+                            {"start": -0.1, "end": 1.0, "word": "有"},
+                            {"start": 4.5, "end": 6.8, "word": "效"},
+                            {"start": 6.2, "end": 8.0, "word": "越界"},
+                        ],
+                    },
+                    {"start": 13.4, "end": 18.5, "text": "填充幻觉"},
+                ],
+            }
+
+        fake_mlx = types.SimpleNamespace(transcribe=fake_transcribe)
+        with tempfile.NamedTemporaryFile(suffix=".wav") as audio_file, \
+                mock.patch.dict(sys.modules, {"mlx_whisper": fake_mlx}), \
+                mock.patch("faster_whisper.audio.decode_audio", return_value=np.zeros(16000 * 30, dtype=np.float32)), \
+                mock.patch.object(local_stt_mlx, "_speech_runs", return_value=[(10.0, 15.8)]):
+            segments, _info, _ = local_stt_mlx.transcribe(
+                audio_file.name, language="zh", word_timestamps=True
+            )
+
+        self.assertEqual([s.text for s in segments], ["有效句"])
+        self.assertEqual(segments[0].start, 10.0)
+        self.assertEqual(segments[0].end, 15.8)
+        self.assertEqual(
+            segments[0].words,
+            (
+                {"start": 10.0, "end": 11.0, "text": "有", "conf": None},
+                {"start": 14.5, "end": 15.8, "text": "效", "conf": None},
+            ),
+        )
 
 
 

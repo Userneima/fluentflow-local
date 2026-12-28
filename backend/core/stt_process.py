@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing as mp
 import os
 import queue
+import tempfile
 import traceback
 from multiprocessing.process import BaseProcess
 from pathlib import Path
@@ -25,7 +26,14 @@ def _transcribe_worker(
 ) -> None:
     from backend.core.local_stt import DEFAULT_MODEL_SIZE, transcribe_audio, transcribe_audio_chunked
 
-    from backend.core.stt_coverage import require_recovery, suspect_windows
+    from backend.core.stt_coverage import (
+        gap_recovered,
+        merge_gap_results,
+        plan_recovery,
+        require_recovery,
+        shift_result,
+        slice_wav,
+    )
 
     def on_progress(value: float) -> None:
         _safe_put(out_queue, {"type": "progress", "value": float(value)})
@@ -58,12 +66,44 @@ def _transcribe_worker(
         result = recognize(path, **common_kwargs)
         # An empty video still belongs to the screen-text fallback.
         if result.segments or options.get("audio_only"):
-            active = suspect_windows(path, result)
-            if active:
+            plan = plan_recovery(path, result)
+            if plan:
                 on_status("retrying_without_vad")
-                # A sparse intro cannot decide the language of the remaining audio.
-                result = recognize(path, vad_filter=False, **common_kwargs)
-                require_recovery(result, active)
+                if plan.mode == "full":
+                    # A sparse intro cannot decide the language of the remaining audio.
+                    result = recognize(path, vad_filter=False, **common_kwargs)
+                    require_recovery(result, plan.active)
+                else:
+                    accepted = []
+                    total_gap_seconds = sum(max(0.0, gap.end_sec - gap.start_sec) for gap in plan.gaps)
+                    done_gap_seconds = 0.0
+                    with tempfile.TemporaryDirectory(prefix="fluentflow_stt_gaps_") as tmp_dir:
+                        for index, gap in enumerate(plan.gaps):
+                            gap_duration = max(0.0, gap.end_sec - gap.start_sec)
+                            slice_path = Path(tmp_dir) / f"gap_{index:03d}.wav"
+                            if not slice_wav(path, slice_path, gap.start_sec, gap.end_sec):
+                                continue
+
+                            def gap_progress(
+                                frac: float,
+                                *,
+                                offset: float = done_gap_seconds,
+                                span: float = gap_duration,
+                            ) -> None:
+                                if total_gap_seconds > 0:
+                                    clamped = max(0.0, min(float(frac or 0.0), 1.0))
+                                    on_progress(min((offset + clamped * span) / total_gap_seconds, 1.0))
+
+                            gap_kwargs = {**common_kwargs, "on_progress": gap_progress}
+                            # Keep configured language (default "auto") so a sparse pass cannot lock the wrong one.
+                            gap_result = recognize(slice_path, vad_filter=False, **gap_kwargs)
+                            shifted = shift_result(gap_result, gap.start_sec)
+                            if gap_recovered(shifted, gap.active_windows):
+                                accepted.append((gap, shifted))
+                            done_gap_seconds += gap_duration
+                            if total_gap_seconds > 0:
+                                on_progress(min(done_gap_seconds / total_gap_seconds, 1.0))
+                    result = merge_gap_results(result, accepted, plan.active)
         _safe_put(out_queue, {"type": "result", "result": result})
     except BaseException as exc:
         _safe_put(
