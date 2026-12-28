@@ -61,6 +61,29 @@ class TestSttProcess(unittest.TestCase):
                 process.kill()
             process.join(timeout=1)
 
+    def test_terminate_process_removes_tracked_gap_scratch_dir(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from backend.core import stt_process
+
+        ctx = mp.get_context("spawn")
+        process = ctx.Process(target=_sleep_for_cancel_test)
+        process.start()
+        gap_dir = Path(tempfile.mkdtemp(prefix="fluentflow_stt_gaps_test_"))
+        (gap_dir / "gap_000.wav").write_bytes(b"slice")
+        try:
+            with stt_process._GAP_DIRS_LOCK:
+                stt_process._GAP_DIRS[process.pid] = (process, gap_dir)
+            self.assertTrue(terminate_process(process, timeout=0.5))
+            self.assertFalse(gap_dir.exists())
+        finally:
+            if process.is_alive():
+                process.kill()
+            process.join(timeout=1)
+            if gap_dir.exists():
+                import shutil
+                shutil.rmtree(gap_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

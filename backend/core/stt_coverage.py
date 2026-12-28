@@ -77,7 +77,10 @@ def _audible_gaps(active: set[int], covered: set[int], duration: float) -> tuple
     gaps: list[GapSpan] = []
     current: list[int] = []
     for window in range(max(active) + 1):
-        if window in covered:
+        # Silence resets the run: separate audible stretches must not bridge across it.
+        if window in active and window not in covered:
+            current.append(window)
+        else:
             if len(current) >= _MIN_GAP_WINDOWS:
                 gaps.append(
                     GapSpan(
@@ -87,8 +90,6 @@ def _audible_gaps(active: set[int], covered: set[int], duration: float) -> tuple
                     )
                 )
             current = []
-        elif window in active:
-            current.append(window)
     if len(current) >= _MIN_GAP_WINDOWS:
         gaps.append(
             GapSpan(
@@ -122,13 +123,20 @@ def plan_recovery(path: Path, result: TranscriptionResult) -> RecoveryPlan | Non
     active = _audible(path)
     if len(active) < _MIN_ACTIVE_WINDOWS:
         return None
-    coverage = len(covered & active) / len(active)
+    covered_active = len(covered & active)
+    coverage = covered_active / len(active)
     gaps = _audible_gaps(active, covered, duration)
     if coverage >= _LOW_COVERAGE_RATIO and not gaps:
         return None
 
     gap_active_total = sum(len(gap.active_windows) for gap in gaps)
-    if coverage <= _FULL_RETRY_COVERAGE_RATIO or not gaps or gap_active_total >= len(active) * _FULL_RETRY_GAP_SHARE:
+    # Only pick targeted gap retry when filling those gaps can clear the final bar.
+    if (
+        coverage <= _FULL_RETRY_COVERAGE_RATIO
+        or not gaps
+        or gap_active_total >= len(active) * _FULL_RETRY_GAP_SHARE
+        or covered_active + gap_active_total < len(active) * _RECOVERY_COVERAGE_RATIO
+    ):
         return RecoveryPlan(mode="full", active=frozenset(active), gaps=gaps)
     return RecoveryPlan(mode="gaps", active=frozenset(active), gaps=gaps)
 

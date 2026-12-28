@@ -5,11 +5,49 @@ from __future__ import annotations
 import multiprocessing as mp
 import os
 import queue
+import shutil
 import tempfile
+import threading
 import traceback
+import uuid
+from contextlib import contextmanager
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+_GAP_DIRS_LOCK = threading.Lock()
+_GAP_DIRS: dict[int, tuple[BaseProcess, Path]] = {}
+
+
+def _prune_gap_dirs() -> None:
+    with _GAP_DIRS_LOCK:
+        stale = [pid for pid, (proc, _path) in _GAP_DIRS.items() if not proc.is_alive()]
+        paths = [_GAP_DIRS.pop(pid)[1] for pid in stale]
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _cleanup_gap_dir(process: BaseProcess | None) -> None:
+    if process is None or process.pid is None:
+        return
+    with _GAP_DIRS_LOCK:
+        entry = _GAP_DIRS.pop(process.pid, None)
+    if entry is not None:
+        shutil.rmtree(entry[1], ignore_errors=True)
+
+
+@contextmanager
+def _gap_scratch_dir(configured: str | None) -> Iterator[Path]:
+    if configured:
+        path = Path(configured)
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            yield path
+        finally:
+            shutil.rmtree(path, ignore_errors=True)
+    else:
+        with tempfile.TemporaryDirectory(prefix="fluentflow_stt_gaps_") as tmp_dir:
+            yield Path(tmp_dir)
 
 
 def _safe_put(out_queue: mp.Queue, payload: dict[str, Any]) -> None:
@@ -77,29 +115,32 @@ def _transcribe_worker(
                     accepted = []
                     total_gap_seconds = sum(max(0.0, gap.end_sec - gap.start_sec) for gap in plan.gaps)
                     done_gap_seconds = 0.0
-                    with tempfile.TemporaryDirectory(prefix="fluentflow_stt_gaps_") as tmp_dir:
+                    with _gap_scratch_dir(options.get("gap_dir")) as tmp_dir:
                         for index, gap in enumerate(plan.gaps):
                             gap_duration = max(0.0, gap.end_sec - gap.start_sec)
-                            slice_path = Path(tmp_dir) / f"gap_{index:03d}.wav"
-                            if not slice_wav(path, slice_path, gap.start_sec, gap.end_sec):
-                                continue
+                            slice_path = tmp_dir / f"gap_{index:03d}.wav"
+                            try:
+                                if not slice_wav(path, slice_path, gap.start_sec, gap.end_sec):
+                                    continue
 
-                            def gap_progress(
-                                frac: float,
-                                *,
-                                offset: float = done_gap_seconds,
-                                span: float = gap_duration,
-                            ) -> None:
-                                if total_gap_seconds > 0:
-                                    clamped = max(0.0, min(float(frac or 0.0), 1.0))
-                                    on_progress(min((offset + clamped * span) / total_gap_seconds, 1.0))
+                                def gap_progress(
+                                    frac: float,
+                                    *,
+                                    offset: float = done_gap_seconds,
+                                    span: float = gap_duration,
+                                ) -> None:
+                                    if total_gap_seconds > 0:
+                                        clamped = max(0.0, min(float(frac or 0.0), 1.0))
+                                        on_progress(min((offset + clamped * span) / total_gap_seconds, 1.0))
 
-                            gap_kwargs = {**common_kwargs, "on_progress": gap_progress}
-                            # Keep configured language (default "auto") so a sparse pass cannot lock the wrong one.
-                            gap_result = recognize(slice_path, vad_filter=False, **gap_kwargs)
-                            shifted = shift_result(gap_result, gap.start_sec)
-                            if gap_recovered(shifted, gap.active_windows):
-                                accepted.append((gap, shifted))
+                                gap_kwargs = {**common_kwargs, "on_progress": gap_progress}
+                                # Keep configured language (default "auto") so a sparse pass cannot lock the wrong one.
+                                gap_result = recognize(slice_path, vad_filter=False, **gap_kwargs)
+                                shifted = shift_result(gap_result, gap.start_sec)
+                                if gap_recovered(shifted, gap.active_windows):
+                                    accepted.append((gap, shifted))
+                            finally:
+                                slice_path.unlink(missing_ok=True)
                             done_gap_seconds += gap_duration
                             if total_gap_seconds > 0:
                                 on_progress(min(done_gap_seconds / total_gap_seconds, 1.0))
@@ -146,6 +187,8 @@ def start_transcription_process(
         os.getcwd()
     except PermissionError as exc:
         raise RuntimeError(STT_FOLDER_ACCESS_LOST) from exc
+    _prune_gap_dirs()
+    gap_dir = Path(tempfile.gettempdir()) / f"fluentflow_stt_gaps_{uuid.uuid4().hex}"
     ctx = mp.get_context("spawn")
     out_queue: mp.Queue = ctx.Queue()
     process = ctx.Process(
@@ -164,11 +207,15 @@ def start_transcription_process(
                 "num_workers": num_workers,
                 "chunk_seconds": chunk_seconds,
                 "initial_prompt": initial_prompt,
+                "gap_dir": str(gap_dir),
             },
         ),
         daemon=True,
     )
     process.start()
+    if process.pid is not None:
+        with _GAP_DIRS_LOCK:
+            _GAP_DIRS[process.pid] = (process, gap_dir)
     return process, out_queue
 
 
@@ -189,13 +236,17 @@ def terminate_process(process: BaseProcess | None, *, timeout: float = 2.0) -> b
         return True
     if not process.is_alive():
         process.join(timeout=0)
+        _cleanup_gap_dir(process)
         return True
     process.terminate()
     process.join(timeout=timeout)
     if process.is_alive():
         process.kill()
         process.join(timeout=timeout)
-    return not process.is_alive()
+    alive = process.is_alive()
+    if not alive:
+        _cleanup_gap_dir(process)
+    return not alive
 
 
 __all__ = [

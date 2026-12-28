@@ -282,3 +282,54 @@ def test_long_silent_middle_gap_does_not_trigger_retry(tmp_path, monkeypatch):
     assert calls == [(600.0, True)]
     assert last["type"] == "result"
     assert last["result"].vad_filter is True
+
+
+def test_gap_plus_scattered_omissions_unable_to_reach_sixty_percent_triggers_full_retry(tmp_path, monkeypatch):
+    # 30 active windows: 9 covered (30%), one 6-window gap (9..14), rest scattered.
+    # Filling only the gap yields 15/30 (50% < 60%) -> must fall back to full retry.
+    total = 30
+    path = _wav_with_windows(tmp_path / "mixed.wav", total, set(range(total)))
+    covered = [0, 2, 4, 6, 8, 16, 19, 23, 27]
+    pass1 = _result_for(covered, total * 30.0)
+    pass2 = _result_for(list(range(total)), total * 30.0, vad_filter=False)
+
+    events = queue.Queue()
+    calls = []
+
+    def recognize(audio_path, **kwargs):
+        calls.append((_wav_duration(audio_path), kwargs.get("vad_filter", True)))
+        return pass1 if len(calls) == 1 else pass2
+
+    monkeypatch.setattr(local_stt, "transcribe_audio", recognize)
+    stt_process._transcribe_worker(events, str(path), {})
+    last = list(events.queue)[-1]
+
+    assert calls == [(900.0, True), (900.0, False)]
+    assert last["type"] == "result"
+    assert last["result"].vad_filter is False
+
+
+def test_silence_splits_audible_gap_runs(tmp_path, monkeypatch):
+    # Two 3-window (90s) uncovered audible stretches separated by 10 silent windows.
+    # Overall active windows: 10 covered + 6 uncovered = 16 (62.5% covered).
+    # Silence must break the run so neither 3-window stretch triggers retry.
+    total = 26
+    covered = set(range(0, 5)) | set(range(21, 26))
+    active = covered | {5, 6, 7} | {18, 19, 20}
+    path = _wav_with_windows(tmp_path / "split_silence.wav", total, active)
+    pass1 = _result_for(sorted(covered), total * 30.0, vad_filter=True)
+
+    events = queue.Queue()
+    calls = []
+
+    def recognize(audio_path, **kwargs):
+        calls.append((_wav_duration(audio_path), kwargs.get("vad_filter", True)))
+        return pass1
+
+    monkeypatch.setattr(local_stt, "transcribe_audio", recognize)
+    stt_process._transcribe_worker(events, str(path), {})
+    last = list(events.queue)[-1]
+
+    assert calls == [(total * 30.0, True)]
+    assert last["type"] == "result"
+    assert last["result"].vad_filter is True
