@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional
 
@@ -35,6 +34,11 @@ from backend.core.local_limits_config import (
     max_transcript_upload_mb,
 )
 from backend.core.media_intake import TRANSCRIPT_SUFFIXES, file_size_mb
+from backend.core.media_job import (
+    _cleanup_payload,
+    _duration_limit_error,
+    _summary_result_metadata,
+)
 from backend.core.runtime_env import truthy
 from backend.core.result_artifacts import _attach_result_artifacts
 from backend.core.transcript_cleaner import clean_repeated_transcript
@@ -50,45 +54,6 @@ class _EmptyNote(Exception):
 
     def __init__(self) -> None:
         super().__init__("AI summarization returned empty result")
-
-
-def _summary_result_metadata(summary_result: Any) -> dict[str, Any]:
-    return {
-        "resolved_note_mode": getattr(summary_result, "resolved_mode", None),
-        "note_mode_chunk_count": getattr(summary_result, "chunk_count", None),
-        "note_mode_transcript_length": getattr(summary_result, "transcript_length", None),
-        "coverage_checked": getattr(summary_result, "coverage_checked", None),
-        "coverage_revision_used": getattr(summary_result, "coverage_revision_used", None),
-        "note_mode_segment_count": getattr(summary_result, "segment_count", None),
-        "note_mode_evidence_count": getattr(summary_result, "evidence_count", None),
-        "note_mode_chapter_count": getattr(summary_result, "chapter_count", None),
-        "note_mode_important_evidence_count": getattr(summary_result, "important_evidence_count", None),
-        "note_mode_covered_important_evidence_count": getattr(summary_result, "covered_important_evidence_count", None),
-        "note_mode_coverage_missing_count": getattr(summary_result, "coverage_missing_count", None),
-        "deadline_hit": bool(getattr(summary_result, "deadline_hit", False)),
-    }
-
-
-def _duration_limit_error(duration_seconds: float, filename: str | None) -> str | None:
-    limit = max_media_duration_seconds()
-    if limit <= 0 or duration_seconds <= limit:
-        return None
-    name = f"「{filename}」" if filename else "当前媒体"
-    return (
-        f"{name}时长过长：约 {duration_seconds / 60:.1f} 分钟，"
-        f"当前限制为 {limit / 60:.1f} 分钟。"
-    )
-
-
-def _cleanup_payload(cleanup_result: Any) -> dict[str, Any]:
-    return {
-        "applied_count": cleanup_result.applied_count,
-        "removed_segment_count": cleanup_result.removed_segment_count,
-        "raw_length": cleanup_result.raw_length,
-        "cleaned_length": cleanup_result.cleaned_length,
-        "issues": [asdict(item) for item in cleanup_result.issues[:20]],
-        "issue_count": len(cleanup_result.issues),
-    }
 
 
 @model_usage.works_for(task_steps.NOTE)
@@ -194,7 +159,7 @@ async def summarize_transcript_source(
         if not parsed.text.strip():
             raise HTTPException(status_code=400, detail="Transcript file is empty")
         if parsed.duration:
-            duration_error = _duration_limit_error(parsed.duration, source_filename)
+            duration_error = _duration_limit_error(parsed.duration, source_filename, max_media_duration_seconds())
             if duration_error:
                 raise HTTPException(status_code=413, detail=duration_error)
     except HTTPException as exc:

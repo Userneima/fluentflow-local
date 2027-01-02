@@ -44,7 +44,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 from typing import Any
 
 from backend.core import job_store, review_page, study_record, test_copy
@@ -123,7 +122,7 @@ def _send(page_id: str, studied: bool, at: int) -> dict[str, Any]:
         body = json.loads(answer.read())
     if not isinstance(body, dict) or body.get("ok") is not True:
         raise ValueError("study change not confirmed")
-    if body.get("stale") and (not isinstance(body.get("studied"), bool) or not _moment(body.get("studiedAt"))):
+    if body.get("stale") and (not isinstance(body.get("studied"), bool) or not study_record._moment(body.get("studiedAt"))):
         raise ValueError("missing study state in conflict response")
     return body
 
@@ -147,19 +146,8 @@ def _mark_of(stored: str) -> dict[str, Any] | None:
     return mark if isinstance(mark, dict) and mark.get("at") else None
 
 
-def _moment(text: str) -> datetime | None:
-    value = str(text or "").strip()
-    if not value:
-        return None
-    try:
-        found = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
-
-
 def _at_millis(text: str) -> int:
-    found = _moment(text)
+    found = study_record._moment(text)
     return int(found.timestamp() * 1000) if found else 0
 
 
