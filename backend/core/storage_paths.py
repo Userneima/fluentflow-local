@@ -13,10 +13,6 @@ from backend.core.runtime_paths import (
 )
 
 
-def _project_root() -> Path:
-    return Path(__file__).resolve().parents[1]
-
-
 def _source_storage_dir() -> Path:
     return default_source_dir()
 

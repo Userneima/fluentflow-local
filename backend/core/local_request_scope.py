@@ -9,9 +9,6 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
-
-EXECUTION_SCOPE_LOCAL = "local"
-
 LOCAL_REQUEST_HOSTS = {"127.0.0.1", "localhost", "::1", "testclient"}
 
 AGENT_ACCESS_TOKEN_ENV = "FLUENTFLOW_ACCESS_TOKEN"
@@ -61,14 +58,6 @@ def agent_access_status() -> dict:
         "token_configured": bool((os.environ.get(AGENT_ACCESS_TOKEN_ENV) or "").strip()),
         "last_agent_request_at": _last_agent_request_at,
     }
-
-
-def normalize_client_id(value: Optional[str]) -> Optional[str]:
-    text = (value or "").strip()
-    if not text:
-        return None
-    safe = "".join(ch for ch in text if ch.isalnum() or ch in {"-", "_"})
-    return safe[:96] or None
 
 
 # The one owner every task on this machine belongs to. Local has one user, but

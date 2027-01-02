@@ -151,11 +151,6 @@ def plan_recovery(path: Path, result: TranscriptionResult) -> RecoveryPlan | Non
     return RecoveryPlan(mode="gaps", active=frozenset(active), gaps=gaps)
 
 
-def suspect_windows(path: Path, result: TranscriptionResult) -> set[int]:
-    plan = plan_recovery(path, result)
-    return set(plan.active) if plan else set()
-
-
 def _has_usable_coverage(
     result: TranscriptionResult,
     windows: set[int] | frozenset[int],

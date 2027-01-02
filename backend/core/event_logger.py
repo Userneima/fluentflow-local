@@ -154,17 +154,6 @@ def log_event(
         return None
 
 
-def delete_events_for_tasks(task_ids: list[str] | tuple[str, ...], db_path: Path | str = DEFAULT_DB_PATH) -> int:
-    ids = [str(task_id).strip() for task_id in task_ids if str(task_id).strip()]
-    if not ids:
-        return 0
-    ensure_event_db(db_path)
-    placeholders = ",".join("?" for _ in ids)
-    with sqlite_connection(Path(db_path)) as conn:
-        cursor = conn.execute(f"DELETE FROM events WHERE task_id IN ({placeholders})", ids)
-    return int(cursor.rowcount or 0)
-
-
 def list_task_events(task_id: str, db_path: Path | str = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
     """One task's events, oldest first. Empty on any read failure: callers use
     them to say what happened, and an unreadable log must not break a page."""

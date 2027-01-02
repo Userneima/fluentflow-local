@@ -38,7 +38,6 @@ from backend.core.event_logger import log_event
 from backend.core.job_store import get_job, list_jobs_by_statuses, save_result_changes, update_job_result
 from backend.core.result_artifacts import (
     DEBREATH_ARTIFACT_DIRNAME,
-    DEBREATH_ARTIFACT_SUFFIXES,
     DEBREATH_CUT_LIST_KIND,
     DEBREATH_MEDIA_KIND,
     CUT_FILE_NAME_MARKER,
@@ -59,7 +58,6 @@ logger = logging.getLogger(__name__)
 CUT_LIST_KIND = DEBREATH_CUT_LIST_KIND
 MEDIA_KIND = DEBREATH_MEDIA_KIND
 TRANSCRIPT_KIND = DEBREATH_TRANSCRIPT_KIND
-ARTIFACT_SUFFIXES = DEBREATH_ARTIFACT_SUFFIXES
 ARTIFACT_DIRNAME = DEBREATH_ARTIFACT_DIRNAME
 
 STATUS_RUNNING = "running"

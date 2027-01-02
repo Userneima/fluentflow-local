@@ -20,13 +20,6 @@ def result_has_transcript(result: dict[str, Any] | None) -> bool:
     )
 
 
-def job_has_transcript_result(job: dict[str, Any] | None) -> bool:
-    if not isinstance(job, dict):
-        return False
-    result = job.get("result") if isinstance(job.get("result"), dict) else {}
-    return result_has_transcript(result)
-
-
 def result_for_transcript_only(base_result: dict[str, Any]) -> dict[str, Any]:
     return {
         **base_result,

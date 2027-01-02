@@ -22,17 +22,6 @@ load_project_env()
 DEFAULT_DB_PATH = default_event_db_path()
 
 
-def _average_numeric(rows: list[dict[str, Any]], metadata_key: str) -> float | None:
-    values = [
-        (row.get("metadata") or {}).get(metadata_key)
-        for row in rows
-    ]
-    numbers = [float(value) for value in values if isinstance(value, (int, float))]
-    if not numbers:
-        return None
-    return round(sum(numbers) / len(numbers), 3)
-
-
 def _detected_languages(rows: list[dict[str, Any]]) -> dict[str, int]:
     counts: dict[str, int] = defaultdict(int)
     for row in rows:
